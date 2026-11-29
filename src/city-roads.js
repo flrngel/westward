@@ -1,0 +1,184 @@
+import { SURFACE } from './city-surfaces.js';
+import { roadWidth } from './road-utils.js';
+import { hash } from './city-buildings.js';
+
+export function createRoadHeights(roads,elevation) {
+  const special=new Map(), nodes=new Map(), ordinary=new Set();
+  for(const road of roads) {
+    if(!road.bridge && !road.tunnel) {
+      for(const id of road.ids) ordinary.add(id);
+      continue;
+    }
+    for(let i=0;i<road.p.length;i++) {
+      const id=road.ids[i], p=road.p[i];
+      if(!nodes.has(id)) nodes.set(id,{id,p,neighbors:new Set(),tunnel:road.tunnel,level:Math.max(1,road.layer||1)});
+      const node=nodes.get(id);
+      if(i) {node.neighbors.add(road.ids[i-1]);nodes.get(road.ids[i-1]).neighbors.add(id);}
+    }
+    special.set(road,[]);
+  }
+
+  // Bridges and bores are often split into many OSM ways. Join their node
+  // profiles first, keeping the portals flush with the adjoining street.
+  const visited=new Set();
+  for(const node of nodes.values()) {
+    if(visited.has(node.id)) continue;
+    const cluster=[], ends=[], stack=[node]; visited.add(node.id);
+    while(stack.length){
+      const current=stack.pop(); cluster.push(current);
+      if(current.neighbors.size===1 || ordinary.has(current.id)) ends.push(current);
+      for(const id of current.neighbors){
+        if(!visited.has(id)){visited.add(id);stack.push(nodes.get(id));}
+      }
+    }
+    for(const n of cluster) {
+      const [x,z]=n.p, ground=elevation(x,z);
+      if(!ends.length){n.height=ground+(n.tunnel?-4:4);continue;}
+      let nearest=Infinity,weighted=0,weight=0;
+      for(const end of ends){
+        const [ex,ez]=end.p, dist=Math.hypot(x-ex,z-ez);
+        const influence=1/Math.max(.1,dist);
+        nearest=Math.min(nearest,dist);
+        weighted+=elevation(ex,ez)*influence;
+        weight+=influence;
+      }
+      const grade=weighted/weight;
+      if(n.tunnel) n.height=grade;
+      else {
+        const desired=Math.max(grade,ground+Math.max(4.8,Math.min(14,n.level*4.7)));
+        n.height=Math.min(desired,grade+nearest*.072);
+      }
+    }
+  }
+  for(const [road,heights] of special) for(const id of road.ids) heights.push(nodes.get(id).height);
+  function at(road,x,z,i) {
+    if(!special.has(road)) return elevation(x,z)+.2;
+    const p=road.p, heights=special.get(road);
+    let best=Infinity,h=heights[0];
+    const start=i===undefined?0:i, end=i===undefined?p.length-1:i+1;
+    for(let j=start;j<end;j++) {
+      const a=p[j], b=p[j+1],dx=b[0]-a[0],dz=b[1]-a[1];
+      const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/(dx*dx+dz*dz||1)));
+      const dist=(x-a[0]-t*dx)**2+(z-a[1]-t*dz)**2;
+      if(dist<best){best=dist;h=heights[j]+(heights[j+1]-heights[j])*t;}
+    }
+    return h+.2;
+  }
+  return at;
+}
+
+const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+function miter(points,i,nx,nz) {
+  if(i<1 || i>=points.length-1) return [nx,nz];
+  const a=points[i-1],b=points[i],c=points[i+1];
+  const l=Math.hypot(b[0]-a[0],b[1]-a[1]),r=Math.hypot(c[0]-b[0],c[1]-b[1]);
+  if(l<.05 || r<.05)return [nx,nz];
+  const x=(a[1]-b[1])/l+(b[1]-c[1])/r,z=(b[0]-a[0])/l+(c[0]-b[0])/r;
+  const denom=x*nx+z*nz;
+  return denom>.45?[x/denom,z/denom]:[nx,nz];
+}
+
+export function addRoad(batch,{road,i,from,to},ctx,detail) {
+  const [a,b]=[road.p[i],road.p[i+1]];
+  const dx=b[0]-a[0], dz=b[1]-a[1], len=Math.hypot(dx,dz);
+  if(len<.08) return;
+  const ux=dx/len, uz=dz/len, nx=-uz, nz=ux, hw=roadWidth(road)/2;
+  const na=miter(road.p,i,nx,nz),nb=miter(road.p,i+1,nx,nz);
+  const end=to*len,start=from*len;
+  const yAt=(x,z)=>ctx.roadHeight(road,x,z,i);
+  function point(s,offset,h) {
+    const t=s/len;
+    const x=a[0]+ux*s+offset*(na[0]+(nb[0]-na[0])*t);
+    const z=a[1]+uz*s+offset*(na[1]+(nb[1]-na[1])*t);
+    return [x,yAt(x,z)+h,z];
+  }
+  function strip(s,e,l,r,h,color,surface=-1,step=12) {
+    s=Math.max(start,s);e=Math.min(end,e);if(e<=s+.02 || r<=l)return;
+    const segments=Math.max(1,Math.ceil((e-s)/step));
+    let prevL=point(s,l,h),prevR=point(s,r,h);
+    for(let j=1;j<=segments;j++) {
+      const at=s+(e-s)*j/segments,L=point(at,l,h),R=point(at,r,h);
+      batch.face([prevL,prevR,R,L],color,surface);
+      prevL=L;prevR=R;
+    }
+  }
+  const urban=!/motorway|trunk|service|track/.test(road.kind);
+  const freeway=/motorway|trunk/.test(road.kind);
+  const junctionA=ctx.junctions.has(road.ids[i]),junctionB=ctx.junctions.has(road.ids[i+1]);
+  const marginA=junctionA?Math.min(10,hw+3):0,marginB=junctionB?Math.min(10,hw+3):0;
+  const ground=road.tunnel?0x565859:freeway?0x65696b:0x666968;
+  strip(start,end,-hw,hw,0,ground,SURFACE.asphalt);
+  if(urban || road.bridge) {
+    const sidewalk=road.bridge?1.8:1.85;
+    for(const side of [-1,1]){
+      const offsets=[side*hw,side*(hw+sidewalk)].sort((a,b)=>a-b);
+      strip(marginA,len-marginB,...offsets,.095,0xc9c4b4,SURFACE.concrete);
+      const kerb=[side*(hw-.08),side*(hw+.2)].sort((a,b)=>a-b);
+      strip(marginA,len-marginB,...kerb,.105,0xe0d8c4);
+    }
+  }
+  if(!detail) return;
+  const lanes=clamp(road.lanes||2,1,7);
+  for(let j=1;j<lanes;j++) {
+    const offset=-hw+.65+(2*hw-1.3)*j/lanes;
+    if(!road.oneway && j===Math.floor(lanes/2)){
+      for(const o of [-.13,.13]) strip(marginA,len-marginB,offset+o-.07,offset+o+.07,.039,0xeac369);
+    } else {
+      for(let s=Math.max(marginA,Math.floor(start/9)*9);s<len-marginB && s<end;s+=9) {
+        strip(s,Math.min(s+3.2,len-marginB),offset-.07,offset+.07,.045,0xe0ded1);
+      }
+    }
+  }
+  if(freeway || road.bridge) {
+    for(const side of [-1,1]) {
+      const o=(hw-.35)*side;
+      strip(0,len,o-.09,o+.09,.045,0xe6dfc9);
+    }
+  }
+  if(urban && len>16) for(const [endpoint,at] of [[junctionA,marginA+1],[junctionB,len-marginB-1]]) {
+    if(!endpoint || at<start-1.5 || at>end+1.5)continue;
+    for(let k=-hw+.55;k<hw-.4;k+=1.18)
+      strip(at-1.25,at+1.25,k,Math.min(k+.55,hw-.25),.06,0xe5e1cf);
+  }
+  if(road.bridge) {
+    const c= /broadway/i.test(road.name)?0x9d5648:0x687a72;
+    for(const side of [-1,1]) {
+      const o=side*(hw+1.52);
+      const foot=point(start,o,0),other=point(end,o,0);
+      batch.face([foot,other,[other[0],other[1]-.85,other[2]],[foot[0],foot[1]-.85,foot[2]]],0x84867c);
+      for(const h of [.48,1.12]) {
+        const A=[foot[0],foot[1]+h,foot[2]],B=[other[0],other[1]+h,other[2]];
+        batch.face([A,[A[0],A[1]+.13,A[2]],[B[0],B[1]+.13,B[2]],B],c);
+      }
+      for(let s=Math.ceil(start/4)*4;s<end;s+=4) {
+        const [px,py,pz]=point(s,o,0);
+        batch.box(px,py,pz,.16,1.25,.16,c);
+      }
+    }
+  }
+  if(road.tunnel) {
+    const left=point(start,-hw-.45,0),right=point(start,hw+.45,0),l2=point(end,-hw-.45,0),r2=point(end,hw+.45,0);
+    const up=(p,h)=>[p[0],p[1]+h,p[2]];
+    for(const [aa,bb] of [[left,l2],[right,r2]]) batch.face([aa,bb,up(bb,5.5),up(aa,5.5)],0x9b9b91,SURFACE.concrete);
+    batch.face([up(left,5.5),up(l2,5.5),up(r2,5.5),up(right,5.5)],0x777c75);
+    for(let s=Math.ceil(start/22)*22;s<end;s+=22){
+      const p=point(s,-hw+.3,5.15);batch.box(p[0],p[1],p[2],.45,.1,1.4,0xffdf9c);
+    }
+  }
+  if(urban && !road.bridge && !road.tunnel && len>27) {
+    const seed=hash(a[0],a[1]), side=seed>.5?1:-1;
+    const at= len*.5;
+    if(at>=start && at<end) {
+      const [px,py,pz]=point(at,side*(hw+1.22),.1);
+      if(seed>.51) {
+        batch.box(px,py,pz,.16,5.6,.16,0x63716a);
+        const yaw=Math.atan2(nz,nx);
+        batch.box(px-nx*side*.72,py+5.45,pz-nz*side*.72,1.6,.13,.15,0x65726a,yaw);
+        batch.box(px-nx*side*1.35,py+5.37,pz-nz*side*1.35,.76,.16,.38,0xc7c5b6,yaw);
+      } else if(seed<.18) {
+        batch.box(px,py,pz,.58,.95,.55,0x496655);
+        batch.box(px,py+.94,pz,.61,.11,.58,0x364e43);
+      }
+    }
+  }
+}
