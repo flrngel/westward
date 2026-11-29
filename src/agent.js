@@ -56,7 +56,7 @@ export function agentBridge(sim,gfx,onMode){
       const channel=new MessageChannel();port=channel.port1;state.peer=name;
       port.onmessage=({data})=>{
         if(instance!==epoch||!data)return;
-        if(data.error){unload();sim.setMode('manual');onMode('정책 실행 오류');return;}
+        if(data.error){unload();sim.setMode('manual');onMode('Policy failed. Manual control restored.');return;}
         if(data.ready){waiting=false;return;}
         if(!waiting||sim.mode!=='agent')return;waiting=false;
         if(!['throttle','brake','steer'].every(k=>Number.isFinite(data[k])))return;

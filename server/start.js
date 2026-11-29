@@ -89,4 +89,4 @@ const agentServer=http.createServer(async(req,res)=>{
 });
 await Promise.all([[operatorServer,opPort,opHost],[agentServer,agentPort,agentHost]].map(([server,port,host])=>new Promise((ok,fail)=>server.once('error',fail).listen(port,host,ok))));
 console.log('Operator: http://'+opHost+':'+opPort+'/launch?key='+operator);
-console.log('Agent: http://'+agentHost+':'+agentPort+' (the operator can copy the driver token from AI 연결)');
+console.log('Agent: http://'+agentHost+':'+agentPort+' (the operator can copy the driver token from the AI driver panel)');

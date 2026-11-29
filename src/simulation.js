@@ -137,11 +137,11 @@ export class Simulation {
     for(let i=this.routeIndex+1;i<this.route.length;i++){
       const prev=this.route[i-1],edge=this.route[i],angle=wrap(edge.yaw-prev.yaw);
       if(Math.abs(angle)>.46 && edge.road!==prev.road && edge.road.name!==prev.road.name){
-        return {distance,side:angle<0?'우회전':'좌회전',street:edge.road.name};
+        return {distance,side:angle<0?'right':'left',street:edge.road.name};
       }
       distance+=edge.length;
     }
-    return {distance:this.remaining(),side:'도착',street:this.destination.label};
+    return {distance:this.remaining(),side:'arrive',street:this.destination.label};
   }
   trafficUpdate(){populate(this);}
   neighbors(x,z){return this.grid.near(x,z);}
