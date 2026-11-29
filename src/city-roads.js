@@ -92,6 +92,33 @@ function miter(points,i,nx,nz) {
   return denom>.45?[x/denom,z/denom]:[nx,nz];
 }
 
+// Both the markings and walkable paths use the exact endpoints used by the
+// pedestrian network, including oblique crossings and paths between streets.
+export function addPedestrianSurface(batch,segment,ctx,crossing) {
+  const {a,b,road}=segment, dx=b[0]-a[0], dz=b[1]-a[1], length=Math.hypot(dx,dz);
+  if(length<.1)return;
+  const ux=dx/length,uz=dz/length;
+  const halfWidth=crossing?1.55:.91;
+  function point(s,offset) {
+    const x=a[0]+ux*s-uz*offset, z=a[1]+uz*s+ux*offset;
+    const y=road?ctx.roadHeight(road,x,z):ctx.elevation(x,z);
+    // On a road, leave a small clearance above existing road paint or the
+    // sidewalk. Independent paths follow the terrain directly.
+    const lift = crossing ? .079 : road ? .118 : .085;
+    return [x,y+lift,z];
+  }
+  function ribbon(start,end,color,surface) {
+    batch.face([point(start,-halfWidth),point(start,halfWidth),point(end,halfWidth),point(end,-halfWidth)],color,surface);
+  }
+  if(crossing) {
+    const count=Math.max(1,Math.round(length/1.12)),pitch=length/count;
+    for(let i=0;i<count;i++) ribbon((i+.24)*pitch,(i+.76)*pitch,0xf3eee2,SURFACE.plain);
+  } else {
+    const count=Math.max(1,Math.ceil(length/5));
+    for(let i=0;i<count;i++) ribbon(i*length/count,(i+1)*length/count,0xc9c4b4,SURFACE.concrete);
+  }
+}
+
 export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const [a,b]=[road.p[i],road.p[i+1]];
   const dx=b[0]-a[0], dz=b[1]-a[1], len=Math.hypot(dx,dz);
@@ -148,11 +175,6 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
       const o=(hw-.35)*side;
       strip(0,len,o-.09,o+.09,.045,0xe6dfc9);
     }
-  }
-  if(urban && len>16) for(const [endpoint,at] of [[junctionA,marginA+1],[junctionB,len-marginB-1]]) {
-    if(!endpoint || at<start-1.5 || at>end+1.5)continue;
-    for(let k=-hw+.55;k<hw-.4;k+=1.18)
-      strip(at-1.25,at+1.25,k,Math.min(k+.55,hw-.25),.06,0xe5e1cf);
   }
   if(road.bridge) {
     const c= /broadway/i.test(road.name)?0x9d5648:0x687a72;

@@ -4,7 +4,7 @@ import { roadWidth } from './road-utils.js';
 import { createSurfaceMaterial, GeometryBatch } from './city-surfaces.js';
 import { createTerrain } from './city-terrain.js';
 import { addBuilding, buildingInfo, hash, inRing } from './city-buildings.js';
-import { addRoad, createRoadHeights } from './city-roads.js';
+import { addRoad, addPedestrianSurface, createRoadHeights } from './city-roads.js';
 import { createLandmarks } from './city-landmarks.js';
 
 const TILE = 240;
@@ -83,7 +83,7 @@ export function createCity(scene,data) {
   const tiles=new Map(),active=new Map(),junctions=new Set(),degree=new Map(),items=[],skyscrapers=new GeometryBatch();
   function tile(x,z) {
     const i=Math.floor(x/TILE),j=Math.floor(z/TILE),key=keyOf(i,j);
-    if(!tiles.has(key))tiles.set(key,{i,j,key,roads:[],buildings:[],trees:[],rails:[]});
+    if(!tiles.has(key))tiles.set(key,{i,j,key,roads:[],buildings:[],trees:[],rails:[],crossings:[],walkways:[]});
     return tiles.get(key);
   }
   for(const b of data.buildings) {
@@ -107,6 +107,15 @@ export function createCity(scene,data) {
     }
   }
   for(const [id,count] of degree) if(count>=3)junctions.add(id);
+  for(const crossing of data.markedCrossings||[])tile(...crossing.p).crossings.push(crossing);
+  for(const {a,b,road} of data.walkableSegments||[]) {
+    const dx=b[0]-a[0],dz=b[1]-a[1],pieces=Math.max(1,Math.ceil(Math.hypot(dx,dz)/130));
+    for(let i=0;i<pieces;i++) {
+      const start=[a[0]+dx*i/pieces,a[1]+dz*i/pieces];
+      const end=[a[0]+dx*(i+1)/pieces,a[1]+dz*(i+1)/pieces];
+      tile((start[0]+end[0])/2,(start[1]+end[1])/2).walkways.push({a:start,b:end,road});
+    }
+  }
   for(const rail of data.rails||[]) {
     if(rail.layer)continue;
     for(let i=1;i<rail.p.length;i++) {
@@ -145,6 +154,8 @@ export function createCity(scene,data) {
   function build(t,detail) {
     const g=new THREE.Group(),batch=new GeometryBatch();
     for(const segment of t.roads)addRoad(batch,segment,ctx,detail);
+    for(const segment of t.walkways)addPedestrianSurface(batch,segment,ctx,false);
+    for(const crossing of t.crossings)addPedestrianSurface(batch,crossing,ctx,true);
     for(const item of t.buildings)addBuilding(batch,item,terrain.elevation,detail);
     if(detail)for(const rail of t.rails)addRail(batch,rail,terrain.elevation);
     addTrees(g,detail?t.trees:t.trees.filter((_,i)=>!(i%2)),ctx,batch,detail);
