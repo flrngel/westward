@@ -25,5 +25,6 @@ export const locations = [
   {id:'pearl', label:'Pearl District', district:'Pearl District', point:local(-122.68273,45.52645), street:/11th|glisan/i},
   {id:'slabtown', label:'Slabtown', district:'Slabtown', point:local(-122.69445,45.53653), street:/21st|thurman/i},
   {id:'downtown', label:'Pioneer Square', district:'Downtown', point:local(-122.67928,45.51887), street:/broadway|morrison/i},
+  {id:'nike', label:'Nike World Headquarters', district:'Beaverton', point:local(-122.824866,45.50708), street:/^Southwest Murray Boulevard$/},
   {id:'beaverton', label:'Downtown Beaverton', district:'Beaverton', point:local(-122.80353,45.48615), street:/broadway|hall|watson/i},
 ];
