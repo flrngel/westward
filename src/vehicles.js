@@ -11,7 +11,7 @@ const lampWhite = '#f0f5ed';
 const skin = '#b88667';
 const paintCache = new Map();
 const wheelCache = new Map();
-const brakeLight = new T.MeshBasicMaterial({ color: '#ff342f' });
+const brakeLight = new T.MeshBasicMaterial({ color: '#ff3330', toneMapped:false });
 const turnLight = new T.MeshBasicMaterial({ color: '#ffbd48' });
 
 
@@ -128,19 +128,28 @@ function busShell(p, color) {
   for (let i=0;i<7;i++) p.box('#747f80',0,3.398,-2.6+i*0.34,1.04,0.024,0.068);
 }
 
+function centerBrakeLens(p,kind,lit) {
+  const sedan = kind === 'car' || kind === 'ego';
+  const y = sedan ? 1.28 : kind === 'van' ? 2.04 : 2.65;
+  const rear = sedan ? -1.052 : kind === 'van' ? -2.813 : -5.938;
+  const width = sedan ? .46 : .38;
+  if(lit)p.box('#ff3330',0,y,rear-.013,width-.035,.052,.024);
+  else p.box('#791e24',0,y,rear,width,.072,.024);
+}
+
 function lightParts(kind, side, turn) {
   const p = new Parts();
   const light = turn ? '#ffc14c' : '#ff3b32';
+  if(!turn)centerBrakeLens(p,kind,true);
   if (kind === 'car' || kind === 'ego') {
     if (turn) {
       p.rod(light,[side*0.72,0.74,2.193],[side*0.83,0.785,2.047],0.036);
       p.rod(light,[side*0.858,0.852,-2.158],[side*0.90,0.866,-1.988],0.045);
     } else {
       for (const s of [-1,1]) {
-        p.rod(light,[s*0.48,0.828,-2.327],[s*0.692,0.837,-2.286],0.041);
-        p.rod(light,[s*0.692,0.837,-2.286],[s*0.855,0.85,-2.183],0.04);
+        p.rod(light,[s*0.48,0.828,-2.327],[s*0.692,0.837,-2.286],0.05);
+        p.rod(light,[s*0.692,0.837,-2.286],[s*0.855,0.85,-2.183],0.048);
       }
-      p.box(light,0,1.038,-1.514,0.42,0.025,0.04);
     }
   } else {
     const profile = profiles[kind];
@@ -212,6 +221,7 @@ function assets(kind, color) {
     case 'pedestrian': pedestrianBody(p,color); break;
     case 'bike': cyclistBody(p,color); break;
   }
+  if(profiles[kind])centerBrakeLens(p,kind,false);
   if (profiles[kind] && kind !== 'ego') {
     const {width,radius,axles} = profiles[kind];
     for (const side of [-1,1])

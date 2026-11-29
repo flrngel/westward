@@ -231,10 +231,15 @@ export function drive(sim,a,dt){
   if(sim.elapsed>=a.decisionAt)decide(sim,a);
   const stopSpeed=Math.sqrt(2*3.5*(a.stopDistance??Infinity));
   const target=Math.min(a.cruise,stopSpeed);
-  a.brake=target<a.speed-.16?1:0;
-  a.speed=move(a.speed,target,dt*(a.brake?5.5:1.95));
+  const previousSpeed=a.speed;
+  const rate=target<previousSpeed-.16?5.5:1.95;
+  a.speed=move(previousSpeed,target,dt*rate);
   const travel=Math.min(a.speed*dt,a.stopDistance??Infinity);
   if(travel<a.speed*dt)a.speed=travel/dt;
+  // Keep the lamps steady between traffic decisions and while holding a stop.
+  if(a.speed<previousSpeed-1e-6||target<=.05)a.brakeUntil=sim.elapsed+.35;
+  else if(a.speed>previousSpeed+1e-6)a.brakeUntil=sim.elapsed;
+  a.brake=sim.elapsed<(a.brakeUntil??0)?1:0;
   a.stopDistance-=travel;
   if(Number.isFinite(a.laneEnd))a.laneEnd-=travel;
   if(travel<=0)return;
@@ -242,7 +247,7 @@ export function drive(sim,a,dt){
   while(progress>=a.edge.length){
     progress-=a.edge.length;
     const next=a.plan.shift()||chooseExit(sim,a,a.edge);
-    if(!next){a.t=1;a.speed=0;a.deadEnd=true;return;}
+    if(!next){a.t=1;a.speed=0;a.brake=1;a.deadEnd=true;return;}
     a.edge=next;
     const lanes=allowedLanes(next,a.kind);
     a.lane=lanes.reduce((best,l)=>Math.abs(l-a.lane)<Math.abs(best-a.lane)?l:best,lanes[0]);
