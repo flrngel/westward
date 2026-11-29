@@ -1,5 +1,6 @@
 import { SURFACE } from './city-surfaces.js';
-import { roadWidth } from './road-utils.js';
+import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
+import { sectionPoint, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -56,7 +57,7 @@ export function createRoadHeights(roads,elevation) {
   const burnside=roads.filter(r=>r.bridge && r.name==='Burnside Bridge');
   const span=burnside.flatMap(r=>r.p).sort((a,b)=>a[0]-b[0]);
   if(span.length){
-    const west=span[0],east=span.at(-1),deck=4.25+64*.3048+2;
+    const west=span[0],east=span.at(-1),deck=RIVER_LEVEL+64*.3048+2;
     for(const road of burnside)road.p.forEach(([x],i)=>{
       const t=clamp(x<930?(x-west[0])/(930-west[0]):(east[0]-x)/(east[0]-1038),0,1);
       const abut=x<930?west:east;
@@ -82,16 +83,6 @@ export function createRoadHeights(roads,elevation) {
 }
 
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
-function miter(points,i,nx,nz) {
-  if(i<1 || i>=points.length-1) return [nx,nz];
-  const a=points[i-1],b=points[i],c=points[i+1];
-  const l=Math.hypot(b[0]-a[0],b[1]-a[1]),r=Math.hypot(c[0]-b[0],c[1]-b[1]);
-  if(l<.05 || r<.05)return [nx,nz];
-  const x=(a[1]-b[1])/l+(b[1]-c[1])/r,z=(b[0]-a[0])/l+(c[0]-b[0])/r;
-  const denom=x*nx+z*nz;
-  return denom>.45?[x/denom,z/denom]:[nx,nz];
-}
-
 // Both the markings and walkable paths use the exact endpoints used by the
 // pedestrian network, including oblique crossings and paths between streets.
 export function addPedestrianSurface(batch,segment,ctx,crossing) {
@@ -119,28 +110,37 @@ export function addPedestrianSurface(batch,segment,ctx,crossing) {
   }
 }
 
+function isTransitBoundary(index,layout){
+  const positive=index>layout.left;
+  const mask=positive?layout.busRight:layout.busLeft;
+  const lane=positive?index-layout.left:layout.left-index;
+  return lane>0 && Boolean(mask & (1<<lane))!==Boolean(mask & (1<<(lane-1)));
+}
+
 export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const [a,b]=[road.p[i],road.p[i+1]];
   const dx=b[0]-a[0], dz=b[1]-a[1], len=Math.hypot(dx,dz);
   if(len<.08) return;
-  const ux=dx/len, uz=dz/len, nx=-uz, nz=ux, hw=roadWidth(road)/2;
-  const na=miter(road.p,i,nx,nz),nb=miter(road.p,i+1,nx,nz);
+  const ux=dx/len,uz=dz/len,nx=-uz,nz=ux;
+  const segment=road.segments[i],layout=segment.base,hw=layout.half;
   const end=to*len,start=from*len;
-  const yAt=(x,z)=>ctx.roadHeight(road,x,z,i);
   function point(s,offset,h) {
-    const t=s/len;
-    const x=a[0]+ux*s+offset*(na[0]+(nb[0]-na[0])*t);
-    const z=a[1]+uz*s+offset*(na[1]+(nb[1]-na[1])*t);
-    return [x,yAt(x,z)+h,z];
+    const [x,z]=sectionPoint(segment,s/len,offset);
+    const y=road.bridge||road.tunnel?ctx.roadHeight(road,a[0]+ux*s,a[1]+uz*s,i):ctx.roadHeight(road,x,z,i);
+    return [x,y+h,z];
   }
   function strip(s,e,l,r,h,color,surface=-1,step=12) {
     s=Math.max(start,s);e=Math.min(end,e);if(e<=s+.02 || r<=l)return;
-    const segments=Math.max(1,Math.ceil((e-s)/step));
+    const taper=Math.min(35,len/2);
+    const cuts=[s,...[taper,len-taper].filter((v,i,all)=>v>s && v<e && (i===0||v!==all[0])),e];
     let prevL=point(s,l,h),prevR=point(s,r,h);
-    for(let j=1;j<=segments;j++) {
-      const at=s+(e-s)*j/segments,L=point(at,l,h),R=point(at,r,h);
-      batch.face([prevL,prevR,R,L],color,surface);
-      prevL=L;prevR=R;
+    for(let k=1;k<cuts.length;k++){
+      const first=cuts[k-1],length=cuts[k]-first,count=Math.max(1,Math.ceil(length/step));
+      for(let j=1;j<=count;j++){
+        const at=first+length*j/count,L=point(at,l,h),R=point(at,r,h);
+        batch.face([prevL,prevR,R,L],color,surface);
+        prevL=L;prevR=R;
+      }
     }
   }
   const urban=!/motorway|trunk|service|track/.test(road.kind);
@@ -150,7 +150,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const ground=road.tunnel?0x565859:freeway?0x65696b:0x666968;
   strip(start,end,-hw,hw,0,ground,SURFACE.asphalt);
   if(urban || road.bridge) {
-    const sidewalk=road.bridge?1.8:1.85;
+    const sidewalk=road.bridge?BRIDGE_WALKWAY:1.85;
     for(const side of [-1,1]){
       const offsets=[side*hw,side*(hw+sidewalk)].sort((a,b)=>a-b);
       strip(marginA,len-marginB,...offsets,.095,0xc9c4b4,SURFACE.concrete);
@@ -159,36 +159,47 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
     }
   }
   if(!detail) return;
-  const lanes=clamp(road.lanes||2,1,7);
+  const lanes=layout.left+layout.right;
   for(let j=1;j<lanes;j++) {
-    const offset=-hw+.65+(2*hw-1.3)*j/lanes;
-    if(!road.oneway && j===Math.floor(lanes/2)){
+    const offset=layout.lo+layout.pitch*j;
+    if(!road.oneway && j===layout.left){
       for(const o of [-.13,.13]) strip(marginA,len-marginB,offset+o-.07,offset+o+.07,.039,0xeac369);
+    } else if (isTransitBoundary(j,layout)) {
+      strip(marginA,len-marginB,offset-.10,offset+.10,.045,0xe0ded1);
     } else {
-      for(let s=Math.max(marginA,Math.floor(start/9)*9);s<len-marginB && s<end;s+=9) {
-        strip(s,Math.min(s+3.2,len-marginB),offset-.07,offset+.07,.045,0xe0ded1);
+      const origin=segment.sign===1?-segment.phase:segment.phase-3.2;
+      for(let s=origin+Math.floor((Math.max(start,marginA)-origin)/9)*9;s<len-marginB && s<end;s+=9){
+        strip(Math.max(s,marginA),Math.min(s+3.2,len-marginB),offset-.07,offset+.07,.045,0xe0ded1);
       }
     }
   }
-  if(freeway || road.bridge) {
-    for(const side of [-1,1]) {
-      const o=(hw-.35)*side;
-      strip(0,len,o-.09,o+.09,.045,0xe6dfc9);
+  for(const side of [-1,1]) {
+    const bike=side<0?road.leftBikeLane:road.rightBikeLane;
+    if(freeway || road.bridge || bike) {
+      const o=bike?(side<0?layout.lo:layout.hi):(hw-.35)*side;
+      strip(marginA,len-marginB,o-.09,o+.09,.045,0xe6dfc9);
+      if(bike && road.bridge)strip(marginA,len-marginB,o+side*.43-.07,o+side*.43+.07,.045,0xe6dfc9);
     }
   }
   if(road.bridge) {
     const c= /broadway/i.test(road.name)?0x9d5648:0x687a72;
     for(const side of [-1,1]) {
-      const o=side*(hw+1.52);
-      const foot=point(start,o,0),other=point(end,o,0);
-      batch.face([foot,other,[other[0],other[1]-.85,other[2]],[foot[0],foot[1]-.85,foot[2]]],0x84867c);
-      for(const h of [.48,1.12]) {
-        const A=[foot[0],foot[1]+h,foot[2]],B=[other[0],other[1]+h,other[2]];
-        batch.face([A,[A[0],A[1]+.13,A[2]],[B[0],B[1]+.13,B[2]],B],c);
+      const o=side*(hw+BRIDGE_RAIL_OFFSET);
+      const pieces=Math.ceil((end-start)/3);
+      let foot=point(start,o,0);
+      for(let j=1;j<=pieces;j++){
+        const other=point(start+(end-start)*j/pieces,o,0);
+        batch.face([foot,other,[other[0],other[1]-.85,other[2]],[foot[0],foot[1]-.85,foot[2]]],0x84867c);
+        if(railGap(ctx.gaps||[],(foot[0]+other[0])/2,(foot[1]+other[1])/2,(foot[2]+other[2])/2)){foot=other;continue;}
+        for(const h of [.48,1.12]){
+          const A=[foot[0],foot[1]+h,foot[2]],B=[other[0],other[1]+h,other[2]];
+          batch.face([A,[A[0],A[1]+.13,A[2]],[B[0],B[1]+.13,B[2]],B],c);
+        }
+        foot=other;
       }
       for(let s=Math.ceil(start/4)*4;s<end;s+=4) {
         const [px,py,pz]=point(s,o,0);
-        batch.box(px,py,pz,.16,1.25,.16,c);
+        if(!railGap(ctx.gaps||[],px,py,pz))batch.box(px,py,pz,.16,1.25,.16,c);
       }
     }
   }

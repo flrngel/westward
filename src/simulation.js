@@ -1,36 +1,17 @@
+import { DrivingSurfaces } from './driving-surfaces.js';
 import { signalState } from './network.js';
 import { halfLength, TrafficGrid, populate, drive } from './traffic.js';
-import { clamp, locations, roadWidth } from './road-utils.js';
+import { clamp, locations } from './road-utils.js';
 
 const wrap = a=>Math.atan2(Math.sin(a),Math.cos(a));
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
-const cell=(x,z)=>Math.floor(x/80)+','+Math.floor(z/80);
 const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
-function inside(x,z,p) {
-  let result=false;
-  for(let i=0,j=p.length-1;i<p.length;j=i++) {
-    const [a,b]=p[i],[c,d]=p[j];
-    if((b>z)!==(d>z) && x<(c-a)*(z-b)/(d-b)+a) result=!result;
-  }
-  return result;
-}
 export class Simulation {
   constructor(data,city,net,walking){
     this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
     this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
     this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
-    this.solids=new Map();
-    for(const b of data.buildings) {
-      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
-      for(const [x,z] of b.p){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,z);bottom=Math.max(bottom,z);}
-      for(let x=Math.floor(left/80);x<=right/80;x++) for(let z=Math.floor(top/80);z<=bottom/80;z++){
-        const k=x+','+z;if(!this.solids.has(k)) this.solids.set(k,[]);this.solids.get(k).push(b);
-      }
-    }
-    this.waters=data.areas.filter(a=>a.kind==='water').map(a=>{
-      const xs=a.p.map(p=>p[0]), zs=a.p.map(p=>p[1]);
-      return {...a,minX:Math.min(...xs),maxX:Math.max(...xs),minZ:Math.min(...zs),maxZ:Math.max(...zs)};
-    });
+    this.surfaces=new DrivingSurfaces(data,city,net);
     this.reset('burnside','beaverton');
   }
   random(){this.seed=(1664525*this.seed+1013904223)>>>0;return this.seed/4294967296;}
@@ -39,7 +20,9 @@ export class Simulation {
     this.origin=locations.find(p=>p.id===origin);
     this.destination=locations.find(p=>p.id===destination);
     const start=this.net.spawn(this.origin);
-    this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0};
+    this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0,
+      motion:'road',vy:0,pitch:0,roll:0,rollRate:0,damage:0};
+    this.splash=null;this.failure=null;this.fall=null;this.inContact=false;this.railGaps=[];this.commandUntil=0;
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
     this.sources=null;this.feedAt=0;this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
   }
@@ -56,64 +39,131 @@ export class Simulation {
     }
     this.goal=end;this.arrived=false;this.routeIndex=0;this.routeAt=this.elapsed;
   }
-  setGear(gear){if(Math.abs(this.ego.speed)<0.8 && ['P','R','N','D'].includes(gear)) this.ego.gear=gear;}
+  get disabled(){return this.ego.motion==='sinking'||this.ego.motion==='wrecked';}
+  setGear(gear){if(!this.disabled && this.ego.motion!=='airborne' && Math.abs(this.ego.speed)<0.8 && ['P','R','N','D'].includes(gear)) this.ego.gear=gear;}
   setMode(mode){this.mode=mode;this.actions=neutral();if(mode==='agent')this.actions.brake=1;}
   command(c) {
+    if(this.disabled)throw Error('Vehicle disabled. Restart the drive.');
     if(c.gear) this.setGear(c.gear);
     this.actions={throttle:clamp(c.throttle??0,0,1),brake:clamp(c.brake??0,0,1),steer:clamp(c.steer??0,-1,1),indicator:c.indicator||'off'};
     this.commandUntil=performance.now()+clamp(c.holdMs??800,100,2000);
   }
-  nearRoad(x,z) {
+  finish(reason){
+    if(this.failure)return;
     const e=this.ego;
-    return this.net.nearest(x,z,undefined,s=>Math.min(30,Math.abs(this.city.roadElevation(s.road,x,z)-e.y)*1.6)+(1-Math.cos(s.yaw-e.yaw))*0.85);
+    this.failure={reason,at:this.elapsed};
+    e.motion='wrecked';e.damage=1;e.speed=e.vy=e.throttle=e.steer=0;e.brake=1;
+    this.actions=neutral();this.event(reason);
   }
-  obstacle(x,z,e,dist) {
-    for(const b of this.solids.get(cell(x,z))||[]) if(!e.road.tunnel && inside(x,z,b.p) && !b.holes?.some(h=>inside(x,z,h))) return true;
-    if(!(e.road.bridge && dist<roadWidth(e.road)/2+1)){
-      for(const w of this.waters) if(x>=w.minX&&x<=w.maxX&&z>=w.minZ&&z<=w.maxZ&&inside(x,z,w.p)&&!w.holes?.some(h=>inside(x,z,h))) return true;
+  impact(speed,reason){
+    const e=this.ego;
+    if(!this.inContact && this.cooldown===0){
+      e.collisions++;e.damage=clamp(e.damage+(Math.max(0,speed-3)/15)**2,0,1);
+      this.cooldown=.65;this.event('Vehicle impact');
     }
-    return false;
+    this.inContact=true;e.speed=0;
+    if(e.damage>=1||speed>=18)this.finish(reason);
   }
-  step(dt) {
+  enterWater(surface){
+    const e=this.ego;
+    this.splash={x:e.x,y:surface.y,z:e.z,name:surface.name,at:this.elapsed,
+      strength:clamp((Math.abs(e.vy)+Math.abs(e.speed)*.3)/16,.35,1.5)};
+    e.motion='sinking';e.vy=0;e.y=surface.y;e.throttle=0;e.speed*=.4;
+    this.event('Water entry');
+  }
+  setSupport(surface){
+    const e=this.ego,wasOff=e.motion!=='road',oldEdge=e.edge;
+    e.y=surface.y;e.motion=surface.kind;e.vy=0;e.rollRate=0;this.fall=null;
+    if(!surface.edge)return;
+    e.edge=surface.edge;e.t=surface.t;
+    if(wasOff||oldEdge!==e.edge){
+      const index=this.route.indexOf(e.edge,this.routeIndex);
+      if(index>=0)this.routeIndex=index;
+      else if(wasOff||this.elapsed-this.routeAt>3)this.setDestination(this.destination.id);
+    }
+    if(!this.arrived&&Math.hypot(e.x-this.goal.x,e.z-this.goal.z)<18){
+      this.arrived=true;this.event('Destination reached');
+    }
+  }
+  airborne(dt){
+    const e=this.ego,oldY=e.y;
+    e.x+=Math.sin(e.yaw)*e.speed*dt;e.z+=Math.cos(e.yaw)*e.speed*dt;
+    e.odometer+=Math.abs(e.speed)*dt;e.vy-=9.81*dt;e.y+=e.vy*dt;
+    e.roll+=e.rollRate*dt;e.pitch=Math.min(1.05,e.pitch+.32*dt);
+    const surface=this.surfaces.support(e.x,e.z,oldY+.05,e.yaw,e.edge,true);
+    if(this.surfaces.buildingAt(e.x,e.y,e.z)){this.finish('Vehicle wrecked on impact');return;}
+    if(e.y>surface.y)return;
+    if(surface.kind==='water'){this.enterWater(surface);return;}
+    const dropSpeed=-e.vy;
+    this.setSupport(surface);
+    if(dropSpeed>10)this.finish('Vehicle wrecked on landing');
+    else{e.damage=clamp(e.damage+Math.max(0,dropSpeed-4)*.07,0,1);e.speed*=.8;if(e.damage>=1)this.finish('Vehicle wrecked on landing');}
+  }
+  driveVehicle(dt){
+    const e=this.ego;
+    if(e.motion==='wrecked')return;
+    if(e.motion==='sinking'){
+      const age=this.elapsed-this.splash.at;
+      e.speed*=Math.exp(-2.9*dt);
+      e.x+=Math.sin(e.yaw)*e.speed*dt;e.z+=Math.cos(e.yaw)*e.speed*dt;
+      e.y=this.splash.y-1.45*age;e.pitch=move(e.pitch,.34,dt*.6);e.roll=move(e.roll,.16,dt*.55);
+      if(age>=1.55)this.finish('Vehicle submerged');
+      return;
+    }
+    if(e.motion==='airborne'){this.airborne(dt);return;}
+    if(this.mode==='agent'&&performance.now()>(this.commandUntil||0))this.actions={...neutral(),brake:1};
+    const c=this.actions,wet=this.weather==='rain',rough=e.motion==='offroad';
+    e.steer=move(e.steer,c.steer,dt*2.4);e.throttle=c.throttle;e.brake=c.brake;e.indicator=c.indicator;
+    const ux=Math.sin(e.yaw),uz=Math.cos(e.yaw);
+    const height=(x,z)=>rough?this.city.elevation(x,z):this.city.roadElevation(e.edge.road,x,z);
+    const slope=(height(e.x+ux*1.4,e.z+uz*1.4)-height(e.x-ux*1.4,e.z-uz*1.4))/2.8;
+    e.pitch=move(e.pitch,-Math.atan(slope),dt*1.8);
+    const crossSlope=rough?(height(e.x+uz,e.z-ux)-height(e.x-uz,e.z+ux))/2:0;
+    e.roll=move(e.roll,Math.atan(crossSlope),dt*1.8);
+    const grip=rough?(wet?.48:.65):1,dir=e.gear==='R'?-1:1;
+    const drive=['R','D'].includes(e.gear)?e.throttle*(e.gear==='R'?2.3:4.8)*Math.max(.18,1-Math.abs(e.speed)/54)*grip:0;
+    const drag=(e.gear==='N'?.08:.92*(1-e.throttle))+.0024*e.speed**2+e.brake*(wet?6.1:8.5)*grip+(rough?.55+Math.abs(e.speed)*.13:0);
+    e.speed=e.gear==='P'?0:clamp(move(e.speed,0,drag*dt)+dir*drive*(1-e.brake)*dt,-8,52);
+    if(Math.abs(e.speed)>.1&&c.brake<.9)e.speed-=9.81*Math.sin(Math.atan(clamp(slope,-.6,.6)))*dt;
+    if(Math.abs(e.speed)<.005)return;
+    const yaw=e.yaw-e.speed/2.875*Math.tan(e.steer*grip*(.57/(1+.022*Math.abs(e.speed))))*dt;
+    const x=e.x+Math.sin(yaw)*e.speed*dt,z=e.z+Math.cos(yaw)*e.speed*dt;
+    if(!this.surfaces.inBounds(x,z)){e.speed=0;return;}
+    const nose=Math.sign(e.speed)*2.1,nx=x+Math.sin(yaw)*nose,nz=z+Math.cos(yaw)*nose;
+    const tunnel=e.motion==='road'&&e.edge.road.tunnel;
+    if(!tunnel&&(this.surfaces.buildingAt(nx,e.y,nz)||this.city.treeContact?.(x,e.y,z,yaw))){
+      this.impact(Math.abs(e.speed),'Vehicle wrecked on impact');return;
+    }
+    const traffic=this.actors.find(a=>{
+      if(Math.abs(a.y-e.y)>2.8)return false;
+      const dx=a.x-x,dz=a.z-z,along=dx*Math.sin(yaw)+dz*Math.cos(yaw),across=dx*Math.cos(yaw)-dz*Math.sin(yaw);
+      return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='pedestrian'||a.kind==='bike'?1.1:1.8);
+    });
+    if(traffic){
+      const closing=Math.abs(e.speed-traffic.speed*Math.cos(traffic.yaw-yaw));
+      this.impact(closing,'Vehicle wrecked in a collision');return;
+    }
+    const rail=e.motion==='road'?this.surfaces.railContact(e,x,z,yaw,this.railGaps):null;
+    if(rail){
+      if(rail.normalSpeed<3.8){this.impact(rail.normalSpeed,'Vehicle wrecked on impact');return;}
+      this.railGaps=[...this.railGaps,rail];e.speed*=.78;e.damage=Math.min(.9,e.damage+.12);
+      this.event('Bridge railing gave way');
+    }
+    const surface=this.surfaces.support(x,z,e.y+1,yaw,e.edge);
+    const oldY=e.y;this.inContact=false;
+    e.x=x;e.z=z;e.yaw=yaw;e.odometer+=Math.abs(e.speed)*dt;
+    if(oldY-surface.y>.55){
+      this.fall={from:oldY};e.motion='airborne';e.vy=clamp(e.speed*slope,-4,4);e.throttle=e.brake=0;
+      const lateral=Math.sin(yaw)*e.edge.uz-Math.cos(yaw)*e.edge.ux;
+      e.rollRate=clamp(lateral*e.speed*.085,-.85,.85);this.event('Vehicle airborne');return;
+    }
+    if(surface.kind==='water'){this.enterWater(surface);return;}
+    this.setSupport(surface);
+  }
+  step(dt){
     if(this.paused)return;
     this.elapsed+=dt;this.frame++;this.cooldown=Math.max(0,this.cooldown-dt);
-    const e=this.ego;
-    if(this.mode==='agent'&&performance.now()>(this.commandUntil||0)) this.actions={...neutral(),brake:1};
-    const c=this.actions;e.steer=move(e.steer,c.steer,dt*2.4);e.throttle=c.throttle;e.brake=c.brake;e.indicator=c.indicator;
-    const wet=this.weather==='rain',dir=e.gear==='R'?-1:1;
-    const drive=['R','D'].includes(e.gear)?e.throttle*(e.gear==='R'?2.3:4.8)*Math.max(.18,1-Math.abs(e.speed)/54):0;
-    const drag=(e.gear==='N'?.08:.92*(1-e.throttle))+.0024*e.speed**2+(e.brake*(wet?6.1:8.5));
-    e.speed=e.gear==='P'?0:clamp(move(e.speed,0,drag*dt)+dir*drive*(1-e.brake)*dt,-8,52);
-    if(Math.abs(e.speed)>.1 && e.gear!=='P' && c.brake<.9){
-      const dx=Math.sin(e.yaw)*1.5,dz=Math.cos(e.yaw)*1.5;
-      const slope=(this.city.roadElevation(e.edge.road,e.x+dx,e.z+dz)-this.city.roadElevation(e.edge.road,e.x-dx,e.z-dz))/3;
-      e.speed-=9.81*Math.sin(Math.atan(clamp(slope,-.3,.3)))*dt;
-    }
-    const yaw=e.yaw-e.speed/2.875*Math.tan(e.steer*(.57/(1+.022*Math.abs(e.speed))))*dt;
-    const x=e.x+Math.sin(yaw)*e.speed*dt,z=e.z+Math.cos(yaw)*e.speed*dt;
-    if(Math.abs(e.speed)>.005){
-      const hit=this.nearRoad(x,z);
-      const nose=Math.sign(e.speed)*2.1;
-      const nx=x+Math.sin(yaw)*nose,nz=z+Math.cos(yaw)*nose;
-      const blocked=!hit || hit.dist>roadWidth(hit.e.road)/2+8 || this.obstacle(nx,nz,hit.e,hit.dist) || this.actors.some(a=>{
-        if(Math.abs(a.y-e.y)>2.8)return false;
-        const dx=a.x-x,dz=a.z-z,along=dx*Math.sin(yaw)+dz*Math.cos(yaw),across=dx*Math.cos(yaw)-dz*Math.sin(yaw);
-        return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='pedestrian'||a.kind==='bike'?1.1:1.8);
-      });
-      if(blocked){
-        if(this.cooldown===0){e.collisions++;this.event('Contact · vehicle stopped');this.cooldown=2;}
-        e.speed=0;
-      }else{
-        const old=e.edge;e.odometer+=Math.abs(e.speed)*dt;e.x=x;e.z=z;e.yaw=yaw;e.edge=hit.e;e.t=hit.t;
-        e.y=this.city.roadElevation(e.edge.road,x,z);
-        if(old!==e.edge) {
-          const i=this.route.indexOf(e.edge,this.routeIndex);
-          if(i>=0)this.routeIndex=i;
-          else if(this.elapsed-this.routeAt>3)this.setDestination(this.destination.id);
-        }
-        if(!this.arrived && Math.hypot(x-this.goal.x,z-this.goal.z)<18){this.arrived=true;this.event('Destination reached');}
-      }
-    }
+    this.driveVehicle(dt);
     if(this.frame%24===1)this.trafficUpdate();
     this.grid.update(this);
     for(const m of this.activeMarks){m.waiting=0;m.occupied=0;}

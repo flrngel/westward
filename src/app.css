@@ -6,3 +6,17 @@ dialog{color:var(--ink);background:#202521;border:1px solid #505950;border-radiu
 #ego-mark{position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,calc(-100% - 8px));padding:2px 4px;border-radius:2px;background:#252b21d9;border:1px solid #debd8c;color:#ffdab4;letter-spacing:1px;font:8px var(--mono)}#ego-mark:after{content:"";position:absolute;top:100%;left:50%;height:7px;width:1px;background:#ffe2b5}
 
 .turn-hint{font-size:11px;line-height:1.5;margin-top:10px;color:#c8b9a7;overflow-wrap:anywhere}.turn-hint:empty{display:none}
+
+.motion-chip{color:#ffdaab}
+#wreck-screen{position:absolute;inset:0;z-index:5;display:grid;align-items:center;background:#0b101455;animation:wreck-in .45s ease-out}
+#wreck-screen[hidden],.motion-chip[hidden]{display:none}
+.world.wrecked #scene{filter:saturate(.14) brightness(.7)}
+.world.wrecked :is(.world-top,.touch-pad,.world-tools,.place,.compass,#ego-mark){visibility:hidden}
+.wreck-band{text-align:center;padding:1.25rem 1rem;background:linear-gradient(90deg,#12131360,#121313d9 30%,#121313d9 70%,#12131360);color:#f4eee9}
+.wreck-band h2{display:block;text-align:center;margin:0;font:900 clamp(45px,7vw,88px)/1 "Arial Black",Impact,system-ui,sans-serif;letter-spacing:-.065em;color:#e65648;text-shadow:0 2px #471818}
+.wreck-band p{font-size:14px;margin:6px 0 16px}
+#restart-drive{border:1px solid #aaa69d;border-radius:5px;background:#292b2a;color:#fff9f2;padding:7px 13px;font-weight:600}
+#restart-drive:hover,#restart-drive:focus-visible{background:#414440}
+#restart-drive kbd{margin-left:5px}
+@keyframes wreck-in{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){#wreck-screen{animation:none}}

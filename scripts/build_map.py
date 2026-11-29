@@ -49,6 +49,41 @@ def number(value, default):
     return float(match.group()) if match else default
 
 
+def lane_metadata(tags, oneway):
+    result = {}
+    for direction in ("forward", "backward"):
+        suffix = ":" + direction
+        count = tags.get("lanes" + suffix)
+        if count and count.isdigit():
+            result[direction + "Lanes"] = int(count)
+        with_way = oneway == (1 if direction == "forward" else -1)
+        def lane_tags(key):
+            value = tags.get(key + ":lanes" + suffix)
+            if value is None and with_way:
+                value = tags.get(key + ":lanes")
+            return (value or "").split("|")
+        access = lane_tags("motor_vehicle")
+        if access == [""]:
+            access = lane_tags("access")
+        buses = lane_tags("bus")
+        mask = 0
+        for i, bus in enumerate(buses):
+            if bus == "designated" and (i >= len(access) or access[i] not in ("yes", "permissive")):
+                mask |= 1 << i  # OSM lists lanes from the median toward the curb.
+        if mask:
+            result[direction + "BusMask"] = mask
+        elif tags.get("lanes:bus" + suffix) == "1" and tags.get("busway:right") == "lane":
+            result[direction + "CurbBus"] = True
+    for side in ("left", "right"):
+        cycle = tags.get("cycleway:" + side, tags.get("cycleway:both"))
+        if cycle == "lane":
+            result[side + "BikeLane"] = True
+    access = tags.get("motorcar", tags.get("motor_vehicle", tags.get("vehicle", tags.get("access"))))
+    if access in ("no", "private", "psv", "bus"):
+        result["restrictedCars"] = True
+    return result
+
+
 def landmark_kind(tags):
     if not (name := tags.get("name")):
         return None
@@ -161,6 +196,7 @@ class Extract:
                     "oneway": oneway, "lanes": max(1, min(10, int(number(t.get("lanes"), default_lanes)))),
                     "layer": int(number(t.get("layer"), 0)), "bridge": t.get("bridge", "no") != "no",
                     "tunnel": t.get("tunnel", "no") != "no"}
+            road.update(lane_metadata(t, oneway))
             if mph:
                 road["speedMph"] = round(mph)
             if t.get("ref"):

@@ -171,7 +171,15 @@ export function createCity(scene,data) {
     active.delete(key);
   }
   let prev='',queue=[],qualityNow='studio';
-  function update(x,z,quality='studio') {
+  function update(x,z,quality='studio',gaps=[]) {
+    if(ctx.gaps!==gaps){
+      const old=ctx.gaps||[];ctx.gaps=gaps;
+      for(const [key,{detail}] of [...active]){
+        const t=tiles.get(key);
+        if(![...old,...gaps].some(g=>Math.abs(g.x-(t.i+.5)*TILE)<TILE && Math.abs(g.z-(t.j+.5)*TILE)<TILE))continue;
+        drop(key);build(t,detail);
+      }
+    }
     const ci=Math.floor(x/(TILE/2)),cj=Math.floor(z/(TILE/2)),state=keyOf(ci,cj)+quality;
     if(state!==prev){
       const first=prev==='';
@@ -207,9 +215,22 @@ export function createCity(scene,data) {
       build(t,detail);
     }
   }
+  function treeContact(x,y,z,yaw){
+    const ux=Math.sin(yaw),uz=Math.cos(yaw);
+    for(let i=Math.floor((x-3)/TILE);i<=Math.floor((x+3)/TILE);i++)for(let j=Math.floor((z-3)/TILE);j<=Math.floor((z+3)/TILE);j++){
+      for(const [tx,tz,forest] of tiles.get(keyOf(i,j))?.trees||[]){
+        const dx=tx-x,dz=tz-z;
+        if(Math.abs(dx)>3||Math.abs(dz)>3||Math.abs(dx*ux+dz*uz)>2.32 || Math.abs(dx*uz-dz*ux)>1.07)continue;
+        const ground=terrain.elevation(tx,tz),seed=hash(tx,tz);
+        const height=((forest?8.2:5.4)+seed*(forest?8.5:4))*.57;
+        if(y+1.4>ground&&y<ground+height)return true;
+      }
+    }
+    return false;
+  }
   function dispose(){
     for(const key of active.keys())drop(key);
     scene.remove(group);terrain.dispose();landmarks.dispose();surface.dispose();imagery.dispose();tree.dispose();tall?.geometry.dispose();
   }
-  return {update,elevation:terrain.elevation,roadElevation:roadHeight,dispose};
+  return {update,treeContact,elevation:terrain.elevation,roadElevation:roadHeight,dispose};
 }

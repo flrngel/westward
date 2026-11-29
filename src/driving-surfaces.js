@@ -1,0 +1,115 @@
+import {onCarriageway, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
+import {project} from './road-utils.js';
+
+export const RIVER_LEVEL=4.25;
+const cell=(x,z)=>Math.floor(x/80)+','+Math.floor(z/80);
+function inRing(x,z,points){
+  let inside=false;
+  for(let i=0,j=points.length-1;i<points.length;j=i++){
+    const [ax,az]=points[i],[bx,bz]=points[j];
+    if((az>z)!==(bz>z)&&x<(bx-ax)*(z-az)/(bz-az)+ax)inside=!inside;
+  }
+  return inside;
+}
+function contains(p,x,z){
+  return inRing(x,z,p.p)&&!p.holes?.some(h=>inRing(x,z,h));
+}
+export function railGap(gaps,x,y,z){
+  return gaps.some(g=>Math.abs(g.y-y)<2&&Math.hypot(g.x-x,g.z-z)<3.5);
+}
+
+export class DrivingSurfaces{
+  constructor(data,city,net){
+    this.city=city;this.net=net;this.buildings=new Map();this.localKey=null;
+    for(const b of data.buildings){
+      let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+      for(const [x,z] of b.p){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,z);bottom=Math.max(bottom,z);}
+      for(let x=Math.floor(left/80);x<=right/80;x++)for(let z=Math.floor(top/80);z<=bottom/80;z++){
+        const k=x+','+z;if(!this.buildings.has(k))this.buildings.set(k,[]);this.buildings.get(k).push(b);
+      }
+    }
+    this.water=data.areas.filter(a=>a.kind==='water').map(area=>{
+      const xs=area.p.map(p=>p[0]),zs=area.p.map(p=>p[1]);
+      return {area,left:Math.min(...xs),right:Math.max(...xs),top:Math.min(...zs),bottom:Math.max(...zs)};
+    });
+    this.bounds=data.terrain;
+  }
+  inBounds(x,z){
+    const g=this.bounds;
+    return !g||(x>=g.x&&z>=g.z&&x<=g.x+(g.w-1)*g.step&&z<=g.z+(g.h-1)*g.step);
+  }
+  waterAt(x,z){
+    for(const {area,left,right,top,bottom} of this.water){
+      if(x<left||x>right||z<top||z>bottom||!contains(area,x,z))continue;
+      return {kind:'water',y:area.name==='Willamette River'?RIVER_LEVEL:this.city.elevation(x,z),name:area.name||'Water'};
+    }
+    return null;
+  }
+  buildingAt(x,y,z){
+    return this.buildings.get(cell(x,z))?.some(b=>{
+      if(!contains(b,x,z))return false;
+      const base=this.city.elevation(x,z);
+      return y+1.4>base && y<base+Math.max(2,b.h||7);
+    });
+  }
+  roadsNear(x,z){
+    const key=Math.floor(x/120)+','+Math.floor(z/120);
+    if(key!==this.localKey){this.localKey=key;this.edges=this.net.nearby(x,z);}
+    return this.edges;
+  }
+  // A bridge or tunnel is eligible only when the car can meet it from its
+  // current height. During a fall this also considers lower, stacked decks.
+  support(x,z,ceiling,yaw,preferred,airborne=false){
+    let best=null,score=Infinity;
+    const consider=edge=>{
+      const s=edge.segment,margin=s.base.half+5;
+      if(x<Math.min(s.a[0],s.b[0])-margin||x>Math.max(s.a[0],s.b[0])+margin||
+         z<Math.min(s.a[1],s.b[1])-margin||z>Math.max(s.a[1],s.b[1])+margin)return;
+      if(!onCarriageway(edge,x,z,true))return;
+      const h=this.city.roadElevation(edge.road,x,z);
+      if(h>ceiling || (airborne&&edge.road.tunnel))return;
+      const p=project(edge,x,z);
+      const priority=(ceiling-h)*8+p.dist*.12+(1-Math.cos(edge.yaw-yaw))*.8;
+      if(priority<score){best={kind:'road',edge,t:p.t,y:h};score=priority;}
+    };
+    consider(preferred);
+    if(!best||best.t===0||best.t===1||Math.cos(preferred.yaw-yaw)<.5||airborne){
+      for(const edge of this.roadsNear(x,z))if(edge!==preferred)consider(edge);
+    }
+    if(best&&!airborne&&(best.y>=ceiling-1.6||(preferred.road.tunnel&&best.edge.road.tunnel)))return best;
+    const ground=this.waterAt(x,z)||{kind:'offroad',y:this.city.elevation(x,z)};
+    return best&&best.y>=ground.y?best:ground;
+  }
+  // Sweep the bumper across actual rail segments, including tapered ends.
+  railContact(e,x,z,yaw,gaps){
+    if(!e.edge.road.bridge)return null;
+    const sign=Math.sign(e.speed),ux=Math.sin(yaw),uz=Math.cos(yaw);
+    const dx=x-e.x,dz=z-e.z;
+    for(const edge of this.roadsNear(x,z)){
+      if(!edge.road.bridge||(!edge.forward && edge.road.oneway!==-1))continue;
+      const p=project(edge,x,z),s=edge.segment;
+      if(p.dist>s.base.half+5 || Math.abs(this.city.roadElevation(edge.road,x,z)-e.y)>1.5)continue;
+      const reach=Math.min(.5,35/s.length);
+      const cuts=[0,reach,1-reach,1];
+      for(const side of [-1,1])for(let i=1;i<cuts.length;i++){
+        if(cuts[i]<=cuts[i-1])continue;
+        const offset=side*(s.base.half+BRIDGE_RAIL_OFFSET);
+        const a=sectionPoint(s,cuts[i-1],offset),b=sectionPoint(s,cuts[i],offset);
+        const rx=b[0]-a[0],rz=b[1]-a[1],length=Math.hypot(rx,rz);
+        if(!length)continue;
+        for(const lateral of [-.9,0,.9]){
+          const oldX=Math.sin(e.yaw),oldZ=Math.cos(e.yaw);
+          const px=e.x+oldX*2.2*sign-oldZ*lateral,pz=e.z+oldZ*2.2*sign+oldX*lateral;
+          const sx=dx+(ux-oldX)*2.2*sign-(uz-oldZ)*lateral;
+          const sz=dz+(uz-oldZ)*2.2*sign+(ux-oldX)*lateral;
+          const denom=sx*rz-sz*rx;if(Math.abs(denom)<1e-8)continue;
+          const ax=a[0]-px,az=a[1]-pz,t=(ax*rz-az*rx)/denom,u=(ax*sz-az*sx)/denom;
+          if(t<0||t>1||u<0||u>1)continue;
+          const cx=px+sx*t,cz=pz+sz*t;
+          if(!railGap(gaps,cx,e.y,cz))return {x:cx,y:e.y,z:cz,normalSpeed:Math.abs(e.speed*(ux*rz-uz*rx)/length)};
+        }
+      }
+    }
+    return null;
+  }
+}

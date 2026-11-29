@@ -1,4 +1,5 @@
-import { project, pointAt, laneOffset, speedLimit } from './road-utils.js';
+import {prepareRoadProfiles,allowedLanes,laneFits} from './road-profile.js';
+import { project, pointAt, laneOffset, roadWidth, speedLimit } from './road-utils.js';
 
 class Heap {
   a=[];
@@ -31,6 +32,7 @@ const gridKey=(x,z)=>Math.floor(x/120)+','+Math.floor(z/120);
 
 export class Network {
   constructor(data) {
+    prepareRoadProfiles(data.roads);
     this.grid=new Map(); this.nodes=new Map(); this.edges=[]; this.controlled=[];
     const node=(id,p)=>{
       if(!this.nodes.has(id)) this.nodes.set(id,{id,x:p[0],z:p[1],out:[],in:[]});
@@ -44,7 +46,7 @@ export class Network {
         if(length<0.15) continue;
         const add=(s,t)=>{
           const dx=t.x-s.x,dz=t.z-s.z;
-          const e={a:s,b:t,forward:s===a,dx,dz,length,ux:dx/length,uz:dz/length,yaw:Math.atan2(dx,dz),road};
+          const e={a:s,b:t,forward:s===a,segment:road.segments[i-1],dx,dz,length,ux:dx/length,uz:dz/length,yaw:Math.atan2(dx,dz),road};
           s.out.push(e); t.in.push(e); this.edges.push(e);
           for(let x=Math.floor(Math.min(s.x,t.x)/120);x<=Math.floor(Math.max(s.x,t.x)/120);x++)
             for(let z=Math.floor(Math.min(s.z,t.z)/120);z<=Math.floor(Math.max(s.z,t.z)/120);z++){
@@ -100,10 +102,25 @@ export class Network {
   }
   spawn(location){
     const [x,z]=location.point;
-    const usable=e=>e.road.kind!=='service' && (!location.west || e.dx<0);
-    const hit=this.nearest(x,z,e=>usable(e)&&location.street.test(e.road.name))||this.nearest(x,z,usable);
-    const [px,pz]=pointAt(hit.e,hit.t,laneOffset(hit.e));
-    return {x:px,z:pz,yaw:hit.e.yaw,edge:hit.e,t:hit.t};
+    let best=null;
+    for(const e of this.nearby(x,z,2)){
+      if(e.road.kind==='service'||(location.west&&e.dx>=0))continue;
+      const hit=project(e,x,z);
+      // Leave room for the whole car before a junction or crosswalk.
+      const ends=[e.a,e.b].map(n=>n.isJunction||n.signal||n.stop||n.crossing?Math.min(10,roadWidth(e.road)/2+3)+2.4:2.4);
+      if(ends[0]+ends[1]>=e.length)continue;
+      const t=Math.max(ends[0]/e.length,Math.min(1-ends[1]/e.length,hit.t));
+      const lanes=allowedLanes(e).filter(l=>laneFits(e,t,l));
+      if(!lanes.length)continue;
+      const lane=lanes.at(-1),[px,pz]=pointAt(e,t,laneOffset(e,lane));
+      const score=Math.hypot(px-x,pz-z)+(location.street.test(e.road.name)?0:90);
+      if(!best||score<best.score){
+        const a=pointAt(e,Math.max(0,t-.01),laneOffset(e,lane)),b=pointAt(e,Math.min(1,t+.01),laneOffset(e,lane));
+        best={x:px,z:pz,yaw:Math.atan2(b[0]-a[0],b[1]-a[1]),edge:e,t,score};
+      }
+    }
+    if(!best)throw new Error('No drivable starting lane near '+location.label);
+    return best;
   }
   route(start,goal) {
     const heap=new Heap(), scores=new Map([[start,0]]), previous=new Map();
@@ -117,6 +134,7 @@ export class Network {
         return edges.reverse();
       }
       for(const e of node.out) {
+        if(!allowedLanes(e).length)continue;
         const next=cost+e.length/speedLimit(e.road)*(e.road.kind==='service'?2.5:1);
         if(next>=(scores.get(e.b)??Infinity)) continue;
         previous.set(e.b,e);scores.set(e.b,next);

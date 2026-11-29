@@ -1,4 +1,5 @@
 import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-utils.js';
+import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {signalState} from './network.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -13,17 +14,6 @@ const presets={
 const fast=e=>/motorway|trunk/.test(e.road.kind);
 const major=e=>/motorway|trunk|primary|secondary|tertiary/.test(e.road.kind);
 const isMotor=a=>a.kind!=='bike'&&a.kind!=='pedestrian';
-function laneCount(e){
-  const total=e.road.lanes||2;
-  if(e.road.oneway)return total;
-  return Math.max(1,e.forward?Math.ceil(total/2):Math.floor(total/2));
-}
-function lanePosition(e,lane){
-  const n=e.road.lanes||2;
-  if(n===1)return laneOffset(e);
-  return roadWidth(e.road)/2-.65-((roadWidth(e.road)-1.3)/n)*(.5+clamp(lane,0,laneCount(e)-1));
-}
-const bikePosition=e=>roadWidth(e.road)/2-.1;
 function chooseWeighted(items,random){
   if(!items.length)return null;
   const n=random()*items.at(-1).sum;
@@ -92,12 +82,15 @@ function newVehicle(sim,source,bike,initial){
   if(bike && (fast(e)||e.road.tunnel||e.road.kind.endsWith('_link')))return null;
   const t=(lo+(hi-lo)*sim.random())/e.length;
   // Don't seed the middle of an intersection or overlap a stop line.
-  const margin=4.8;
-  if((t*e.length<margin&&e.a.isJunction)||((1-t)*e.length<margin&&e.b.isJunction))return null;
   const roll=sim.random();
   const kind=bike?'bike':major(e)&&roll<.026?'bus':roll<.15?'van':'car';
-  const lane=kind==='bus'?0:Math.floor(sim.random()*laneCount(e));
-  const offset=bike?bikePosition(e):lanePosition(e,lane),[x,z]=pointAt(e,t,offset);
+  const junctionMargin=halfLength[kind]+Math.min(8,roadWidth(e.road)/2)+.6;
+  const nearControl=(n,gap)=>gap<(n.isJunction?junctionMargin:n.crossing?halfLength[kind]+2:0);
+  if(nearControl(e.a,t*e.length)||nearControl(e.b,(1-t)*e.length))return null;
+  const lanes=allowedLanes(e,kind).filter(l=>laneFits(e,t,l));
+  if(!lanes.length)return null;
+  const lane=kind==='bus'?lanes.at(-1):lanes[Math.floor(sim.random()*lanes.length)];
+  const offset=bike?bikeOffset(e):laneOffset(e,lane),[x,z]=pointAt(e,t,offset);
   const posted=speedLimit(e.road)/MPH;
   const desired=bike?3.6+sim.random()*2.2:posted*(.78+sim.random()*.24);
   const speed=Math.min(desired,initial && signalState(e,sim.elapsed)==='red'?Math.max(0,((1-t)*e.length-halfLength[kind]-2)*.55):desired);
@@ -171,7 +164,7 @@ export class TrafficGrid{
   }
 }
 function chooseExit(sim,a,edge){
-  const choices=edge.b.out.filter(o=>o.b!==edge.a && o.road.kind!=='service' && (a.kind!=='bike'||(!fast(o)&&!o.road.tunnel)));
+  const choices=edge.b.out.filter(o=>o.b!==edge.a && allowedLanes(o,a.kind).length && o.road.kind!=='service' && (a.kind!=='bike'||(!fast(o)&&!o.road.tunnel)));
   if(!choices.length)return null;
   const turn=a.intent?.turn;
   const wanted=turn==='right'?-Math.PI/2:turn==='left'?Math.PI/2:0;
@@ -239,9 +232,9 @@ function decide(sim,a){
   // Lane changes require both a clear front gap and room for the following driver.
   if(a.kind==='car'&&sim.elapsed>=a.mergeAt && laneCount(e)>1&&ahead[0].gap>18&&a.indicator==='off'){
     a.mergeAt=sim.elapsed+9+sim.random()*17;
-    const candidate=clamp(a.lane+(sim.random()<.5?-1:1),0,laneCount(e)-1),offset=lanePosition(e,candidate);
+    const candidate=clamp(a.lane+(sim.random()<.5?-1:1),0,laneCount(e)-1),offset=laneOffset(e,candidate);
     const [px,pz]=pointAt(e,a.t,offset);
-    if(candidate!==a.lane && !near.some(b=>b!==a && Math.abs(b.y-a.y)<2.7 && Math.abs((b.x-px)*e.uz-(b.z-pz)*e.ux)<2 && Math.abs((b.x-px)*e.ux+(b.z-pz)*e.uz)<8+Math.max(0,b.speed-a.speed)*1.5))a.lane=candidate;
+    if(candidate!==a.lane && allowedLanes(e,a.kind).includes(candidate) && laneFits(e,a.t,candidate) && !near.some(b=>b!==a && Math.abs(b.y-a.y)<2.7 && Math.abs((b.x-px)*e.uz-(b.z-pz)*e.ux)<2 && Math.abs((b.x-px)*e.ux+(b.z-pz)*e.uz)<8+Math.max(0,b.speed-a.speed)*1.5))a.lane=candidate;
   }
   a.cruise=desired;a.stopDistance=Math.max(0,stopDistance);a.decisionAt=sim.elapsed+.10;
 }
@@ -261,11 +254,18 @@ export function drive(sim,a,dt){
     progress-=a.edge.length;
     const next=a.plan.shift()||chooseExit(sim,a,a.edge);
     if(!next){a.t=1;a.speed=0;a.deadEnd=true;return;}
-    a.edge=next;a.lane=clamp(a.lane,0,laneCount(next)-1);a.decisionAt=0;
+    a.edge=next;
+    const lanes=allowedLanes(next,a.kind);
+    a.lane=lanes.reduce((best,l)=>Math.abs(l-a.lane)<Math.abs(best-a.lane)?l:best,lanes[0]);
+    a.offset=a.kind==='bike'?bikeOffset(next):laneOffset(next,a.lane);a.decisionAt=0;
     if(a.cleared!==next.b)a.cleared=null;
   }
   const e=a.edge;a.t=progress/e.length;
-  const targetOffset=a.kind==='bike'?bikePosition(e):lanePosition(e,a.lane);
+  if(a.kind!=='bike' && !laneFits(e,Math.min(1,a.t+8/e.length),a.lane)){
+    const through=allowedLanes(e,a.kind).filter(l=>laneFits(e,Math.min(1,a.t+8/e.length),l));
+    if(through.length)a.lane=through.at(-1);
+  }
+  const targetOffset=a.kind==='bike'?bikeOffset(e):laneOffset(e,a.lane);
   if(Math.abs(targetOffset-a.offset)>.25)a.indicator=targetOffset>a.offset?'right':'left';
   a.offset=move(a.offset,targetOffset,dt*1.3);
   const [x,z]=pointAt(e,a.t,a.offset),dx=x-a.x,dz=z-a.z,length=Math.hypot(dx,dz);

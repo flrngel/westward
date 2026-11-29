@@ -1,6 +1,7 @@
 import './app.css';
 import {createIcons,Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map as MapIcon,X} from 'lucide';
 import {CAMERAS} from './rig.js';
+import {splashAudio} from './splash.js';
 import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
 import {Network} from './network.js';
@@ -9,11 +10,13 @@ import {renderMap} from './route-map.js';
 import {agentBridge} from './agent.js';
 import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
 
+const playSplash=splashAudio();
+let lastSplash=null;
 const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map:MapIcon,X};
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
 const iconize=()=>createIcons({icons});
 iconize();
-const dialog=$('dialog'),keys=new Set();
+const dialog=$('dialog'),compass=document.querySelector('.compass svg'),keys=new Set();
 let contactCount=0,sim,gfx,bridge,feedPage=0,modal='',toastTimer,lastMap=null,lastPulse=0,thumb=0,uiAt=0,indicator='off',prevTime=0,accumulator=0;
 const feedOrder=['front-main','front-wide','left-repeater','rear','front-narrow','left-pillar','right-pillar','right-repeater'];
 const weatherNames={clear:'Clear',rain:'Rain',dusk:'Dusk'};
@@ -94,19 +97,27 @@ function refresh(){
   if(!sim)return;
   const e=sim.ego,deg=Math.round(e.steer*(.57/(1+.022*Math.abs(e.speed)))*180/Math.PI);
   $('clock').textContent=time(sim.elapsed);$('speed').textContent=Math.round(Math.abs(e.speed)*MPH);
-  $('limit').textContent=speedLimit(e.edge.road);$('steer').textContent=deg+'°';$('throttle').textContent=Math.round(e.throttle*100)+'%';$('brake').textContent=Math.round(e.brake*100)+'%';
+  $('limit').textContent=e.motion==='road'?speedLimit(e.edge.road):'—';$('steer').textContent=deg+'°';$('throttle').textContent=Math.round(e.throttle*100)+'%';$('brake').textContent=Math.round(e.brake*100)+'%';
   $('throttle-bar').style.width=e.throttle*100+'%';$('brake-bar').style.width=e.brake*100+'%';$('steer-bar').style.left=(e.steer<0?50+e.steer*50:50)+'%';$('steer-bar').style.width=Math.abs(e.steer)*50+'%';
   for(const b of $('gears').children){b.classList.toggle('on',e.gear===b.textContent);b.setAttribute('aria-pressed',e.gear===b.textContent);}
-  $('street').textContent=e.edge.road.name||'Unnamed road';
+  const motion={offroad:'Off-road',airborne:'Airborne',sinking:'Sinking',wrecked:'Drive ended'}[e.motion];
+  $('motion-chip').hidden=!motion;$('motion-chip').textContent=e.motion==='airborne'?'Airborne · '+Math.max(0,Math.round(sim.fall.from-e.y))+' m drop':motion||'';
+  $('street').textContent=sim.splash?sim.splash.name:e.motion==='offroad'?'Off-road terrain':e.edge.road.name||'Unnamed road';
+  const screen=$('wreck-screen');
+  if(sim.failure && screen.hidden){
+    keys.clear();$('wreck-cause').textContent=sim.failure.reason;screen.hidden=false;
+    screen.parentElement.classList.add('wrecked');$('restart-drive').focus({preventScroll:true});
+  }else if(!sim.failure && !screen.hidden){
+    screen.hidden=true;screen.parentElement.classList.remove('wrecked');$('scene').focus({preventScroll:true});
+  }
   const [lon,lat]=ll(e.x,e.z);$('coordinates').textContent=lat.toFixed(4)+'° N   '+Math.abs(lon).toFixed(4)+'° W';
-  $('live-text').textContent=sim.paused?'PAUSED':'LIVE';document.querySelector('.dot').style.background=sim.paused?'#ddae69':'';
+  $('live-text').textContent=sim.failure?'ENDED':sim.paused?'PAUSED':'LIVE';document.querySelector('.dot').style.background=sim.paused?'#ddae69':'';
   $('view-chip').textContent=gfx.mode==='orbit'?'Orbit view':gfx.mode==='top'?'Overhead view':gfx.selected.label;
-  document.querySelector('.compass svg').style.transform='rotate('+((gfx.mode==='top'?0:gfx.mode==='orbit'?-gfx.azimuth:-e.yaw+Math.PI+gfx.selected.yaw*Math.PI/180)*180/Math.PI)+'deg)';
   for(const el of document.querySelectorAll('.feed'))el.classList.toggle('picked',gfx.mode==='sensor'&&el.dataset.camera===gfx.selected.id);
   $('mode-tag').textContent=sim.mode==='manual'?'MANUAL':'AI DRIVER';
   $('actors').textContent=sim.actors.length;$('cars').textContent=sim.actors.filter(a=>['car','van','bus'].includes(a.kind)).length;$('bikes').textContent=sim.actors.filter(a=>a.kind==='bike').length;$('peds').textContent=sim.actors.filter(a=>a.kind==='pedestrian').length;
   $('origin').textContent=sim.origin.label;$('destination').textContent=sim.destination.label;$('remaining').textContent=sim.arrived?'Arrived':sim.reachable?(sim.remaining()/MILES).toFixed(1)+' mi':'No route';
-  $('next-turn').textContent=turnInstruction(sim.nextTurn());
+  $('next-turn').textContent=e.motion==='road'?turnInstruction(sim.nextTurn()):e.motion==='offroad'?'Return to a road to resume guidance.':'';
   const mapKey=sim.generation+':'+sim.destination.id+':'+Math.floor(e.odometer/100)+':'+$('map').clientWidth;
   if(lastMap!==mapKey){renderMap($('map'),sim);lastMap=mapKey;}
   $('engine-status').textContent='WebGL 2  /  '+(gfx.quality==='studio'?'Studio':'Atlas');
@@ -114,6 +125,7 @@ function refresh(){
 }
 function attach(){
   $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();topView();};$('nav-settings').onclick=settings;$('nav-agent').onclick=agentDialog;
+  $('restart-drive').onclick=()=>reset();
   $('reset').onclick=()=>{reset();toast('Session restarted at the starting point.');};
   $('pause').onclick=()=>{keys.clear();sim.paused=!sim.paused;refresh();};
   $('prev').onclick=$('next').onclick=()=>{feedPage=1-feedPage;feeds();refresh();};
@@ -126,6 +138,10 @@ function attach(){
   }
   document.addEventListener('keydown',ev=>{
     if(dialog.open||ev.metaKey||ev.ctrlKey||ev.altKey)return;
+    if(sim.disabled){
+      if(sim.failure&&ev.code==='Enter'&&!ev.repeat){ev.preventDefault();reset();}
+      return;
+    }
     if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','Space'].includes(ev.code))ev.preventDefault();
     if(ev.code==='KeyB'&&!ev.repeat){topView();return;}
     if(ev.code==='KeyV'&&!ev.repeat){toggleView();return;}
@@ -146,17 +162,20 @@ function controls(){
 }
 function loop(now){
   const elapsed=prevTime?Math.min(.20,(now-prevTime)/1000):0;prevTime=now;
-  if(sim.mode==='manual')controls();accumulator+=elapsed;
+  if(sim.mode==='manual'&&!sim.disabled)controls();accumulator+=elapsed;
   while(accumulator>=1/60){sim.step(1/60);accumulator-=1/60;}
+  if(sim.splash!==lastSplash){lastSplash=sim.splash;if(lastSplash)playSplash(lastSplash.strength);}
   gfx.update(sim);const [u,v]=gfx.draw(sim);
-  const marker=$('ego-mark');marker.hidden=gfx.mode==='sensor';marker.style.left=(u*100)+'%';marker.style.top=(v*100)+'%';
+  const north=gfx.mode==='orbit'?gfx.azimuth:sim.ego.yaw-Math.PI-(gfx.mode==='sensor'?gfx.selected.yaw*Math.PI/180:0);
+  compass.style.transform='rotate('+north+'rad)';
+  const marker=$('ego-mark');marker.hidden=gfx.mode==='sensor'||Boolean(sim.splash&&sim.ego.y+1.4<sim.splash.y);marker.style.left=(u*100)+'%';marker.style.top=(v*100)+'%';
   if(now-lastPulse>180 || (thumb<4&&!sim.frame)){
     const el=$('feeds').children[thumb%4];
     if(el){const output=el.querySelector('canvas');output.getContext('2d').drawImage(gfx.capture(el.dataset.camera,256,144),0,0);}
     thumb++;lastPulse=now;
   }
   if(now-uiAt>160){
-    if(sim.ego.collisions>contactCount)toast('Collision detected. Vehicle stopped.');
+    if(!sim.failure&&sim.ego.collisions>contactCount)toast('Collision detected. Vehicle stopped.');
     contactCount=sim.ego.collisions;refresh();uiAt=now;
   }
   requestAnimationFrame(loop);
