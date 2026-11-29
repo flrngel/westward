@@ -1,3 +1,4 @@
+import { onCarriageway } from './road-profile.js';
 import { signalState } from './network.js';
 import { halfLength, TrafficGrid, populate, drive } from './traffic.js';
 import { clamp, locations, roadWidth } from './road-utils.js';
@@ -67,6 +68,18 @@ export class Simulation {
     const e=this.ego;
     return this.net.nearest(x,z,undefined,s=>Math.min(30,Math.abs(this.city.roadElevation(s.road,x,z)-e.y)*1.6)+(1-Math.cos(s.yaw-e.yaw))*0.85);
   }
+  wheelsOnRoad(x,z,yaw,edge){
+    const ux=Math.sin(yaw),uz=Math.cos(yaw);
+    let nearby;
+    for(const axle of [-1.38,1.42])for(const side of [-.84,.84]){
+      const wx=x+axle*ux-side*uz,wz=z+axle*uz+side*ux;
+      if(onCarriageway(edge,wx,wz))continue;
+      nearby??=this.net.nearby(x,z).filter(e=>e!==edge&&
+        Math.abs(this.city.roadElevation(e.road,x,z)-this.ego.y)<1.8);
+      if(!nearby.some(e=>onCarriageway(e,wx,wz)))return false;
+    }
+    return true;
+  }
   obstacle(x,z,e,dist) {
     for(const b of this.solids.get(cell(x,z))||[]) if(!e.road.tunnel && inside(x,z,b.p) && !b.holes?.some(h=>inside(x,z,h))) return true;
     if(!(e.road.bridge && dist<roadWidth(e.road)/2+1)){
@@ -95,7 +108,7 @@ export class Simulation {
       const hit=this.nearRoad(x,z);
       const nose=Math.sign(e.speed)*2.1;
       const nx=x+Math.sin(yaw)*nose,nz=z+Math.cos(yaw)*nose;
-      const blocked=!hit || hit.dist>roadWidth(hit.e.road)/2+8 || this.obstacle(nx,nz,hit.e,hit.dist) || this.actors.some(a=>{
+      const blocked=!hit || !this.wheelsOnRoad(x,z,yaw,hit.e) || this.obstacle(nx,nz,hit.e,hit.dist) || this.actors.some(a=>{
         if(Math.abs(a.y-e.y)>2.8)return false;
         const dx=a.x-x,dz=a.z-z,along=dx*Math.sin(yaw)+dz*Math.cos(yaw),across=dx*Math.cos(yaw)-dz*Math.sin(yaw);
         return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='pedestrian'||a.kind==='bike'?1.1:1.8);

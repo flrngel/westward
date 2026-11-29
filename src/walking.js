@@ -81,6 +81,7 @@ export class WalkingNetwork{
         node.signal=true;node.phase=nearest?.phase??Math.abs(Math.round(x/95)+Math.round(z/95))%7;
       }
       for(const approach of edges)(approach.crosswalks??=[]).push(m);
+      node.crossing=true;
       this.markings.push(m);
       const marks=byRoadNode.get(c.nodeId)||[];marks.push(m);byRoadNode.set(c.nodeId,marks);
     }

@@ -16,7 +16,7 @@ Open the **Operator** link printed in the terminal. It grants local operator acc
 
 Use **WASD or the arrow keys** to accelerate, steer, and brake. Space also brakes. Q and E toggle the turn signals. When stopped, use P, R, N, or 1 (Drive) to shift, or select a gear in the console.
 
-The default north-up overhead view keeps the vehicle centered. Zoom with the mouse wheel or the +/− buttons, and drag to orbit. Press B to return to the overhead view. V switches between the overhead view and a vehicle camera. Click a camera feed to expand it. Use **Edit route** to choose a starting point and destination from Burnside Bridge, the Pearl District, Slabtown, Pioneer Square, and Downtown Beaverton.
+The overhead view keeps the vehicle centered with its nose pointing up, including while reversing. The compass shows geographic north. Zoom with the mouse wheel or the +/− buttons, and drag to orbit. Press B to return to the overhead view. V switches between the overhead view and a vehicle camera. Click a camera feed to expand it. Use **Edit route** to choose a starting point and destination from Burnside Bridge, the Pearl District, Slabtown, Pioneer Square, and Downtown Beaverton.
 
 ## Map and driving model
 

@@ -29,7 +29,6 @@ export class Graphics {
     this.sky.renderOrder=-50;this.sky.frustumCulled=false;this.scene.add(this.sky);
     this.camera=new T.PerspectiveCamera(46,1,.25,4500);this.sensor=new T.PerspectiveCamera(55,16/9,.08,3200);
     this.overhead=new T.OrthographicCamera(-1,1,1,-1,.1,4500);
-    this.overhead.up.set(0,0,-1);
     this.egoMesh=createVehicle('ego',0xff703e);
     this.egoMesh.traverse(part=>part.layers.set(EXTERIOR_BODY));
     this.overhead.layers.enable(EXTERIOR_BODY);
@@ -144,6 +143,7 @@ export class Graphics {
     if(this.mode==='orbit')this.camera.layers.enable(EXTERIOR_BODY);
     else this.camera.layers.disable(EXTERIOR_BODY);
     if(this.mode==='top'){
+      camera.up.set(Math.sin(e.yaw),0,Math.cos(e.yaw));
       camera.position.set(e.x,e.y+100,e.z);
       camera.lookAt(e.x,e.y,e.z);
       this.focus=null;

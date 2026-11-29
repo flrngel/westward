@@ -13,7 +13,7 @@ const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pa
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
 const iconize=()=>createIcons({icons});
 iconize();
-const dialog=$('dialog'),keys=new Set();
+const dialog=$('dialog'),compass=document.querySelector('.compass svg'),keys=new Set();
 let contactCount=0,sim,gfx,bridge,feedPage=0,modal='',toastTimer,lastMap=null,lastPulse=0,thumb=0,uiAt=0,indicator='off',prevTime=0,accumulator=0;
 const feedOrder=['front-main','front-wide','left-repeater','rear','front-narrow','left-pillar','right-pillar','right-repeater'];
 const weatherNames={clear:'Clear',rain:'Rain',dusk:'Dusk'};
@@ -101,7 +101,6 @@ function refresh(){
   const [lon,lat]=ll(e.x,e.z);$('coordinates').textContent=lat.toFixed(4)+'° N   '+Math.abs(lon).toFixed(4)+'° W';
   $('live-text').textContent=sim.paused?'PAUSED':'LIVE';document.querySelector('.dot').style.background=sim.paused?'#ddae69':'';
   $('view-chip').textContent=gfx.mode==='orbit'?'Orbit view':gfx.mode==='top'?'Overhead view':gfx.selected.label;
-  document.querySelector('.compass svg').style.transform='rotate('+((gfx.mode==='top'?0:gfx.mode==='orbit'?-gfx.azimuth:-e.yaw+Math.PI+gfx.selected.yaw*Math.PI/180)*180/Math.PI)+'deg)';
   for(const el of document.querySelectorAll('.feed'))el.classList.toggle('picked',gfx.mode==='sensor'&&el.dataset.camera===gfx.selected.id);
   $('mode-tag').textContent=sim.mode==='manual'?'MANUAL':'AI DRIVER';
   $('actors').textContent=sim.actors.length;$('cars').textContent=sim.actors.filter(a=>['car','van','bus'].includes(a.kind)).length;$('bikes').textContent=sim.actors.filter(a=>a.kind==='bike').length;$('peds').textContent=sim.actors.filter(a=>a.kind==='pedestrian').length;
@@ -149,6 +148,8 @@ function loop(now){
   if(sim.mode==='manual')controls();accumulator+=elapsed;
   while(accumulator>=1/60){sim.step(1/60);accumulator-=1/60;}
   gfx.update(sim);const [u,v]=gfx.draw(sim);
+  const north=gfx.mode==='orbit'?gfx.azimuth:sim.ego.yaw-Math.PI-(gfx.mode==='sensor'?gfx.selected.yaw*Math.PI/180:0);
+  compass.style.transform='rotate('+north+'rad)';
   const marker=$('ego-mark');marker.hidden=gfx.mode==='sensor';marker.style.left=(u*100)+'%';marker.style.top=(v*100)+'%';
   if(now-lastPulse>180 || (thumb<4&&!sim.frame)){
     const el=$('feeds').children[thumb%4];
