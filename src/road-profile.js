@@ -34,7 +34,15 @@ function flip(s){
 const curbBus=(mask,count)=>count>0 && (mask & (1<<(count-1)))!==0;
 
 export function prepareRoadProfiles(roads){
-  const ends=new Map(),segments=[];
+  const ends=new Map(),segments=[],aliases=new Map();
+  const canonical=id=>{while(aliases.has(id))id=aliases.get(id);return id;};
+  // Rounding an OSM extract to decimetres occasionally collapses a connected
+  // pair to exactly the same point. Weld only consecutive points of a way.
+  for(const r of roads)for(let i=1;i<r.p.length;i++){
+    if(r.p[i][0]!==r.p[i-1][0]||r.p[i][1]!==r.p[i-1][1])continue;
+    const a=canonical(r.ids[i-1]),b=canonical(r.ids[i]);
+    if(a!==b)aliases.set(b,a);
+  }
   const add=(id,end)=>{if(!ends.has(id))ends.set(id,[]);ends.get(id).push(end);};
   for(const r of roads){
     r.segments=[];
@@ -44,7 +52,7 @@ export function prepareRoadProfiles(roads){
       const base=roadLayout(r),nx=-dz/length,nz=dx/length;
       const s={a,b,index:i,length,nx,nz,base,join:[],next:[],trim:[0,0],phase:null};
       r.segments.push(s);segments.push(s);
-      add(r.ids[i],{s,end:0,road:r});add(r.ids[i+1],{s,end:1,road:r});
+      add(canonical(r.ids[i]),{s,end:0,road:r});add(canonical(r.ids[i+1]),{s,end:1,road:r});
     }
   }
   function join(first,second){
@@ -70,6 +78,12 @@ export function prepareRoadProfiles(roads){
   for(const arms of ends.values()){
     if(arms.length===2){join(...arms);continue;}
     if(arms.length<3)continue;
+    // Incident ways meet at one mapped, at-grade node. Fill corners between
+    // their curb mouths without linking roads that merely cross in projection.
+    if(arms.every(a=>!a.road.bridge&&!a.road.tunnel&&(a.road.layer||0)===(arms[0].road.layer||0))){
+      const junction={arms,owner:arms[0]};
+      for(const arm of arms)(arm.s.junctions??=[])[arm.end]=junction;
+    }
     // One shared OSM node can represent the entire mouth of a divided road.
     // Give each branch its own half of the bridge's cross section.
     const stem=arms.find(a=>a.road.bridge&&!a.road.oneway);
@@ -158,6 +172,7 @@ export function prepareRoadProfiles(roads){
   }
   for(const s of segments)if(!s.next[0]||!s.next[1])phase(s,s.next[0]?1:0);
   for(const s of segments)if(s.phase===null)phase(s,0);
+  return new Map([...aliases].map(([id])=>[id,canonical(id)]));
 }
 function atJoin(offset,base,shape){
   // Preserve kerbs and paint outside the shoulder when its width changes.
@@ -181,6 +196,7 @@ function atJoin(offset,base,shape){
   return clamp(offset*scale+shift,shape.lo+keepLeft,shape.hi-keepRight);
 }
 export function sectionPoint(s,t,offset){
+  t=clamp(t,0,1);
   const a=s.join[0],b=s.join[1],start=s.a,end=s.b;
   // Blend into the common end frame over at most 35 m on either side.
   const reach=Math.min(35,s.length*.5);
@@ -245,6 +261,34 @@ export function laneFits(e,t,lane,bodyWidth=2.6){
   return Math.hypot(a[0]-b[0],a[1]-b[1])>=bodyWidth;
 }
 
+export function junctionHull(junction){
+  if(junction.hull)return junction.hull;
+  const points=junction.arms.flatMap(({s,end})=>[-1,1].map(side=>sectionPoint(s,end,side*s.base.half)));
+  points.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  const half=pts=>{
+    const hull=[];
+    for(const p of pts){
+      while(hull.length>1&&cross(hull.at(-2),hull.at(-1),p)<=1e-8)hull.pop();
+      hull.push(p);
+    }
+    hull.pop();return hull;
+  };
+  junction.hull=half(points).concat(half(points.reverse()));
+  return junction.hull;
+}
+function insideJunction(s,x,z){
+  if(!s.junctions)return false;
+  return s.junctions.some(j=>{
+    const ring=junctionHull(j);
+    if(ring.length<3)return false;
+    return ring.every(([ax,az],i)=>{
+      const [bx,bz]=ring[(i+1)%ring.length];
+      return (bx-ax)*(z-az)-(bz-az)*(x-ax)>=-1e-7;
+    });
+  });
+}
+
 export const BRIDGE_WALKWAY=1.8;
 export const BRIDGE_RAIL_OFFSET=1.52;
 export const roadTileCount=length=>Math.max(1,Math.ceil(length/130));
@@ -252,10 +296,15 @@ export const roadTileCount=length=>Math.max(1,Math.ceil(length/130));
 // Rendering and tyre contacts consume the same world-space triangles, including
 // tile boundaries, tapers and the slanted ends of bridge segments.
 const surfaces=new WeakMap();
+const MAX_CACHED_ROWS=24000;
 export function roadPavement(road,s,height){
   let cache=surfaces.get(height);
-  if(!cache){cache=new WeakMap();surfaces.set(height,cache);}
-  if(cache.has(s))return cache.get(s);
+  if(!cache){cache={segments:new Map(),rows:0};surfaces.set(height,cache);}
+  const existing=cache.segments.get(s);
+  if(existing){
+    if(s!==cache.recent){cache.segments.delete(s);cache.segments.set(s,existing);cache.recent=s;}
+    return existing;
+  }
   const half=s.base.half+(road.bridge?BRIDGE_WALKWAY:0),tiles=roadTileCount(s.length);
   const pavement=[];
   let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -277,8 +326,15 @@ export function roadPavement(road,s,height){
     }
     pavement.push(rows);
   }
-  const mesh={tiles:pavement,minX,maxX,minZ,maxZ};
-  cache.set(s,mesh);
+  const count=pavement.reduce((n,rows)=>n+rows.length,0);
+  const mesh={tiles:pavement,minX,maxX,minZ,maxZ,rows:count};
+  if(count<=MAX_CACHED_ROWS){
+    while(cache.rows+count>MAX_CACHED_ROWS){
+      const oldest=cache.segments.keys().next().value;
+      cache.rows-=cache.segments.get(oldest).rows;cache.segments.delete(oldest);
+    }
+    cache.segments.set(s,mesh);cache.rows+=count;cache.recent=s;
+  }
   return mesh;
 }
 
@@ -292,14 +348,23 @@ function triangleHeight(x,z,a,b,c){
 }
 
 export function pavementHeight(edge,x,z,height){
+  const junctionHeight=()=>insideJunction(edge.segment,x,z)?height(edge.road,x,z,edge.segment.index)-.012:null;
   const mesh=roadPavement(edge.road,edge.segment,height);
-  if(x<mesh.minX-1e-6||x>mesh.maxX+1e-6||z<mesh.minZ-1e-6||z>mesh.maxZ+1e-6)return null;
+  if(x<mesh.minX-1e-6||x>mesh.maxX+1e-6||z<mesh.minZ-1e-6||z>mesh.maxZ+1e-6)return junctionHeight();
+  let highest=null;
   for(const rows of mesh.tiles){
     for(let i=1;i<rows.length;i++){
       const [a,b]=rows[i-1],[d,c]=rows[i];
-      const y=triangleHeight(x,z,a,b,c)??triangleHeight(x,z,a,c,d);
-      if(y!==null)return y;
+      for(const y of [triangleHeight(x,z,a,b,c),triangleHeight(x,z,a,c,d)]){
+        if(y===null)continue;
+        if(!edge.road.bridge){
+          return height.terrainGrid&&!edge.road.tunnel?height.terrainAt(x,z)+.2:y;
+        }
+        // Tiny fork fragments may overlap. Tyres contact the visible upper face.
+        highest=highest===null?y:Math.max(highest,y);
+      }
     }
   }
-  return null;
+  if(highest!==null&&height.terrainGrid)return Math.max(highest,height.terrainAt(x,z)+.2);
+  return highest??junctionHeight();
 }

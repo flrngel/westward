@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {RIVER_LEVEL} from './driving-surfaces.js';
+import {terrainElevation} from './terrain-profile.js';
 import { roadWidth } from './road-utils.js';
 
 export function createTerrain(data,imagery) {
@@ -19,12 +20,7 @@ export function createTerrain(data,imagery) {
 
   // Match the exact triangle diagonal used to draw terrain. Vehicle contacts,
   // asphalt, pedestrians and the visible hill therefore use one height field.
-  function elevation(x, z) {
-    const sx = Math.max(0, Math.min(w-1, (x-x0)/step)), sz = Math.max(0, Math.min(h-1,(z-z0)/step));
-    const i = Math.min(w-2, Math.floor(sx)), j = Math.min(h-2, Math.floor(sz));
-    const u = sx-i, v = sz-j, a = val(i,j), b = val(i+1,j), c = val(i,j+1), d = val(i+1,j+1);
-    return u+v <= 1 ? a+(b-a)*u+(c-a)*v : d+(c-d)*(1-u)+(b-d)*(1-v);
-  }
+  const elevation=terrainElevation(grid??{x:x0,z:z0,w,h,step,values:new Float32Array(w*h)});
 
   const canvas = document.createElement('canvas');
   canvas.width = 3072;

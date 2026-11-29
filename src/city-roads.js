@@ -1,6 +1,7 @@
+import {drapeFace,deckRibbon} from './terrain-profile.js';
 import { SURFACE } from './city-surfaces.js';
 import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
-import { laneCount, laneOffset, sectionPoint, roadPavement, railRange, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
+import { junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railRange, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -77,8 +78,10 @@ export function createRoadHeights(roads,elevation) {
       const dist=(x-a[0]-t*dx)**2+(z-a[1]-t*dz)**2;
       if(dist<best){best=dist;h=heights[j]+(heights[j+1]-heights[j])*t;}
     }
-    return h+.2;
+    return (road.bridge?Math.max(h,elevation(x,z)):h)+.2;
   }
+  at.terrainGrid=elevation.grid;
+  at.terrainAt=elevation;
   return at;
 }
 
@@ -99,7 +102,10 @@ export function addPedestrianSurface(batch,segment,ctx,crossing) {
     return [x,y+lift,z];
   }
   function ribbon(start,end,color,surface) {
-    batch.face([point(start,-halfWidth),point(start,halfWidth),point(end,halfWidth),point(end,-halfWidth)],color,surface);
+    const verts=[point(start,-halfWidth),point(start,halfWidth),point(end,halfWidth),point(end,-halfWidth)];
+    const height=road?(x,z)=>ctx.elevation(x,z)+.2:ctx.elevation;
+    const lift=crossing ? .079 : road ? .118 : .085;
+    drapeFace(batch,verts,road?.tunnel?null:ctx.elevation.grid,height,lift,color,surface,Boolean(road?.bridge));
   }
   if(crossing) {
     const count=Math.max(1,Math.round(length/1.12)),pitch=length/count;
@@ -129,6 +135,8 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
     const y=road.bridge||road.tunnel?ctx.roadHeight(road,a[0]+ux*s,a[1]+uz*s,i):ctx.roadHeight(road,x,z,i);
     return [x,y+h,z];
   }
+  const grid=road.tunnel?null:ctx.elevation.grid;
+  const roadY=(x,z)=>ctx.elevation(x,z)+.2;
   function strip(s,e,l,r,h,color,surface=-1,step=12) {
     s=Math.max(start,s);e=Math.min(end,e);if(e<=s+.02 || r<=l)return;
     const cuts=[s,...segment.cuts.map(t=>t*len).filter(v=>v>s&&v<e),e];
@@ -137,7 +145,9 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
       const first=cuts[k-1],length=cuts[k]-first,count=Math.max(1,Math.ceil(length/step));
       for(let j=1;j<=count;j++){
         const at=first+length*j/count,L=point(at,l,h),R=point(at,r,h);
-        batch.face([prevL,prevR,R,L],color,surface);
+        const verts=[prevL,prevR,R,L];
+        if(road.bridge&&l>=-hw-BRIDGE_WALKWAY&&r<=hw+BRIDGE_WALKWAY)deckRibbon(batch,verts,rows,grid,roadY,h,color,surface);
+        else drapeFace(batch,verts,grid,roadY,h,color,surface,road.bridge);
         prevL=L;prevR=R;
       }
     }
@@ -150,7 +160,14 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const rows=pavement[Math.round(from*pavement.length)];
   for(let k=1;k<rows.length;k++){
     const [left,right]=rows[k-1],[nextLeft,nextRight]=rows[k];
-    batch.face([left,right,nextRight,nextLeft],ground,SURFACE.asphalt);
+    drapeFace(batch,[left,right,nextRight,nextLeft],grid,roadY,0,ground,SURFACE.asphalt,road.bridge);
+  }
+  for(const [end,junction] of (segment.junctions||[]).entries()){
+    if(!junction||junction.owner.s!==segment||(end===0?from!==0:to!==1))continue;
+    const ring=junctionHull(junction).map(([x,z])=>[x,roadY(x,z)-.012,z]);
+    // Just below the adjoining pavement to avoid coplanar surfaces at overlaps.
+    for(let j=1;j<ring.length-1;j++)
+      drapeFace(batch,[ring[0],ring[j+1],ring[j]],grid,roadY,-.012,ground,SURFACE.asphalt);
   }
   if(urban || road.bridge) {
     const sidewalk=road.bridge?BRIDGE_WALKWAY:1.85;

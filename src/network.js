@@ -5,9 +5,10 @@ const gridKey=(x,z)=>Math.floor(x/120)+','+Math.floor(z/120);
 
 export class Network {
   constructor(data) {
-    prepareRoadProfiles(data.roads);
+    const aliases=prepareRoadProfiles(data.roads);
     this.grid=new Map(); this.nodes=new Map(); this.edges=[]; this.controlled=[];
     const node=(id,p)=>{
+      id=aliases.get(id)??id;
       if(!this.nodes.has(id)) this.nodes.set(id,{id,x:p[0],z:p[1],out:[],in:[]});
       return this.nodes.get(id);
     };
@@ -16,7 +17,7 @@ export class Network {
       for(let i=1;i<road.p.length;i++){
         const a=node(road.ids[i-1],road.p[i-1]), b=node(road.ids[i],road.p[i]);
         const length=Math.hypot(a.x-b.x,a.z-b.z);
-        if(length<0.15) continue;
+        if(!road.segments[i-1]||!length)continue;
         const add=(s,t)=>{
           const dx=t.x-s.x,dz=t.z-s.z;
           const e={a:s,b:t,forward:s===a,segment:road.segments[i-1],dx,dz,length,ux:dx/length,uz:dz/length,yaw:Math.atan2(dx,dz),road};
@@ -34,6 +35,7 @@ export class Network {
         if(road.oneway!==1) add(b,a);
       }
     }
+    for(const [id,canonical] of aliases)if(this.nodes.has(canonical))this.nodes.set(id,this.nodes.get(canonical));
     for(const [via,from,to,rule] of data.turnRestrictions||[]){
       const n=this.nodes.get(via);if(!n)continue;
       n.rules??=new Map();
@@ -115,12 +117,27 @@ export class Network {
     return !only||permitted;
   }
   destinationAt(x,z,tolerance){
-    const hit=this.nearest(x,z,e=>e.drivable);
-    if(!hit||hit.dist>tolerance)return null;
-    const edge=hit.e,t=hit.t,lanes=allowedLanes(edge).filter(l=>laneFits(edge,t,l,1.9));
-    if(!lanes.length)return null;
-    const [px,pz]=pointAt(edge,t,laneOffset(edge,lanes.at(-1)));
+    let best=null,bestDistance=tolerance;
+    // Both directions of a two-way street share an OSM centerline. Resolve the
+    // pin against its actual painted lane, including a shifted or tapering fork.
+    for(const e of this.nearby(x,z,Math.ceil((tolerance+24)/120))){
+      if(!e.drivable||project(e,x,z).dist>bestDistance+roadWidth(e.road))continue;
+      const cuts=e.forward?e.segment.cuts:e.segment.cuts.map(t=>1-t).reverse();
+      for(const lane of allowedLanes(e)){
+        const offset=laneOffset(e,lane);
+        let a=pointAt(e,cuts[0],offset);
+        for(let j=1;j<cuts.length;j++){
+          const b=pointAt(e,cuts[j],offset),dx=b[0]-a[0],dz=b[1]-a[1],length2=dx*dx+dz*dz;
+          const fraction=length2?Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/length2)):0;
+          const t=cuts[j-1]+fraction*(cuts[j]-cuts[j-1]),[px,pz]=pointAt(e,t,offset),distance=Math.hypot(px-x,pz-z);
+          if(distance<bestDistance&&laneFits(e,t,lane,1.9)){bestDistance=distance;best={edge:e,t,x:px,z:pz};}
+          a=b;
+        }
+      }
+    }
+    if(!best)return null;
+    const {edge,t}=best;
     return {id:'map-'+edge.a.id+'-'+edge.b.id+'-'+Math.round(t*1000),label:edge.road.name||'Marked destination',
-      point:[px,pz],target:{edge,t,x:px,z:pz}};
+      point:[best.x,best.z],target:best};
   }
 }

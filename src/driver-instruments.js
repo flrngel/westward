@@ -1,6 +1,6 @@
 // Driver-facing instruments for the opt-in local driver. Coordinates are relative
 // to the vehicle: forward and right are positive, distances are metres.
-import {allowedLanes, laneFits, laneOffset, pointAt} from './road-profile.js';
+import {routePoint} from './route-geometry.js';
 import {ll, speedLimit} from './road-utils.js';
 import {STEERING_GEOMETRY} from './steering.js';
 import {vehicleFootprint,vehicleProfiles} from './vehicle-contact.js';
@@ -17,12 +17,7 @@ function bodyPoint(ego, x, z) {
 function routePreview(sim) {
   const ego = sim.ego;
   if (sim.arrived || !sim.reachable || sim.offRouteSince != null || ego.motion !== 'road' || sim.route[sim.routeIndex] !== ego.edge) return [];
-  const lanes = allowedLanes(ego.edge).filter(lane => laneFits(ego.edge, ego.t, lane));
-  if (!lanes.length) return [];
-  const currentLane = lanes.reduce((best, lane) => {
-    const distance = i => Math.abs(bodyPoint(ego, ...pointAt(ego.edge, ego.t, laneOffset(ego.edge, i))).rightM);
-    return distance(lane) < distance(best) ? lane : best;
-  });
+  const choice = sim.choices[sim.selectedRoute];
   const points = [];
   for (const lookahead of [8, 18, 35]) {
     let remaining = lookahead;
@@ -32,10 +27,7 @@ function routePreview(sim) {
       const span = Math.max(0, end - start) * edge.length;
       if (remaining > span && i < sim.route.length - 1) { remaining -= span; continue; }
       const t = start + Math.min(span, remaining) / edge.length;
-      const usable = allowedLanes(edge).filter(lane => laneFits(edge, t, lane));
-      if (!usable.length) return points;
-      const lane = usable.reduce((a,b) => Math.abs(a-currentLane) <= Math.abs(b-currentLane) ? a : b);
-      points.push(bodyPoint(ego, ...pointAt(edge, t, laneOffset(edge, lane))));
+      points.push(bodyPoint(ego, ...routePoint(choice, i, t)));
       break;
     }
   }

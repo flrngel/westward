@@ -1,5 +1,7 @@
 import {clamp} from './road-utils.js';
 import {shortStreet} from './navigation.js';
+import {junctionHull,sectionPoint} from './road-profile.js';
+import {routePoint,routeStations} from './route-geometry.js';
 
 const caches=new WeakMap(),features=new WeakMap();
 const bounds=points=>{
@@ -7,10 +9,33 @@ const bounds=points=>{
   for(const [x,z] of points){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,z);bottom=Math.max(bottom,z);}
   return {left,right,top,bottom};
 };
+const CELL=400;
+function indexFeatures(entries){
+  const cells=new Map(),broad=[];
+  for(const entry of entries){
+    const x0=Math.floor(entry.left/CELL),x1=Math.floor(entry.right/CELL);
+    const z0=Math.floor(entry.top/CELL),z1=Math.floor(entry.bottom/CELL);
+    // Keep region-size polygons once. Index short roads and blocks locally.
+    if((x1-x0+1)*(z1-z0+1)>64){broad.push(entry);continue;}
+    for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
+      const key=x+','+z;
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push(entry);
+    }
+  }
+  return (view,w,h)=>{
+    const x0=Math.floor((view.x-w/2/view.scale)/CELL),x1=Math.floor((view.x+w/2/view.scale)/CELL);
+    const z0=Math.floor((view.z-h/2/view.scale)/CELL),z1=Math.floor((view.z+h/2/view.scale)/CELL);
+    if((x1-x0+1)*(z1-z0+1)>64)return entries;
+    const local=new Set(broad);
+    for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)for(const e of cells.get(x+','+z)||[])local.add(e);
+    return [...local].sort((a,b)=>a.order-b.order);
+  };
+}
 function layer(data){
   if(!features.has(data))features.set(data,{
-    roads:data.roads.map(road=>({road,...bounds(road.p)})),
-    areas:data.areas.filter(a=>a.kind!=='parking').map(area=>({area,...bounds(area.p)}))
+    roads:indexFeatures(data.roads.map((road,order)=>({road,order,...bounds(road.p)}))),
+    areas:indexFeatures(data.areas.filter(a=>a.kind!=='parking').map((area,order)=>({area,order,...bounds(area.p)})))
   });
   return features.get(data);
 }
@@ -31,7 +56,7 @@ function viewport(sim,mode,w,h){
 }
 function baseLayer(canvas,sim,v,w,h,dpr,follow){
   const pad=54,cache=caches.get(canvas);
-  if(cache&&cache.scale===v.scale&&cache.w===w&&cache.h===h&&cache.dpr===dpr&&
+  if(cache&&cache.follow===follow&&cache.scale===v.scale&&cache.w===w&&cache.h===h&&cache.dpr===dpr&&
     Math.abs(cache.x-v.x)*v.scale<pad-2&&Math.abs(cache.z-v.z)*v.scale<pad-2)return cache;
   const cw=w+2*pad,ch=h+2*pad,buffer=document.createElement('canvas');
   buffer.width=Math.ceil(cw*dpr);buffer.height=Math.ceil(ch*dpr);
@@ -41,19 +66,32 @@ function baseLayer(canvas,sim,v,w,h,dpr,follow){
   const path=points=>points.forEach(([x,z],i)=>i?c.lineTo(X(x),Z(z)):c.moveTo(X(x),Z(z)));
   const {roads,areas}=layer(sim.data);
   c.fillStyle='#202824';c.fillRect(0,0,cw,ch);
-  for(const b of areas){
+  for(const b of areas(v,cw,ch)){
     if(!visible(b))continue;
     const a=b.area;c.fillStyle=a.kind==='water'?'#344f59':'#2c3d31';c.beginPath();path(a.p);c.closePath();
     for(const hole of a.holes||[]){path(hole);c.closePath();}c.fill('evenodd');
   }
   c.lineCap='round';c.lineJoin='round';
   const labels=new Map();
-  for(const b of roads){
+  for(const b of roads(v,cw,ch)){
     if(!visible(b)||(!follow&&b.road.kind==='service'))continue;
     const r=b.road,major=/motorway|trunk|primary/.test(r.kind);
     c.strokeStyle=major?'#66716a':follow?'#535f58':'#414c46';
     c.lineWidth=follow?Math.max(1.3,Math.min(7,(r.segments[0]?.base.half??3)*1.65*v.scale)):major?1.5:.7;
-    c.beginPath();path(r.p);c.stroke();
+    if(follow){
+      // Street width, tapers and divided bridge mouths use the 3D cross sections.
+      c.beginPath();
+      for(const s of r.segments){
+        if(!s)continue;
+        const half=s.base.half;
+        if(Math.min(X(s.a[0]),X(s.b[0]))>cw+half*v.scale||Math.max(X(s.a[0]),X(s.b[0]))< -half*v.scale||
+           Math.min(Z(s.a[1]),Z(s.b[1]))>ch+half*v.scale||Math.max(Z(s.a[1]),Z(s.b[1]))< -half*v.scale)continue;
+        const left=s.cuts.map(t=>sectionPoint(s,t,-half)),right=s.cuts.map(t=>sectionPoint(s,t,half)).reverse();
+        path([...left,...right]);c.closePath();
+        for(const j of s.junctions||[])if(j?.owner.s===s){path(junctionHull(j));c.closePath();}
+      }
+      c.fillStyle=c.strokeStyle;c.fill();
+    }else{c.beginPath();path(r.p);c.stroke();}
     if(follow&&r.name){
       for(let i=1;i<r.p.length;i++){
         const [ax,az]=r.p[i-1],[bx,bz]=r.p[i],x=X((ax+bx)/2),y=Z((az+bz)/2),len=Math.hypot(bx-ax,bz-az);
@@ -68,7 +106,7 @@ function baseLayer(canvas,sim,v,w,h,dpr,follow){
     if(used.some(q=>Math.abs(q.x-p.x)<(q.width+width)/2+9&&Math.abs(q.y-p.y)<20))continue;
     c.strokeText(label,p.x,p.y);c.fillText(label,p.x,p.y);used.push({...p,width});
   }
-  const result={...v,buffer,w,h,dpr,pad};caches.set(canvas,result);return result;
+  const result={...v,buffer,w,h,dpr,pad,follow};caches.set(canvas,result);return result;
 }
 export function renderMap(canvas,sim,mode='follow',customView=null){
   const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),dpr=Math.min(devicePixelRatio||1,2);
@@ -83,9 +121,19 @@ export function renderMap(canvas,sim,mode='follow',customView=null){
     const edges=choice.edges,start=selected?sim.routeIndex:0,first=edges[start];
     const following=first===sim.ego.edge&&sim.ego.motion==='road';
     const t=following?sim.ego.t:(start?0:choice.startT);
-    c.beginPath();c.moveTo(X(first.a.x+first.dx*t),Z(first.a.z+first.dz*t));
-    for(let j=start;j<edges.length-1;j++)c.lineTo(X(edges[j].b.x),Z(edges[j].b.z));
-    const last=edges.at(-1);c.lineTo(X(last.a.x+last.dx*choice.endT),Z(last.a.z+last.dz*choice.endT));
+    c.beginPath();
+    let drawing=false;
+    for(let j=start;j<edges.length;j++){
+      const edge=edges[j];
+      if(mode==='follow'&&(Math.max(X(edge.a.x),X(edge.b.x))< -30*v.scale||Math.min(X(edge.a.x),X(edge.b.x))>w+30*v.scale||
+        Math.max(Z(edge.a.z),Z(edge.b.z))< -30*v.scale||Math.min(Z(edge.a.z),Z(edge.b.z))>h+30*v.scale)){drawing=false;continue;}
+      const from=j===start?t:0;
+      for(const at of [from,...routeStations(choice,j).filter(s=>s>from)]){
+        const [x,z]=routePoint(choice,j,at);
+        if(drawing)c.lineTo(X(x),Z(z));else c.moveTo(X(x),Z(z));
+        drawing=true;
+      }
+    }
     c.lineWidth=selected?6:4;c.strokeStyle='#202823';c.stroke();
     c.lineWidth=selected?3.5:2.3;c.strokeStyle=selected?'#ff9d62':'#8daba9';c.stroke();
   }

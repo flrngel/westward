@@ -1,3 +1,4 @@
+import {prepareRouteGeometry} from './route-geometry.js';
 class Heap {
   a=[];
   push(item) {
@@ -91,6 +92,31 @@ function overlaps(a,b){
   const shared=b.edges.reduce((m,e,i)=>m+(used.has(e.segment)?parts[i]:0),0);
   return shared/Math.max(1,Math.min(a.meters,b.meters))>.87;
 }
+// Overlap penalties can make a pair of ramps look faster than staying on the
+// freeway. Retain the legal mainline when it really connects those endpoints.
+function removeRampDetours(net,edges){
+  const result=[];
+  let exit=-1,distance=0;
+  for(const edge of edges){
+    const prev=result.at(-1);
+    if(prev?.road.kind==='motorway'&&edge.road.kind==='motorway_link'){
+      exit=result.length-1;distance=0;
+    }
+    if(exit>=0&&edge.road.kind==='motorway'){
+      const from=result[exit],id=from.road.ref||from.road.name;
+      if(id&&id===(edge.road.ref||edge.road.name)&&distance<=2500){
+        const direct=path(net,{edge:from,t:1},{edge,t:0});
+        if(direct?.every(e=>e.road.kind==='motorway'&&(e.road.ref||e.road.name)===id)){
+          result.splice(exit+1,result.length-exit-1,...direct.slice(1,-1));
+        }
+      }
+      exit=-1;
+    }
+    result.push(edge);
+    distance+=edge.length;
+  }
+  return result;
+}
 export function routeChoices(net,start,goal,keep){
   const initial=path(net,start,goal);
   if(!initial)return [];
@@ -99,19 +125,30 @@ export function routeChoices(net,start,goal,keep){
   if(keep&&!overlaps(keep,best))choices.push(best);
   if(best.meters>110){
     for(let i=0;i<5&&choices.length<3;i++){
-      for(const e of last.edges)weights.set(e.segment,(weights.get(e.segment)??1)+.72);
+      // Try an alternative approach to a shared trunk before penalizing the
+      // whole corridor. Otherwise the first alternate often misses a good exit.
+      const trunk=i===0?last.edges.findIndex(e=>e.road.kind==='motorway'):-1;
+      const portion=trunk>0?last.edges.slice(0,trunk):last.edges;
+      for(const e of portion){
+        const penalty=i===1&&e.road.kind==='motorway'?1.6:.72;
+        weights.set(e.segment,(weights.get(e.segment)??1)+penalty);
+      }
       const edges=path(net,start,goal,weights);if(!edges)break;
-      last=itinerary(edges,start.t,goal.t);
+      last=itinerary(removeRampDetours(net,edges),start.t,goal.t);
       if(last.seconds<=best.seconds*1.65+55&&choices.every(r=>!overlaps(r,last)))choices.push(last);
     }
   }
   const common=new Map();
   for(const r of choices)for(const name of new Set(r.edges.map(streetName)))common.set(name,(common.get(name)||0)+1);
   for(const r of choices){
+    prepareRouteGeometry(r,start,goal);
     const roads=new Map(),parts=portions(r);
     r.edges.forEach((e,i)=>{const name=streetName(e);roads.set(name,(roads.get(name)||0)+parts[i]);});
     const score=([name,length])=>length/(common.get(name)**2);
-    r.via=shortStreet([...roads].sort((a,b)=>score(b)-score(a))[0][0]);
+    const ranked=[...roads].sort((a,b)=>score(b)-score(a));
+    const distinctive=ranked.find(([name,length])=>common.get(name)===1&&length>=Math.min(200,r.meters*.1)
+      &&name!=='Connecting ramp'&&name!=='Unnamed road');
+    r.via=shortStreet((distinctive||ranked[0])[0]);
   }
   return choices;
 }
