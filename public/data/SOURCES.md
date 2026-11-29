@@ -1,0 +1,15 @@
+# Portland map data
+
+The bundled `portland.json.gz` is a local derivative of OpenStreetMap. It covers longitude −122.832 to −122.650 and latitude 45.470 to 45.546. This includes central Portland, Slabtown, the Pearl, the east waterfront, the West Hills, Cedar Hills and central Beaverton. The scene does not contact a map server during a drive.
+
+- Street centerlines, directions, bridges, tunnels, building footprints, tagged heights, greenspace, water, traffic controls, railway lines, trees and public artwork are © OpenStreetMap contributors, licensed under the [Open Data Commons Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). See [OpenStreetMap copyright and attribution](https://www.openstreetmap.org/copyright).
+- The source was the [BBBike Portland metro PBF extract](https://download.bbbike.org/osm/bbbike/Portland/Portland.osm.pbf), retrieved November 29, 2026, SHA-256 `c5743a3d769f71bb3e0c134acdb44a62e155ef92dfc3b4248511112d2e5217fb`. The download URL follows the latest extract, so later rebuilds can differ.
+- Elevations are sampled at 80 m intervals from [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/) in Terrarium encoding. United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey. See [Mapzen's source attributions](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
+
+## Rebuilding
+
+Download the PBF into a scratch directory. From the repository root, run `uv run scripts/build_map.py /path/to/Portland.osm.pbf`. The script declares its Python dependencies inline. It fetches the small set of elevation tiles covering the extract and emits a gzip-compressed UTF-8 JSON file. Give the operator a visible “© OpenStreetMap contributors” credit with the copyright link anywhere a map is shown.
+
+The local coordinate origin is 45.520° N, 122.680° W. Distances are metres. Positive x points east and positive z points south. The projection scales longitude by the cosine of the origin latitude. Building rings omit the closing duplicate vertex; interior rings are recorded in `holes`. Road ways retain the original OSM node IDs, allowing junctions to be distinguished from grade-separated crossings at the same location.
+
+The geometry represents a map snapshot. Building heights use tagged height, then tagged levels, then a use/size estimate. Missing lane counts use class and direction defaults. Private drives and parking aisles are excluded. Turn restriction relations, temporary restrictions and lane-level survey geometry are outside this dataset. Traffic-light positions come from map data; signal phasing is simulated.
