@@ -27,7 +27,7 @@ export function speedLimit(road) {
   return Number(road.speedMph) || (/motorway/.test(road.kind) ? 55 : /trunk|primary/.test(road.kind) ? 35 : 25);
 }
 export const locations = [
-  {id:'burnside', label:'Burnside Bridge', district:'Old Town', point:local(-122.66943,45.52306), street:/burnside/i, west:true},
+  {id:'burnside', label:'Burnside Bridge', district:'Old Town', point:local(-122.66777,45.52306), street:/burnside/i, west:true},
   {id:'pearl', label:'Pearl District', district:'Pearl District', point:local(-122.68273,45.52645), street:/11th|glisan/i},
   {id:'slabtown', label:'Slabtown', district:'Slabtown', point:local(-122.69445,45.53653), street:/21st|thurman/i},
   {id:'downtown', label:'Pioneer Square', district:'Downtown', point:local(-122.67928,45.51887), street:/broadway|morrison/i},

@@ -1,0 +1,156 @@
+import * as T from 'three';
+import { createCity } from './city.js';
+import { createVehicle, animateVehicle } from './vehicles.js';
+import { CAMERAS } from './rig.js';
+import { radians, roadWidth, clamp } from './road-utils.js';
+import { signalState } from './network.js';
+
+const V = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+export class Graphics {
+  constructor(canvas,data){
+    this.canvas=canvas;
+    this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+    this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.shadowMap.autoUpdate=false;
+    this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;
+    this.scene=new T.Scene();
+    this.hemi=new T.HemisphereLight(0xe4f2fd,0xb59d81,1.65);
+    this.sun=new T.DirectionalLight(0xffe3b6,2.8);this.sun.castShadow=true;
+    this.sun.shadow.mapSize.set(2048,2048);this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;
+    Object.assign(this.sun.shadow.camera,{left:-145,right:145,top:145,bottom:-145,near:1,far:760});this.sun.shadow.camera.updateProjectionMatrix();
+    this.scene.add(this.hemi,this.sun,this.sun.target);
+    this.sky=new T.Mesh(new T.SphereGeometry(3600,30,12),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+      uniforms:{horizon:{value:new T.Color()},zenith:{value:new T.Color()}},
+      vertexShader:'varying vec3 vDir; void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader:`varying vec3 vDir; uniform vec3 horizon; uniform vec3 zenith;
+      void main(){vec3 d=normalize(vDir);vec3 c=mix(horizon,zenith,pow(clamp(d.y,0.,1.),.48));float s=max(dot(d,normalize(vec3(-.45,.45,-.8))),0.);c+=vec3(.19,.12,.06)*pow(s,16.);gl_FragColor=vec4(c,1.);
+      #include <colorspace_fragment>
+      }`}));
+    this.sky.renderOrder=-50;this.sky.frustumCulled=false;this.scene.add(this.sky);
+    this.camera=new T.PerspectiveCamera(46,1,.25,4500);this.sensor=new T.PerspectiveCamera(55,16/9,.08,3200);
+    this.egoMesh=createVehicle('ego',0xff703e);this.scene.add(this.egoMesh);
+    this.city=createCity(this.scene,data);this.models=new Map();this.signals=[];
+    this.mode='orbit';this.azimuth=1.28;this.distance=106;this.tilt=.40;this.focus=null;
+    this.quality='studio';this.weather='clear';this.selected=CAMERAS[0];this.sensorCache=new Map();
+    this.generation=-1;this.shadowAt=-Infinity;
+    const rain=new Float32Array(480*6);
+    for(let i=0;i<rain.length;i+=6){const x=Math.random()*64-32,y=Math.random()*39,z=Math.random()*64-32;rain.set([x,y,z,x-.12,y-.9,z+.1],i);}
+    const rg=new T.BufferGeometry();rg.setAttribute('position',new T.BufferAttribute(rain,3));
+    this.rain=new T.LineSegments(rg,new T.LineBasicMaterial({color:0xc2d5df,transparent:true,opacity:.42}));this.scene.add(this.rain);
+    this.configure('studio','clear');
+  }
+  configure(quality,weather){
+    this.quality=quality;this.weather=weather;
+    const settings={
+      clear:[0xc4d2d4,0x86b5d1,0xffdfaf,2.8,1.65,1700],
+      rain:[0x8c9eaa,0x61778d,0xc5d9e5,1.1,1.4,520],
+      dusk:[0xe2a184,0x393d67,0xffa46e,1.6,.8,1100],
+    }[weather];
+    const [horizon,zenith,sun,intensity,ambient,far]=settings;
+    this.sky.material.uniforms.horizon.value.setHex(horizon);this.sky.material.uniforms.zenith.value.setHex(zenith);
+    this.scene.fog=new T.Fog(horizon,weather==='rain'?48:140,far);
+    this.scene.background=new T.Color(horizon);this.hemi.intensity=ambient;
+    this.sun.color.setHex(sun);this.sun.intensity=intensity;
+    this.renderer.shadowMap.enabled=quality==='studio';this.renderer.shadowMap.needsUpdate=true;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,quality==='studio'?1.65:1));this.rain.visible=weather==='rain';this.shadowAt=-Infinity;this.resize();
+  }
+  resize(){
+    const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
+    if(!w||!h)return;
+    this.renderer.setSize(w,h,false);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();
+  }
+  update(sim){
+    const e=sim.ego,reset=this.generation!==sim.generation;
+    if(reset){this.generation=sim.generation;this.focus=null;this.shadowAt=-Infinity;for(const m of this.models.values())this.scene.remove(m);this.models.clear();}
+    this.city.update(e.x,e.z,this.quality);
+    const pitch=(a)=>{
+      const ux=Math.sin(a.yaw),uz=Math.cos(a.yaw);
+      return -Math.atan2(this.city.roadElevation(a.edge.road,a.x+ux*1.4,a.z+uz*1.4)-this.city.roadElevation(a.edge.road,a.x-ux*1.4,a.z-uz*1.4),2.8);
+    };
+    this.egoMesh.position.set(e.x,e.y+.10,e.z);this.egoMesh.rotation.set(pitch(e),e.yaw,0,'YXZ');animateVehicle(this.egoMesh,{...e,time:sim.elapsed});
+    const ids=new Set();
+    for(const a of sim.actors){
+      let m=this.models.get(a.id);
+      if(!m){m=createVehicle(a.kind,a.color);this.models.set(a.id,m);this.scene.add(m);}
+      m.position.set(a.x,a.y+.11,a.z);m.rotation.set(pitch(a),a.yaw,0,'YXZ');animateVehicle(m,{...a,steer:0,time:sim.elapsed});ids.add(a.id);
+    }
+    for(const [id,m] of this.models) if(!ids.has(id)){this.scene.remove(m);this.models.delete(id);}
+    if(reset || !this.lightCenter || Math.hypot(this.lightCenter[0]-e.x,this.lightCenter[1]-e.z)>65)this.makeSignals(sim);
+    for(const s of this.signals)s.bulb.material=this.bulbs[signalState(s.edge,sim.elapsed)];
+    this.rain.position.set(e.x,e.y-((sim.elapsed*13)%8),e.z);this.sky.position.set(e.x,e.y,e.z);
+    if(sim.elapsed-this.shadowAt>1 || reset) {
+      this.sun.position.set(e.x-155,e.y+225,e.z-135);this.sun.target.position.set(e.x,e.y,e.z);this.renderer.shadowMap.needsUpdate=true;this.shadowAt=sim.elapsed;
+    }
+    this.egoMesh.updateMatrixWorld(true);
+  }
+  makeSignals(sim){
+    const e=sim.ego;this.lightCenter=[e.x,e.z];
+    if(!this.signalGeometry){
+      this.pole=new T.CylinderGeometry(.085,.11,5.1,6);this.housing=new T.BoxGeometry(.45,.9,.4);this.signalGeometry=new T.SphereGeometry(.15,8,6);
+      this.steel=new T.MeshStandardMaterial({color:0x586267});this.case=new T.MeshStandardMaterial({color:0x262d2f});
+      this.bulbs=Object.fromEntries(Object.entries({red:0xff4037,amber:0xffba32,green:0x48eea1}).map(([k,v])=>[k,new T.MeshBasicMaterial({color:v})]));
+    }
+    if(this.signalGroup)this.scene.remove(this.signalGroup);
+    this.signalGroup=new T.Group();this.signals=[];
+    const nodes=new Set(sim.net.nearby(e.x,e.z,2).map(s=>s.b).filter(n=>n.signal));
+    for(const n of nodes){
+      if(Math.hypot(n.x-e.x,n.z-e.z)>210)continue;
+      const each=[];
+      for(const approach of n.in){
+        if(each.some(y=>Math.cos(approach.yaw-y)>.9))continue;each.push(approach.yaw);
+        const w=roadWidth(approach.road)/2+.35,x=n.x-approach.uz*w-approach.ux*2,z=n.z+approach.ux*w-approach.uz*2,y=this.city.roadElevation(approach.road,x,z);
+        const post=new T.Mesh(this.pole,this.steel),box=new T.Mesh(this.housing,this.case),bulb=new T.Mesh(this.signalGeometry,this.bulbs.green);
+        post.position.set(x,y+2.55,z);box.position.set(x,y+4.9,z);box.rotation.y=approach.yaw;
+        bulb.position.set(x-approach.ux*.2,y+4.95,z-approach.uz*.2);this.signalGroup.add(post,box,bulb);this.signals.push({edge:approach,bulb});
+      }
+    }
+    this.scene.add(this.signalGroup);
+  }
+  alignSensor(camera,spec,aspect){
+    camera.aspect=aspect;camera.fov=2*Math.atan(Math.tan(spec.hfov*radians/2)/aspect)/radians;camera.updateProjectionMatrix();
+    camera.position.copy(this.egoMesh.localToWorld(V(...spec.position)));
+    const yaw=spec.yaw*radians,pitch=spec.pitch*radians;
+    const dir=V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).applyQuaternion(this.egoMesh.quaternion);
+    camera.up.set(0,1,0).applyQuaternion(this.egoMesh.quaternion);camera.lookAt(dir.add(camera.position));
+  }
+  draw(sim){
+    const e=sim.ego;const orbit=this.mode==='orbit';
+    this.egoMesh.visible=orbit;
+    if(orbit){
+      const dest=V(e.x,e.y+1.1,e.z);
+      if(!this.focus)this.focus=dest.clone();else this.focus.lerp(dest,.28);
+      this.camera.up.set(0,1,0);this.camera.fov=43;this.camera.updateProjectionMatrix();
+      this.camera.position.copy(this.focus).add(V(Math.sin(this.azimuth)*Math.cos(this.tilt),Math.sin(this.tilt),Math.cos(this.azimuth)*Math.cos(this.tilt)).multiplyScalar(this.distance));
+      this.camera.position.y=Math.max(this.city.elevation(this.camera.position.x,this.camera.position.z)+3,this.camera.position.y);
+      this.camera.lookAt(this.focus);
+    }else this.alignSensor(this.camera,this.selected,this.canvas.clientWidth/this.canvas.clientHeight);
+    this.renderer.setRenderTarget(null);this.renderer.render(this.scene,this.camera);this.egoMesh.visible=true;
+    const p=V(e.x,e.y+.2,e.z).project(this.camera);return [(p.x+1)/2,(1-p.y)/2];
+  }
+  // Only mounted cameras enter the capture path. The human camera and DOM overlays never enter this render target.
+  capture(id,width=320,height=180){
+    const spec=CAMERAS.find(c=>c.id===id);if(!spec)throw Error('Unknown vehicle camera');
+    const key=width+'x'+height;
+    let cache=this.sensorCache.get(key);
+    if(!cache){
+      const target=new T.WebGLRenderTarget(width,height,{colorSpace:T.SRGBColorSpace});
+      const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
+      const ctx=canvas.getContext('2d'),pixels=new Uint8Array(width*height*4),img=ctx.createImageData(width,height);
+      cache={target,canvas,ctx,pixels,img};this.sensorCache.set(key,cache);
+    }
+    const {target,canvas,ctx,pixels,img}=cache;
+    this.alignSensor(this.sensor,spec,width/height);this.egoMesh.visible=false;
+    try{
+      this.renderer.setRenderTarget(target);this.renderer.render(this.scene,this.sensor);this.renderer.readRenderTargetPixels(target,0,0,width,height,pixels);
+    }finally{this.renderer.setRenderTarget(null);this.egoMesh.visible=true;}
+    const stride=width*4;
+    for(let y=0;y<height;y++)img.data.set(pixels.subarray((height-y-1)*stride,(height-y)*stride),y*stride);
+    ctx.putImageData(img,0,0);return canvas;
+  }
+  attachOrbit(target){
+    let drag=null;
+    target.addEventListener('pointerdown',ev=>{if(this.mode==='orbit'){drag=[ev.clientX,ev.clientY];target.setPointerCapture(ev.pointerId);}});
+    target.addEventListener('pointermove',ev=>{if(!drag)return;this.azimuth-=(ev.clientX-drag[0])*.009;this.tilt=clamp(this.tilt+(ev.clientY-drag[1])*.008,.10,1.53);drag=[ev.clientX,ev.clientY];});
+    target.addEventListener('pointerup',()=>drag=null);target.addEventListener('pointercancel',()=>drag=null);
+    target.addEventListener('wheel',ev=>{if(this.mode==='orbit'){ev.preventDefault();this.distance=clamp(this.distance*Math.exp(ev.deltaY*.0015),12,290);}},{passive:false});
+  }
+}
