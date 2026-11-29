@@ -111,9 +111,9 @@ export function addPedestrianSurface(batch,segment,ctx,crossing) {
 }
 
 function isTransitBoundary(index,layout){
-  const positive=index>layout.left;
+  const positive=index>layout.left+layout.center;
   const mask=positive?layout.busRight:layout.busLeft;
-  const lane=positive?index-layout.left:layout.left-index;
+  const lane=positive?index-layout.left-layout.center:layout.left-index;
   return lane>0 && Boolean(mask & (1<<lane))!==Boolean(mask & (1<<(lane-1)));
 }
 
@@ -131,8 +131,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   }
   function strip(s,e,l,r,h,color,surface=-1,step=12) {
     s=Math.max(start,s);e=Math.min(end,e);if(e<=s+.02 || r<=l)return;
-    const taper=Math.min(35,len/2);
-    const cuts=[s,...[taper,len-taper].filter((v,i,all)=>v>s && v<e && (i===0||v!==all[0])),e];
+    const cuts=[s,...segment.cuts.map(t=>t*len).filter(v=>v>s&&v<e),e];
     let prevL=point(s,l,h),prevR=point(s,r,h);
     for(let k=1;k<cuts.length;k++){
       const first=cuts[k-1],length=cuts[k]-first,count=Math.max(1,Math.ceil(length/step));
@@ -145,8 +144,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   }
   const urban=!/motorway|trunk|service|track/.test(road.kind);
   const freeway=/motorway|trunk/.test(road.kind);
-  const junctionA=ctx.junctions.has(road.ids[i]),junctionB=ctx.junctions.has(road.ids[i+1]);
-  const marginA=junctionA?Math.min(10,hw+3):0,marginB=junctionB?Math.min(10,hw+3):0;
+  const [marginA,marginB]=segment.trim;
   const ground=road.tunnel?0x565859:freeway?0x65696b:0x666968;
   strip(start,end,-hw,hw,0,ground,SURFACE.asphalt);
   if(urban || road.bridge) {
@@ -159,10 +157,16 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
     }
   }
   if(!detail) return;
-  const lanes=layout.left+layout.right;
+  const lanes=layout.left+layout.center+layout.right;
   for(let j=1;j<lanes;j++) {
     const offset=layout.lo+layout.pitch*j;
-    if(!road.oneway && j===layout.left){
+    if(layout.center&&(j===layout.left||j===layout.left+layout.center)){
+      const inside=j===layout.left?1:-1;
+      strip(marginA,len-marginB,offset-inside*.13-.07,offset-inside*.13+.07,.039,0xeac369);
+      const origin=segment.sign===1?-segment.phase:segment.phase-3.2;
+      for(let s=origin+Math.floor((Math.max(start,marginA)-origin)/9)*9;s<len-marginB&&s<end;s+=9)
+        strip(Math.max(s,marginA),Math.min(s+3.2,len-marginB),offset+inside*.13-.07,offset+inside*.13+.07,.039,0xeac369);
+    }else if(!road.oneway && j===layout.left){
       for(const o of [-.13,.13]) strip(marginA,len-marginB,offset+o-.07,offset+o+.07,.039,0xeac369);
     } else if (isTransitBoundary(j,layout)) {
       strip(marginA,len-marginB,offset-.10,offset+.10,.045,0xe0ded1);

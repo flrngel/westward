@@ -28,7 +28,7 @@ LAT_M = 111320
 BBOX = -122.832, 45.470, -122.650, 45.546
 BOUNDS = box(*BBOX)
 ROAD_CLASSES = set("motorway trunk primary secondary tertiary motorway_link trunk_link primary_link secondary_link tertiary_link unclassified residential living_street service".split())
-FALLBACK_LANES = {"motorway": 3, "trunk": 3, "primary": 3, "service": 1}
+FALLBACK_LANES = {"motorway": 3, "trunk": 3, "service": 1}
 LANDMARK_NAMES = {"portlandia", "white stag sign", "portland oregon sign", "union station", "pioneer courthouse square", "pioneer courthouse", "powell's city of books", "us bancorp tower", "pittock mansion", "jamison square", "the fields park", "lovejoy fountain", "keller fountain", "mill ends park", "portland building", "westside commons", "patricia reser center for the arts"}
 
 
@@ -51,6 +51,9 @@ def number(value, default):
 
 def lane_metadata(tags, oneway):
     result = {}
+    center = tags.get("lanes:both_ways")
+    if center and center.isdigit():
+        result["centerLanes"] = int(center)
     for direction in ("forward", "backward"):
         suffix = ":" + direction
         count = tags.get("lanes" + suffix)
@@ -192,11 +195,13 @@ class Extract:
             mph = number(speed, 0)
             if "mph" not in speed:
                 mph /= 1.609344
-            road = {"name": t.get("name") or t.get("ref", ""), "kind": kind, "p": points, "ids": [i for i, _ in group],
+            road = {"wayId": obj.id, "name": t.get("name") or t.get("ref", ""), "kind": kind, "p": points, "ids": [i for i, _ in group],
                     "oneway": oneway, "lanes": max(1, min(10, int(number(t.get("lanes"), default_lanes)))),
                     "layer": int(number(t.get("layer"), 0)), "bridge": t.get("bridge", "no") != "no",
                     "tunnel": t.get("tunnel", "no") != "no"}
             road.update(lane_metadata(t, oneway))
+            if "lanes" not in t and "forwardLanes" in road and "backwardLanes" in road:
+                road["lanes"] = max(1, road["forwardLanes"] + road["backwardLanes"] + road.get("centerLanes", 0))
             if mph:
                 road["speedMph"] = round(mph)
             if t.get("ref"):
@@ -313,6 +318,26 @@ def terrain():
     return {"x": x, "z": z, "step": step, "w": w, "h": h, "values": values}
 
 
+def turn_restrictions(pbf, roads):
+    ways = {road["wayId"] for road in roads}
+    nodes = {node for road in roads for node in road["ids"]}
+    result = []
+    for rel in osmium.FileProcessor(pbf, osmium.osm.RELATION):
+        tags = rel.tags
+        if tags.get("type") != "restriction" or {"motorcar", "motor_vehicle", "vehicle"} & set(tags.get("except", "").split(";")):
+            continue
+        rule = tags.get("restriction:motorcar") or tags.get("restriction:motor_vehicle") or tags.get("restriction", "")
+        if not rule.startswith(("only_", "no_")):
+            continue
+        via = [m.ref for m in rel.members if m.role == "via" and m.type == "n"]
+        if len(via) != 1 or via[0] not in nodes:
+            continue
+        for a in (m.ref for m in rel.members if m.role == "from" and m.type == "w" and m.ref in ways):
+            for b in (m.ref for m in rel.members if m.role == "to" and m.type == "w" and m.ref in ways):
+                result.append([via[0], a, b, rule])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pbf", type=Path)
@@ -331,7 +356,7 @@ def main():
     with osmium.io.Reader(str(args.pbf)) as reader:
         data_timestamp = reader.header().get("osmosis_replication_timestamp") or reader.header().get("timestamp")
     add_willamette(ext.areas, args.pbf)
-    result = {"origin": ORIGIN, "bbox": BBOX, "timestamp": data_timestamp, "roads": ext.roads, "buildings": ext.buildings, "areas": ext.areas, "signals": ext.signals, "stops": ext.stops,
+    result = {"origin": ORIGIN, "bbox": BBOX, "timestamp": data_timestamp, "roads": ext.roads, "turnRestrictions": turn_restrictions(args.pbf, ext.roads), "buildings": ext.buildings, "areas": ext.areas, "signals": ext.signals, "stops": ext.stops,
               "landmarks": ext.landmarks, "rails": ext.rails, "trees": ext.trees, "terrain": terrain()}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=8, mtime=0) as writer:

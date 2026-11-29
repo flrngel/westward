@@ -89,8 +89,7 @@ export class DrivingSurfaces{
       if(!edge.road.bridge||(!edge.forward && edge.road.oneway!==-1))continue;
       const p=project(edge,x,z),s=edge.segment;
       if(p.dist>s.base.half+5 || Math.abs(this.city.roadElevation(edge.road,x,z)-e.y)>1.5)continue;
-      const reach=Math.min(.5,35/s.length);
-      const cuts=[0,reach,1-reach,1];
+      const cuts=s.cuts;
       for(const side of [-1,1])for(let i=1;i<cuts.length;i++){
         if(cuts[i]<=cuts[i-1])continue;
         const offset=side*(s.base.half+BRIDGE_RAIL_OFFSET);

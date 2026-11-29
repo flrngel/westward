@@ -80,7 +80,7 @@ export function createCity(scene,data) {
   const surface=createSurfaceMaterial(imagery), terrain=createTerrain(data,imagery);
   const roadHeight=createRoadHeights(data.roads,terrain.elevation),tree=treeResources();
   const group=new THREE.Group();scene.add(group);group.add(terrain.mesh);
-  const tiles=new Map(),active=new Map(),junctions=new Set(),degree=new Map(),items=[],skyscrapers=new GeometryBatch();
+  const tiles=new Map(),active=new Map(),items=[],skyscrapers=new GeometryBatch();
   function tile(x,z) {
     const i=Math.floor(x/TILE),j=Math.floor(z/TILE),key=keyOf(i,j);
     if(!tiles.has(key))tiles.set(key,{i,j,key,roads:[],buildings:[],trees:[],rails:[],crossings:[],walkways:[]});
@@ -96,8 +96,6 @@ export function createCity(scene,data) {
   if(tall)group.add(tall);
   for(const road of data.roads) {
     for(let i=0;i<road.p.length-1;i++){
-      degree.set(road.ids[i],(degree.get(road.ids[i])||0)+1);
-      degree.set(road.ids[i+1],(degree.get(road.ids[i+1])||0)+1);
       const a=road.p[i],b=road.p[i+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
       const pieces=Math.max(1,Math.ceil(len/130));
       for(let j=0;j<pieces;j++){
@@ -106,7 +104,6 @@ export function createCity(scene,data) {
       }
     }
   }
-  for(const [id,count] of degree) if(count>=3)junctions.add(id);
   for(const crossing of data.markedCrossings||[])tile(...crossing.p).crossings.push(crossing);
   for(const {a,b,road} of data.walkableSegments||[]) {
     const dx=b[0]-a[0],dz=b[1]-a[1],pieces=Math.max(1,Math.ceil(Math.hypot(dx,dz)/130));
@@ -150,7 +147,7 @@ export function createCity(scene,data) {
   }
   const landmarks=createLandmarks(data,items,terrain,roadHeight,surface.material);
   group.add(landmarks.group);
-  const ctx={roadHeight,elevation:terrain.elevation,junctions,tree};
+  const ctx={roadHeight,elevation:terrain.elevation,tree};
   function build(t,detail) {
     const g=new THREE.Group(),batch=new GeometryBatch();
     for(const segment of t.roads)addRoad(batch,segment,ctx,detail);
