@@ -3,8 +3,8 @@ import { createCity } from './city.js';
 import { createVehicle, animateVehicle } from './vehicles.js';
 import {Splash} from './splash.js';
 import { CAMERAS } from './rig.js';
-import { radians, roadWidth, clamp } from './road-utils.js';
-import { signalState } from './network.js';
+import { radians, clamp } from './road-utils.js';
+import {StreetSignals} from './street-signals.js';
 
 const EXTERIOR_BODY=1;
 const V = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
@@ -37,7 +37,7 @@ export class Graphics {
     this.overhead.layers.enable(EXTERIOR_BODY);
     this.sun.shadow.camera.layers.enable(EXTERIOR_BODY);
     this.scene.add(this.egoMesh);
-    this.city=createCity(this.scene,data);this.models=new Map();this.signals=[];
+    this.city=createCity(this.scene,data);this.models=new Map();this.streetSignals=new StreetSignals(this.scene,this.city);
     this.mode='top';this.azimuth=1.08;this.distance=98;this.tilt=.29;this.focus=null;
     this.quality='studio';this.weather='clear';this.selected=CAMERAS[0];this.sensorCache=new Map();
     this.generation=-1;
@@ -98,8 +98,7 @@ export class Graphics {
       animateVehicle(m,{...a,time:sim.elapsed});ids.add(a.id);
     }
     for(const [id,m] of this.models) if(!ids.has(id)){this.scene.remove(m);this.models.delete(id);}
-    if(reset || !this.lightCenter || Math.hypot(this.lightCenter[0]-e.x,this.lightCenter[1]-e.z)>65)this.makeSignals(sim);
-    for(const s of this.signals)s.bulb.material=this.bulbs[signalState(s.edge,sim.elapsed)];
+    this.streetSignals.update(sim,reset);
     this.rain.position.set(e.x,e.y-((sim.elapsed*13)%8),e.z);this.sky.position.set(e.x,e.y,e.z);
     // Refresh after moving the casters, once for this display frame. All eight
     // camera renders reuse that same shadow map and vehicle pose.
@@ -109,40 +108,6 @@ export class Graphics {
       this.renderer.shadowMap.needsUpdate=true;
     }
     this.egoMesh.updateMatrixWorld(true);
-  }
-  makeSignals(sim){
-    const e=sim.ego;this.lightCenter=[e.x,e.z];
-    if(!this.signalGeometry){
-      this.pole=new T.CylinderGeometry(.085,.11,5.1,6);this.housing=new T.BoxGeometry(.45,.9,.4);this.signalGeometry=new T.SphereGeometry(.15,8,6);
-      this.steel=new T.MeshStandardMaterial({color:0x586267});this.case=new T.MeshStandardMaterial({color:0x262d2f});
-      const sign=document.createElement('canvas');sign.width=sign.height=128;
-      const ctx=sign.getContext('2d');ctx.fillStyle='#fff8e8';ctx.beginPath();
-      for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4,x=64+Math.cos(a)*64,y=64+Math.sin(a)*64;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.closePath();ctx.fill();
-      ctx.fillStyle='#b82322';ctx.translate(64,64);ctx.scale(.91,.91);ctx.translate(-64,-64);ctx.fill();ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 38px sans-serif';ctx.fillText('STOP',64,78);
-      const texture=new T.CanvasTexture(sign);texture.colorSpace=T.SRGBColorSpace;
-      this.stopFace=new T.PlaneGeometry(.88,.88);this.stopMat=new T.MeshStandardMaterial({map:texture,alphaTest:.5,side:T.DoubleSide});
-      this.bulbs=Object.fromEntries(Object.entries({red:0xff4037,amber:0xffba32,green:0x48eea1}).map(([k,v])=>[k,new T.MeshBasicMaterial({color:v})]));
-    }
-    if(this.signalGroup)this.scene.remove(this.signalGroup);
-    this.signalGroup=new T.Group();this.signals=[];
-    const nodes=new Set(sim.net.nearby(e.x,e.z,2).map(s=>s.b).filter(n=>n.signal||n.stop));
-    for(const n of nodes){
-      if(Math.hypot(n.x-e.x,n.z-e.z)>210)continue;
-      const each=[];
-      for(const approach of n.in){
-        if(each.some(y=>Math.cos(approach.yaw-y)>.9))continue;each.push(approach.yaw);
-        const w=roadWidth(approach.road)/2+.35,x=n.x-approach.uz*w-approach.ux*2,z=n.z+approach.ux*w-approach.uz*2,y=this.city.roadElevation(approach.road,x,z);
-        const post=new T.Mesh(this.pole,this.steel),box=new T.Mesh(this.housing,this.case),bulb=new T.Mesh(this.signalGeometry,this.bulbs.green);
-        if(!n.signal){
-          post.scale.set(.7,.56,.7);post.position.set(x,y+1.42,z);
-          const sign=new T.Mesh(this.stopFace,this.stopMat);sign.position.set(x,y+2.58,z);sign.rotation.y=approach.yaw+Math.PI;
-          this.signalGroup.add(post,sign);continue;
-        }
-        post.position.set(x,y+2.55,z);box.position.set(x,y+4.9,z);box.rotation.y=approach.yaw;
-        bulb.position.set(x-approach.ux*.2,y+4.95,z-approach.uz*.2);this.signalGroup.add(post,box,bulb);this.signals.push({edge:approach,bulb});
-      }
-    }
-    this.scene.add(this.signalGroup);
   }
   alignSensor(camera,spec,aspect){
     camera.aspect=aspect;camera.fov=2*Math.atan(Math.tan(spec.hfov*radians/2)/aspect)/radians;camera.updateProjectionMatrix();

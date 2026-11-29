@@ -1,4 +1,4 @@
-import { roadTileCount } from './road-profile.js';
+import { laneCount, laneOffset, pointAt, roadLayout, roadTileCount } from './road-profile.js';
 import {trunkBlocks} from './vehicle-contact.js';
 import * as THREE from 'three';
 import { aerialImagery } from './imagery.js';
@@ -77,6 +77,40 @@ function addRail(batch,segment,elevation) {
   }
 }
 
+// Generalized lane widths can put a mapped median tree, or its procedural
+// canopy, directly between the driver's eye and the far-side signal head.
+function clearSignalSightlines(tiles,lines,roadHeight,elevation){
+  const byTile=new Map();
+  for(const {edge,t,head} of lines){
+    const count=laneCount(edge),center=(laneOffset(edge,0)+laneOffset(edge,count-1))/2;
+    const [x,z]=pointAt(edge,t,center);
+    const ax=x-60*edge.ux,az=z-60*edge.uz,dx=head[0]-ax,dz=head[1]-az,len=Math.hypot(dx,dz);
+    const half=(count-1)*roadLayout(edge.road).pitch/2+.9,pad=half+5;
+    const view={ax,az,ux:dx/len,uz:dz/len,len,half,road:edge.road};
+    for(let i=Math.floor((Math.min(ax,head[0])-pad)/TILE);i<=Math.floor((Math.max(ax,head[0])+pad)/TILE);i++)
+      for(let j=Math.floor((Math.min(az,head[1])-pad)/TILE);j<=Math.floor((Math.max(az,head[1])+pad)/TILE);j++){
+        const k=keyOf(i,j);
+        if(!byTile.has(k))byTile.set(k,[]);
+        byTile.get(k).push(view);
+      }
+  }
+  for(const [k,views] of byTile){
+    const tile=tiles.get(k);if(!tile)continue;
+    tile.trees=tile.trees.filter(([x,z,forest])=>{
+      const seed=hash(x,z),radius=((forest?2.5:1.95)+seed*1.7)*1.25;
+      return !views.some(v=>{
+        const dx=x-v.ax,dz=z-v.az,along=dx*v.ux+dz*v.uz;
+        if(along<0||along>v.len+radius)return false;
+        const remaining=Math.min(1,Math.max(0,(v.len-along)/Math.max(1,v.len-60)));
+        if(Math.abs(dx*v.uz-dz*v.ux)>v.half*remaining+radius)return false;
+        const base=elevation(x,z),height=(forest?8.2:5.4)+seed*(forest?8.5:4);
+        const sight=roadHeight(v.road,x,z)+1.35+4.5*along/v.len;
+        return base<sight+.4&&base+height+radius*.2>sight-.4;
+      });
+    });
+  }
+}
+
 export function createCity(scene,data) {
   const imagery=aerialImagery();
   const surface=createSurfaceMaterial(imagery), terrain=createTerrain(data,imagery);
@@ -96,9 +130,11 @@ export function createCity(scene,data) {
   }
   const tall=skyscrapers.mesh(surface.material);
   if(tall)group.add(tall);
+  const signalLines=[];
   for(const road of data.roads) {
     for(let i=0;i<road.p.length-1;i++){
       const a=road.p[i],b=road.p[i+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if(road.segments[i]?.stopBars)signalLines.push(...road.segments[i].stopBars);
       const pieces=roadTileCount(len);
       for(let j=0;j<pieces;j++){
         const mid=(j+.5)/pieces;
@@ -147,6 +183,7 @@ export function createCity(scene,data) {
       tile(x,z).trees.push([x,z,area.kind==='wood']);
     }
   }
+  clearSignalSightlines(tiles,signalLines,roadHeight,terrain.elevation);
   const landmarks=createLandmarks(data,items,terrain,roadHeight,surface.material);
   group.add(landmarks.group);
   const ctx={roadHeight,elevation:terrain.elevation,tree};

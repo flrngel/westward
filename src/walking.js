@@ -1,5 +1,5 @@
 import {clamp, pointAt, project, roadWidth} from './road-utils.js';
-import {signalState} from './network.js';
+import {installSignals,pedestrianSignal} from './traffic-signals.js';
 
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const key=(x,z)=>Math.floor(x/100)+','+Math.floor(z/100);
@@ -71,20 +71,12 @@ export class WalkingNetwork{
       const half=(roadWidth(road)/2-.23)/sine;
       const [x,z]=c.p;
       const m={p:c.p,a:[x-dx*half,z-dz*half],b:[x+dx*half,z+dz*half],road,edge:e,signalized:c.signalized,waiting:0,occupied:0};
-      // Use the same phase for a mapped crossing and the adjacent intersection.
-      if(m.signalized&&!node.signal){
-        let nearest=null,dist=40;
-        for(const n of net.controlled){
-          const d=Math.hypot(n.x-x,n.z-z);
-          if(d<dist && n.in.some(a=>a.road.layer===c.layer&&a.road.name===road.name)){dist=d;nearest=n;}
-        }
-        node.signal=true;node.phase=nearest?.phase??Math.abs(Math.round(x/95)+Math.round(z/95))%7;
-      }
       for(const approach of edges)(approach.crosswalks??=[]).push(m);
       node.crossing=true;
       this.markings.push(m);
       const marks=byRoadNode.get(c.nodeId)||[];marks.push(m);byRoadNode.set(c.nodeId,marks);
     }
+    installSignals(net,this.markings);
     // A generalized road surface can be wider than its OSM centerline implies.
     // Bring mapped sidewalk vertices inside that surface out to its modeled curb.
     const surfaceCache=new Map();
@@ -196,7 +188,7 @@ export class WalkingNetwork{
   }
   canEnter(link,sim){
     for(const m of link.marks){
-      if(m.signalized && signalState(m.edge,sim.elapsed)!=='red')return false;
+      if(m.signalized && pedestrianSignal(m,sim.elapsed)!=='walk')return false;
       for(const other of sim.neighbors(...m.p)){
         if(other.kind==='pedestrian'||Math.abs(other.y-sim.city.roadElevation(m.road,...m.p))>2.6)continue;
         const ux=Math.sin(other.yaw),uz=Math.cos(other.yaw),dx=m.p[0]-other.x,dz=m.p[1]-other.z;

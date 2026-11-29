@@ -3,7 +3,7 @@ import {SafetyLog} from './safety-log.js';
 import {rememberPose,pedestrianContacts,updateInjuredPedestrian} from './pedestrian-contact.js';
 import {updateRack,groundMotion} from './steering.js';
 import { DrivingSurfaces } from './driving-surfaces.js';
-import { signalState } from './network.js';
+import { signalState } from './traffic-signals.js';
 import {trafficImpactSpeed} from './vehicle-contact.js';
 import { TrafficGrid, populate, drive } from './traffic.js';
 import { clamp, locations } from './road-utils.js';

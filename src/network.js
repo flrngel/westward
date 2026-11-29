@@ -56,7 +56,7 @@ export class Network {
       if(n.signal || Math.hypot(n.x-x,n.z-z)>15) continue;
       // Lift-span gates stay open to road traffic during ordinary bridge operation.
       if(!n.isJunction && n.in.every(e=>e.road.bridge && e.road.name==='Burnside Bridge'))continue;
-      n.signal=true; n.phase=Math.abs(Math.round(n.x/95)+Math.round(n.z/95))%7;
+      n.signal=true;
       this.controlled.push(n);
     }
   }
@@ -123,10 +123,4 @@ export class Network {
     return {id:'map-'+edge.a.id+'-'+edge.b.id+'-'+Math.round(t*1000),label:edge.road.name||'Marked destination',
       point:[px,pz],target:{edge,t,x:px,z:pz}};
   }
-}
-export function signalState(edge,time){
-  if(!edge.b.signal) return 'green';
-  const cross=Math.abs(edge.dx)>Math.abs(edge.dz);
-  const t=(time+edge.b.phase+(cross?19:0))%38;
-  return t<15?'green':t<18?'amber':'red';
 }

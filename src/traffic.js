@@ -1,6 +1,6 @@
 import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-utils.js';
 import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
-import {signalState} from './network.js';
+import {clearanceEnds,signalState} from './traffic-signals.js';
 import {laneDecision,moveInLane} from './traffic-lanes.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -88,13 +88,16 @@ function newVehicle(sim,source,bike,initial){
   const junctionMargin=halfLength[kind]+Math.min(8,roadWidth(e.road)/2)+.6;
   const nearControl=(n,gap)=>gap<(n.isJunction?junctionMargin:n.crossing?halfLength[kind]+2:0);
   if(nearControl(e.a,t*e.length)||nearControl(e.b,(1-t)*e.length))return null;
+  const bumper=halfLength[kind];
+  const toLine=e.light?(e.light.t-t)*e.length-bumper:Infinity;
+  if(toLine<.7 || (e.a.controller&&e.a.controller===e.b.controller))return null;
   const lanes=allowedLanes(e,kind).filter(l=>laneFits(e,t,l));
   if(!lanes.length)return null;
   const lane=kind==='bus'?lanes.at(-1):lanes[Math.floor(sim.random()*lanes.length)];
   const offset=bike?bikeOffset(e):laneOffset(e,lane),[x,z]=pointAt(e,t,offset);
   const posted=speedLimit(e.road)/MPH;
   const desired=bike?3.6+sim.random()*2.2:posted*(.78+sim.random()*.24);
-  const speed=Math.min(desired,initial && signalState(e,sim.elapsed)==='red'?Math.max(0,((1-t)*e.length-halfLength[kind]-2)*.55):desired);
+  const speed=Math.min(desired,initial && signalState(e,sim.elapsed)==='red'?Math.max(0,(toLine-.7)*.55):desired);
   return {kind,edge:e,t,x,z,y:sim.city.roadElevation(e.road,x,z),yaw:e.yaw,lane,offset,speed,desired,plan:[],deadEnd:false,decisionAt:0,mergeAt:sim.elapsed+sim.random()*.8,cruise:desired,cruiseRatio:desired/posted};
 }
 export function populate(sim){
@@ -196,11 +199,26 @@ function decide(sim,a){
   let stopDistance=Infinity;
   a.indicator='off';
   for(const [i,{e:segment,gap}] of ahead.entries()){
-    const node=segment.b,state=signalState(segment,sim.elapsed);
-    let stop=state==='red'||(state==='amber'&&gap-body>a.speed*.5+a.speed*a.speed/9);
+    const node=segment.b,line=segment.light;
+    if(line){
+      const distance=gap-(1-line.t)*segment.length-body;
+      const state=signalState(segment,sim.elapsed);
+      let choice=a.yellowChoices?.get(line);
+      if(choice&&sim.elapsed>=choice.until){a.yellowChoices.delete(line);choice=null;}
+      if(state==='amber'&&!choice){
+        // Decide once per cycle using reaction and comfortable braking distance.
+        choice={go:a.speed>.3&&distance<a.speed*.6+a.speed*a.speed/7+.7,until:clearanceEnds(line,sim.elapsed)};
+        (a.yellowChoices??=new Map()).set(line,choice);
+      }
+      // A queue can force a committed driver to stop before the bar.
+      if(choice&&a.speed<.1&&distance>.1)choice.go=false;
+      if(distance>=-.03&&state!=='green'&&!choice?.go)
+        stopDistance=Math.min(stopDistance,distance-.7);
+    }
+    let stop=false;
     let setback=node.isJunction?Math.min(9,roadWidth(segment.road)/2+1):.7;
     for(const m of segment.crosswalks||[]){
-      if(m.occupied || (!m.signalized&&m.waiting) || (m.signalized&&state==='red')){stop=true;setback=Math.max(setback,2.05);}
+      if(m.occupied || (!m.signalized&&m.waiting)){stop=true;setback=Math.max(setback,2.05);}
     }
     if(node.stop&&!node.signal && a.cleared!==node){
       stop=true;
@@ -213,6 +231,17 @@ function decide(sim,a){
     const next=ahead[i+1]?.e;
     if(next && Math.abs(wrap(next.yaw-segment.yaw))>.56 && gap<31 && segment.b.isJunction){
       const angle=wrap(next.yaw-segment.yaw);a.indicator=angle<0?'right':'left';
+      if(angle>0&&node.controller){
+        // A circular green is permissive for a left turn. Yield to approaching
+        // opposing traffic until there is time to cross its lanes.
+        const yieldTo=near.some(b=>{
+          if(!b.edge||b.speed<.6||Math.cos(b.yaw-segment.yaw)>-.82)return false;
+          const dx=node.x-b.x,dz=node.z-b.z,ux=Math.sin(b.yaw),uz=Math.cos(b.yaw);
+          const along=dx*ux+dz*uz;
+          return along>0&&along<b.speed*3.2+3&&Math.abs(dx*uz-dz*ux)<roadWidth(segment.road);
+        });
+        if(yieldTo)stopDistance=Math.min(stopDistance,Math.max(0,gap-body-1));
+      }
       desired=Math.min(desired,Math.sqrt(4.2**2+3.6*Math.max(0,gap-3)));break;
     }
   }
@@ -248,6 +277,7 @@ export function drive(sim,a,dt){
     progress-=a.edge.length;
     const next=a.plan.shift()||chooseExit(sim,a,a.edge);
     if(!next){a.t=1;a.speed=0;a.brake=1;a.deadEnd=true;return;}
+    if(a.edge.light)a.yellowChoices?.delete(a.edge.light);
     a.edge=next;
     const lanes=allowedLanes(next,a.kind);
     a.lane=lanes.reduce((best,l)=>Math.abs(l-a.lane)<Math.abs(best-a.lane)?l:best,lanes[0]);

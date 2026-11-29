@@ -1,6 +1,6 @@
 import { SURFACE } from './city-surfaces.js';
 import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
-import { sectionPoint, roadPavement, railRange, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
+import { laneCount, laneOffset, sectionPoint, roadPavement, railRange, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -181,6 +181,12 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
         strip(Math.max(s,marginA),Math.min(s+3.2,len-marginB),offset-.07,offset+.07,.045,0xe0ded1);
       }
     }
+  }
+  for(const {edge,t} of segment.stopBars||[]){
+    const sign=edge.forward?1:-1,s=(edge.forward?t:1-t)*len;
+    const lo=sign*(laneOffset(edge,0)-layout.pitch/2+.12);
+    const hi=sign*(laneOffset(edge,laneCount(edge)-1)+layout.pitch/2-.12);
+    strip(s-.19,s+.19,Math.min(lo,hi),Math.max(lo,hi),.068,0xf5f2e7);
   }
   for(const side of [-1,1]) {
     const bike=side<0?road.leftBikeLane:road.rightBikeLane;
