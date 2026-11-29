@@ -1,3 +1,4 @@
+import {trunkBlocks} from './vehicle-contact.js';
 import * as THREE from 'three';
 import { aerialImagery } from './imagery.js';
 import { roadWidth } from './road-utils.js';
@@ -212,12 +213,12 @@ export function createCity(scene,data) {
       build(t,detail);
     }
   }
-  function treeContact(x,y,z,yaw){
-    const ux=Math.sin(yaw),uz=Math.cos(yaw);
+  function treeContact(previous,next){
+    const {x,z}=next,y=previous.y;
     for(let i=Math.floor((x-3)/TILE);i<=Math.floor((x+3)/TILE);i++)for(let j=Math.floor((z-3)/TILE);j<=Math.floor((z+3)/TILE);j++){
       for(const [tx,tz,forest] of tiles.get(keyOf(i,j))?.trees||[]){
         const dx=tx-x,dz=tz-z;
-        if(Math.abs(dx)>3||Math.abs(dz)>3||Math.abs(dx*ux+dz*uz)>2.32 || Math.abs(dx*uz-dz*ux)>1.07)continue;
+        if(Math.abs(dx)>3||Math.abs(dz)>3||!trunkBlocks(previous,next,tx,tz))continue;
         const ground=terrain.elevation(tx,tz),seed=hash(tx,tz);
         const height=((forest?8.2:5.4)+seed*(forest?8.5:4))*.57;
         if(y+1.4>ground&&y<ground+height)return true;

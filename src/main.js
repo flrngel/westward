@@ -13,6 +13,7 @@ import {agentBridge} from './agent.js';
 import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
 
 const playSplash=splashAudio();
+let reversePressedAt=0;
 let lastSplash=null,lastSafetyEvent=null,wheelGrip=null;
 const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map:MapIcon,X};
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
@@ -122,7 +123,7 @@ function agentDialog(){
   };
 }
 function help(){
-  const controls=[['Accelerate','W / ↑'],['Turn the steering wheel','Hold A / D or ← / →'],['Analog steering','Drag the steering wheel'],['Brake','S / ↓ / Space'],['Shift gear when stopped','P · R · N · 1 (D)'],['Turn signals','Q / E'],['Switch between overhead and vehicle views','V'],['Overhead view','B'],['Select a camera','Click a camera feed'],['Orbit / zoom','Drag / scroll']];
+  const controls=[['Accelerate','W / ↑'],['Turn the steering wheel','Hold A / D or ← / →'],['Analog steering','Drag the steering wheel'],['Brake','S / ↓ / Space'],['Back up, release to coast','Hold R'],['Select reverse, then accelerate','Tap R, then W / ↑'],['Select Drive','1'],['Park / Neutral when stopped','P / N'],['Turn signals','Q / E'],['Switch between overhead and vehicle views','V'],['Overhead view','B'],['Select a camera','Click a camera feed'],['Orbit / zoom','Drag / scroll']];
   show('Driving controls','<dl class="control-list">'+controls.map(([k,v])=>'<div><dt>'+k+'</dt><dd><kbd>'+v+'</kbd></dd></div>').join('')+'</dl>','help');
 }
 function feeds(){
@@ -165,6 +166,11 @@ function refresh(){
   $('clock').textContent=time(sim.elapsed);$('speed').textContent=Math.round(Math.abs(e.speed)*MPH);
   $('limit').textContent=e.motion==='road'?speedLimit(e.edge.road):'—';$('steer').textContent=deg+'°';$('throttle').textContent=Math.round(e.throttle*100)+'%';$('brake').textContent=Math.round(e.brake*100)+'%';
   $('throttle-bar').style.width=e.throttle*100+'%';$('brake-bar').style.width=e.brake*100+'%';$('steer-bar').style.left=(e.steer<0?50+e.steer*50:50)+'%';$('steer-bar').style.width=Math.abs(e.steer)*50+'%';
+  $('gear-label').textContent=sim.pendingGear?'Braking for '+sim.pendingGear:'Gear';
+  for(const [id,gear] of [['drive-shortcut','D'],['reverse-shortcut','R']]){
+    const b=$(id);b.disabled=sim.mode!=='manual'||sim.disabled||sim.paused;
+    b.setAttribute('aria-pressed',String(e.gear===gear));b.classList.toggle('shift-pending',sim.pendingGear===gear);
+  }
   for(const b of $('gears').children){b.classList.toggle('on',e.gear===b.textContent);b.setAttribute('aria-pressed',e.gear===b.textContent);}
   const motion={offroad:'Off-road',airborne:'Airborne',sinking:'Sinking',wrecked:'Drive ended'}[e.motion];
   $('motion-chip').hidden=!motion;$('motion-chip').textContent=e.motion==='airborne'?'Airborne · '+Math.max(0,Math.round(sim.fall.from-e.y))+' m drop':motion||'';
@@ -215,8 +221,22 @@ function attach(){
   $('plus').onclick=()=>{gfx.zoomView(.75);refresh();};
   $('minus').onclick=()=>{gfx.zoomView(1/.75);refresh();};
   $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.world').requestFullscreen();}catch{toast('Fullscreen is unavailable in this browser.');}};
+  function shift(gear){
+    if(sim.mode!=='manual'||sim.disabled)return;
+    if(!sim.setGear(gear))toast('Stop the vehicle before shifting gear.');
+    refresh();
+  }
+  $('drive-shortcut').onclick=()=>shift('D');
+  const reverse=$('reverse-shortcut');
+  reverse.onpointerdown=ev=>{
+    if(ev.button!==0||!ev.isPrimary||reverse.disabled)return;
+    ev.preventDefault();reverse.setPointerCapture(ev.pointerId);
+    keys.add('HoldReverse');reversePressedAt=performance.now();shift('R');
+  };
+  reverse.onlostpointercapture=()=>keys.delete('HoldReverse');
+  reverse.onclick=ev=>{if(ev.detail===0)shift('R');};
   for(const gear of ['P','R','N','D']){
-    const b=document.createElement('button');b.textContent=gear;b.title='Gear '+gear;b.onclick=()=>{if(sim.mode!=='manual')return;sim.setGear(gear);if(sim.ego.gear!==gear)toast('Stop the vehicle before shifting gear.');refresh();};$('gears').appendChild(b);
+    const b=document.createElement('button');b.textContent=gear;b.title='Gear '+gear;b.onclick=()=>shift(gear);$('gears').appendChild(b);
   }
   document.addEventListener('keydown',ev=>{
     if(dialog.open||ev.metaKey||ev.ctrlKey||ev.altKey)return;
@@ -230,7 +250,9 @@ function attach(){
     if(sim.mode!=='manual')return;
     keys.add(ev.code);if(ev.repeat)return;
     if(['KeyQ','KeyE'].includes(ev.code)){const side=ev.code==='KeyQ'?'left':'right';indicator=indicator===side?'off':side;toast(indicator==='off'?'Turn signals off':side==='left'?'Left turn signal':'Right turn signal');}
-    if(ev.code==='Digit1')sim.setGear('D');if(['KeyP','KeyR','KeyN'].includes(ev.code))sim.setGear(ev.code[3]);
+    if(ev.code==='KeyR'){reversePressedAt=performance.now();shift('R');}
+    if(ev.code==='Digit1')shift('D');
+    if(['KeyP','KeyN'].includes(ev.code))shift(ev.code[3]);
   });
   document.addEventListener('keyup',ev=>keys.delete(ev.code));window.addEventListener('blur',()=>{keys.clear();wheelGrip=null;});
   for(const b of document.querySelectorAll('[data-key]')){
@@ -262,7 +284,8 @@ function attachWheel(){
 function controls(){
   const has=(...codes)=>codes.some(k=>keys.has(k));
   const steering=wheelGrip?{steer:wheelGrip.target/WHEEL_LOCK}:has('Home')?{steer:0}:{steerKeys:+has('KeyD','ArrowRight')-+has('KeyA','ArrowLeft')};
-  sim.actions={...steering,throttle:+has('KeyW','ArrowUp'),brake:+has('KeyS','ArrowDown','Space'),indicator};
+  const reverse=(sim.pendingGear||sim.ego.gear)==='R'&&has('KeyR','HoldReverse')&&performance.now()-reversePressedAt>=220;
+  sim.actions={...steering,throttle:+(has('KeyW','ArrowUp')||reverse),brake:+has('KeyS','ArrowDown','Space'),indicator};
 }
 function loop(now){
   const elapsed=prevTime?Math.min(.20,(now-prevTime)/1000):0;prevTime=now;
@@ -282,7 +305,7 @@ function loop(now){
   if(now-uiAt>160){
     const incident=sim.safety.lastEgoEvent;
     if(incident&&incident!==lastSafetyEvent){toast('Pedestrian contact · '+({stumble:'stumbled',fallen:'knocked down',fatal:'fatality'}[incident.outcome]));}
-    else if(!sim.failure&&sim.ego.collisions>contactCount)toast('Vehicle impact.');
+    else if(!sim.failure&&sim.ego.collisions>contactCount)toast(sim.ego.gear==='D'&&sim.mode==='manual'?'Vehicle impact. Hold R to back up.':'Vehicle impact.');
     lastSafetyEvent=incident;
     contactCount=sim.ego.collisions;refresh();uiAt=now;
   }

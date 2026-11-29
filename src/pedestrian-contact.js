@@ -1,6 +1,6 @@
 import {clamp} from './road-utils.js';
 
-const bodies={ego:[.93,2.325],car:[.92,2.26],van:[1,2.825],bus:[1.275,5.925]};
+import {vehicleProfiles} from './vehicle-contact.js';
 export function rememberPose(actor){
   const p=actor.before??={};p.x=actor.x;p.y=actor.y;p.z=actor.z;p.yaw=actor.yaw;
 }
@@ -49,9 +49,9 @@ export function pedestrianContacts(sim,dt){
     if(p.kind!=='pedestrian'||!p.before)continue;
     const contacts=p.contacts??=new Set(),near=new Set();
     for(const car of sim.neighbors(p.x,p.z)){
-      const shape=bodies[car.kind??'ego'];if(!shape||!car.before)continue;
+      const shape=vehicleProfiles[car.kind??'ego'];if(!shape||!car.before)continue;
       if(car===sim.ego&&sim.splash)continue;
-      const [w,l]=shape;
+      const w=shape.width/2,l=shape.length/2;
       if(Math.abs(car.x-p.x)>l+2||Math.abs(car.z-p.z)>l+2)continue;
       const [x,z]=localPoint(car.before,p.before),[ex,ez]=localPoint(car,p);
       const dx=ex-x,dz=ez-z,down=p.injury&&p.injury.outcome!=='stumble';

@@ -4,7 +4,8 @@ import {rememberPose,pedestrianContacts,updateInjuredPedestrian} from './pedestr
 import {updateRack,groundMotion} from './steering.js';
 import { DrivingSurfaces } from './driving-surfaces.js';
 import { signalState } from './network.js';
-import { halfLength, TrafficGrid, populate, drive } from './traffic.js';
+import {trafficImpactSpeed} from './vehicle-contact.js';
+import { TrafficGrid, populate, drive } from './traffic.js';
 import { clamp, locations } from './road-utils.js';
 
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
@@ -27,7 +28,7 @@ export class Simulation {
     const start=this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0,
       wheelDeg:0,roadWheel:0,yawRate:0,sideSpeed:0,motion:'road',vy:0,pitch:0,roll:0,rollRate:0,damage:0};
-    this.splash=null;this.failure=null;this.fall=null;this.inContact=false;this.railGaps=[];this.commandUntil=0;
+    this.pendingGear=null;this.splash=null;this.failure=null;this.fall=null;this.inContact=false;this.railGaps=[];this.commandUntil=0;
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
     this.sources=null;this.feedAt=0;this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
   }
@@ -57,8 +58,17 @@ export class Simulation {
     this.routeRevision=(this.routeRevision||0)+1;
   }
   get disabled(){return this.ego.motion==='sinking'||this.ego.motion==='wrecked';}
-  setGear(gear){if(!this.disabled && this.ego.motion!=='airborne' && Math.abs(this.ego.speed)<0.8 && ['P','R','N','D'].includes(gear)) this.ego.gear=gear;}
-  setMode(mode){this.mode=mode;this.actions=neutral();if(mode==='agent')this.actions.brake=1;}
+  setGear(gear){
+    const e=this.ego;
+    if(this.disabled||e.motion==='airborne'||!['P','R','N','D'].includes(gear))return false;
+    if(gear===e.gear){this.pendingGear=null;return true;}
+    if(gear==='R'||gear==='D'){
+      if(Math.abs(e.speed)>.06){this.pendingGear=gear;return true;}
+      e.speed=e.sideSpeed=e.yawRate=0;
+    }else if(Math.abs(e.speed)>=.8)return false;
+    this.pendingGear=null;e.gear=gear;return true;
+  }
+  setMode(mode){this.mode=mode;this.pendingGear=null;this.actions=neutral();if(mode==='agent')this.actions.brake=1;}
   command(c) {
     if(this.disabled)throw Error('Vehicle disabled. Restart the drive.');
     if(c.gear) this.setGear(c.gear);
@@ -68,7 +78,7 @@ export class Simulation {
   finish(reason){
     if(this.failure)return;
     const e=this.ego;
-    this.failure={reason,at:this.elapsed};
+    this.failure={reason,at:this.elapsed};this.pendingGear=null;
     e.motion='wrecked';e.damage=1;e.speed=e.vy=e.throttle=e.yawRate=e.sideSpeed=0;e.brake=1;
     this.actions=neutral();this.event(reason);
   }
@@ -132,8 +142,10 @@ export class Simulation {
       return;
     }
     if(e.motion==='airborne'){this.airborne(dt);return;}
-    if(this.mode==='agent'&&performance.now()>(this.commandUntil||0))this.actions={...neutral(),brake:1};
-    const c=this.actions,wet=this.weather==='rain',rough=e.motion==='offroad';
+    if(this.mode==='agent'&&performance.now()>(this.commandUntil||0)){this.actions={...neutral(),brake:1};this.pendingGear=null;}
+    if(this.pendingGear&&Math.abs(e.speed)<=.06)this.setGear(this.pendingGear);
+    // An opposite-direction request first brings the vehicle to a stop.
+    const c=this.pendingGear?{...this.actions,throttle:0,brake:1}:this.actions,wet=this.weather==='rain',rough=e.motion==='offroad';
     updateRack(e,c,dt);e.throttle=c.throttle;e.brake=c.brake;e.indicator=c.indicator;
     const ux=Math.sin(e.yaw),uz=Math.cos(e.yaw);
     const height=(x,z)=>rough?this.city.elevation(x,z):this.city.roadElevation(e.edge.road,x,z);
@@ -142,7 +154,8 @@ export class Simulation {
     const crossSlope=rough?(height(e.x+uz,e.z-ux)-height(e.x-uz,e.z+ux))/2:0;
     e.roll=move(e.roll,Math.atan(crossSlope),dt*1.8);
     const grip=rough?(wet?.48:.65):1,dir=e.gear==='R'?-1:1;
-    const drive=['R','D'].includes(e.gear)?e.throttle*(e.gear==='R'?2.3:4.8)*Math.max(.18,1-Math.abs(e.speed)/54)*grip:0;
+    const motor=e.gear==='R'?4.8*Math.max(0,1-Math.max(0,-e.speed)/8):4.8*Math.max(.18,1-Math.abs(e.speed)/54);
+    const drive=['R','D'].includes(e.gear)?e.throttle*motor*grip:0;
     const drag=(e.gear==='N'?.08:.92*(1-e.throttle))+.0024*e.speed**2+e.brake*(wet?6.1:8.5)*grip+(rough?.55+Math.abs(e.speed)*.13:0);
     e.speed=e.gear==='P'?0:clamp(move(e.speed,0,drag*dt)+dir*drive*(1-e.brake)*dt,-8,52);
     if(Math.abs(e.speed)>.1&&c.brake<.9)e.speed-=9.81*Math.sin(Math.atan(clamp(slope,-.6,.6)))*dt;
@@ -150,19 +163,13 @@ export class Simulation {
     const next=groundMotion(e,dt,grip*(wet?.68:.96));
     const {x,z,yaw}=next;
     if(!this.surfaces.inBounds(x,z)){e.speed=0;return;}
-    const nose=Math.sign(e.speed)*2.1,nx=x+Math.sin(yaw)*nose,nz=z+Math.cos(yaw)*nose;
     const tunnel=e.motion==='road'&&e.edge.road.tunnel;
-    if(!tunnel&&(this.surfaces.buildingAt(nx,e.y,nz)||this.city.treeContact?.(x,e.y,z,yaw))){
+    if(!tunnel&&(this.surfaces.buildingContact(e,next)||this.city.treeContact?.(e,next))){
       this.impact(Math.abs(e.speed),'Vehicle wrecked on impact');return;
     }
-    const traffic=this.actors.find(a=>{
-      if(a.kind==='pedestrian'||Math.abs(a.y-e.y)>2.8)return false;
-      const dx=a.x-x,dz=a.z-z,along=dx*Math.sin(yaw)+dz*Math.cos(yaw),across=dx*Math.cos(yaw)-dz*Math.sin(yaw);
-      return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='bike'?1.1:1.8);
-    });
-    if(traffic){
-      const closing=Math.abs(e.speed-traffic.speed*Math.cos(traffic.yaw-yaw));
-      this.impact(closing,'Vehicle wrecked in a collision');return;
+    for(const actor of this.actors){
+      const closing=trafficImpactSpeed(e,next,actor,dt);
+      if(closing!==null){this.impact(closing,'Vehicle wrecked in a collision');return;}
     }
     const rail=e.motion==='road'?this.surfaces.railContact(e,x,z,yaw,this.railGaps):null;
     if(rail){

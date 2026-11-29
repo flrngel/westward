@@ -1,3 +1,4 @@
+import {vehicleProfiles as profiles} from './vehicle-contact.js';
 import * as T from 'three';
 import {frontWheelAngle} from './steering.js';
 import { Parts, mesh } from './vehicle-geometry.js';
@@ -13,12 +14,6 @@ const wheelCache = new Map();
 const brakeLight = new T.MeshBasicMaterial({ color: '#ff342f' });
 const turnLight = new T.MeshBasicMaterial({ color: '#ffbd48' });
 
-const profiles = {
-  ego: { width: 1.86, length: 4.65, radius: 0.335, axles: [-1.38,1.42] },
-  car: { width: 1.84, length: 4.52, radius: 0.33, axles: [-1.34,1.35] },
-  van: { width: 2.00, length: 5.65, radius: 0.38, axles: [-1.70,1.71] },
-  bus: { width: 2.55, length: 11.85, radius: 0.48, axles: [-3.43,3.55] }
-};
 
 function makeWheel(parts, x, y, z, radius, side, detailed) {
   const w = radius * 0.64;

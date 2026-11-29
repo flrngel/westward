@@ -1,4 +1,5 @@
 import {onCarriageway, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
+import {vehicleProfiles} from './vehicle-contact.js';
 import {project} from './road-utils.js';
 
 export const RIVER_LEVEL=4.25;
@@ -24,8 +25,9 @@ export class DrivingSurfaces{
     for(const b of data.buildings){
       let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
       for(const [x,z] of b.p){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,z);bottom=Math.max(bottom,z);}
+      const footprint={shape:b,left,right,top,bottom};
       for(let x=Math.floor(left/80);x<=right/80;x++)for(let z=Math.floor(top/80);z<=bottom/80;z++){
-        const k=x+','+z;if(!this.buildings.has(k))this.buildings.set(k,[]);this.buildings.get(k).push(b);
+        const k=x+','+z;if(!this.buildings.has(k))this.buildings.set(k,[]);this.buildings.get(k).push(footprint);
       }
     }
     this.water=data.areas.filter(a=>a.kind==='water').map(area=>{
@@ -46,11 +48,46 @@ export class DrivingSurfaces{
     return null;
   }
   buildingAt(x,y,z){
-    return this.buildings.get(cell(x,z))?.some(b=>{
+    return this.buildings.get(cell(x,z))?.some(({shape:b})=>{
       if(!contains(b,x,z))return false;
       const base=this.city.elevation(x,z);
       return y+1.4>base && y<base+Math.max(2,b.h||7);
     });
+  }
+  buildingContact(previous,next){
+    const {x,z}=next,radius=vehicleProfiles.ego.width/2;
+    const axle=vehicleProfiles.ego.length/2-radius,reach=axle+radius;
+    const gap=(pose,b)=>{
+      // Overlapping discs cover both bumpers and the cabin, including reverse.
+      const ux=Math.sin(pose.yaw),uz=Math.cos(pose.yaw);
+      let minimum=Infinity;
+      for(const offset of [-axle,0,axle]){
+        const px=pose.x+ux*offset,pz=pose.z+uz*offset;
+        let d2=Infinity;
+        for(const ring of [b.p,...(b.holes||[])]){
+          for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+            const [ax,az]=ring[j],[bx,bz]=ring[i],dx=bx-ax,dz=bz-az;
+            const t=Math.max(0,Math.min(1,((px-ax)*dx+(pz-az)*dz)/(dx*dx+dz*dz||1)));
+            d2=Math.min(d2,(px-ax-dx*t)**2+(pz-az-dz*t)**2);
+          }
+        }
+        const d=Math.sqrt(d2);
+        minimum=Math.min(minimum,(contains(b,px,pz)?-d:d)-radius);
+      }
+      return minimum;
+    };
+    for(let i=Math.floor((x-reach)/80);i<=Math.floor((x+reach)/80);i++){
+      for(let j=Math.floor((z-reach)/80);j<=Math.floor((z+reach)/80);j++){
+        for(const b of this.buildings.get(i+','+j)||[]){
+          if(x<b.left-reach||x>b.right+reach||z<b.top-reach||z>b.bottom+reach)continue;
+          const base=this.city.elevation(x,z);
+          if(previous.y+1.4<=base||previous.y>=base+Math.max(2,b.shape.h||7))continue;
+          const after=gap(next,b.shape);
+          if(after<0&&after<gap(previous,b.shape)-1e-8)return true;
+        }
+      }
+    }
+    return false;
   }
   roadsNear(x,z){
     const key=Math.floor(x/120)+','+Math.floor(z/120);
