@@ -44,7 +44,7 @@ export class Network {
         if(length<0.15) continue;
         const add=(s,t)=>{
           const dx=t.x-s.x,dz=t.z-s.z;
-          const e={a:s,b:t,dx,dz,length,ux:dx/length,uz:dz/length,yaw:Math.atan2(dx,dz),road};
+          const e={a:s,b:t,forward:s===a,dx,dz,length,ux:dx/length,uz:dz/length,yaw:Math.atan2(dx,dz),road};
           s.out.push(e); t.in.push(e); this.edges.push(e);
           for(let x=Math.floor(Math.min(s.x,t.x)/120);x<=Math.floor(Math.max(s.x,t.x)/120);x++)
             for(let z=Math.floor(Math.min(s.z,t.z)/120);z<=Math.floor(Math.max(s.z,t.z)/120);z++){
@@ -57,6 +57,9 @@ export class Network {
         if(road.oneway!==1) add(b,a);
       }
     }
+    for(const n of this.nodes.values()){
+      n.isJunction=new Set([...n.in.map(e=>e.a.id),...n.out.map(e=>e.b.id)]).size>=3;
+    }
     for(const [x,z] of data.stops||[]) {
       const hit=this.nearest(x,z);
       if(!hit || hit.dist>10)continue;
@@ -68,6 +71,8 @@ export class Network {
       if(!hit || hit.dist>14) continue;
       const n=hit.t<0.5?hit.e.a:hit.e.b;
       if(n.signal || Math.hypot(n.x-x,n.z-z)>15) continue;
+      // Lift-span gates stay open to road traffic during ordinary bridge operation.
+      if(!n.isJunction && n.in.every(e=>e.road.bridge && e.road.name==='Burnside Bridge'))continue;
       n.signal=true; n.phase=Math.abs(Math.round(n.x/95)+Math.round(n.z/95))%7;
       this.controlled.push(n);
     }

@@ -5,6 +5,7 @@ import { CAMERAS } from './rig.js';
 import { radians, roadWidth, clamp } from './road-utils.js';
 import { signalState } from './network.js';
 
+const EXTERIOR_BODY=1;
 const V = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 export class Graphics {
   constructor(canvas,data){
@@ -29,11 +30,15 @@ export class Graphics {
     this.camera=new T.PerspectiveCamera(46,1,.25,4500);this.sensor=new T.PerspectiveCamera(55,16/9,.08,3200);
     this.overhead=new T.OrthographicCamera(-1,1,1,-1,.1,4500);
     this.overhead.up.set(0,0,-1);
-    this.egoMesh=createVehicle('ego',0xff703e);this.scene.add(this.egoMesh);
+    this.egoMesh=createVehicle('ego',0xff703e);
+    this.egoMesh.traverse(part=>part.layers.set(EXTERIOR_BODY));
+    this.overhead.layers.enable(EXTERIOR_BODY);
+    this.sun.shadow.camera.layers.enable(EXTERIOR_BODY);
+    this.scene.add(this.egoMesh);
     this.city=createCity(this.scene,data);this.models=new Map();this.signals=[];
     this.mode='top';this.azimuth=1.08;this.distance=98;this.tilt=.29;this.focus=null;
     this.quality='studio';this.weather='clear';this.selected=CAMERAS[0];this.sensorCache=new Map();
-    this.generation=-1;this.shadowAt=-Infinity;
+    this.generation=-1;
     const rain=new Float32Array(480*6);
     for(let i=0;i<rain.length;i+=6){const x=Math.random()*64-32,y=Math.random()*39,z=Math.random()*64-32;rain.set([x,y,z,x-.12,y-.9,z+.1],i);}
     const rg=new T.BufferGeometry();rg.setAttribute('position',new T.BufferAttribute(rain,3));
@@ -53,7 +58,7 @@ export class Graphics {
     this.scene.background=new T.Color(horizon);this.hemi.intensity=ambient;
     this.sun.color.setHex(sun);this.sun.intensity=intensity;
     this.renderer.shadowMap.enabled=quality==='studio';this.renderer.shadowMap.needsUpdate=true;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,quality==='studio'?1.65:1));this.rain.visible=weather==='rain';this.shadowAt=-Infinity;this.resize();
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,quality==='studio'?1.65:1));this.rain.visible=weather==='rain';this.resize();
   }
   resize(){
     const w=this.canvas.clientWidth,h=this.canvas.clientHeight;
@@ -66,25 +71,29 @@ export class Graphics {
   }
   update(sim){
     const e=sim.ego,reset=this.generation!==sim.generation;
-    if(reset){this.generation=sim.generation;this.focus=null;this.shadowAt=-Infinity;for(const m of this.models.values())this.scene.remove(m);this.models.clear();}
+    if(reset){this.generation=sim.generation;this.focus=null;for(const m of this.models.values())this.scene.remove(m);this.models.clear();}
     this.city.update(e.x,e.z,this.quality);
     const pitch=(a)=>{
       const ux=Math.sin(a.yaw),uz=Math.cos(a.yaw);
       return -Math.atan2(this.city.roadElevation(a.edge.road,a.x+ux*1.4,a.z+uz*1.4)-this.city.roadElevation(a.edge.road,a.x-ux*1.4,a.z-uz*1.4),2.8);
     };
-    this.egoMesh.position.set(e.x,e.y+.10,e.z);this.egoMesh.rotation.set(pitch(e),e.yaw,0,'YXZ');animateVehicle(this.egoMesh,{...e,time:sim.elapsed});
+    this.egoMesh.position.set(e.x,e.y+.015,e.z);this.egoMesh.rotation.set(pitch(e),e.yaw,0,'YXZ');animateVehicle(this.egoMesh,{...e,time:sim.elapsed});
     const ids=new Set();
     for(const a of sim.actors){
       let m=this.models.get(a.id);
       if(!m){m=createVehicle(a.kind,a.color);this.models.set(a.id,m);this.scene.add(m);}
-      m.position.set(a.x,a.y+.11,a.z);m.rotation.set(pitch(a),a.yaw,0,'YXZ');animateVehicle(m,{...a,steer:0,time:sim.elapsed});ids.add(a.id);
+      m.position.set(a.x,a.y+.015,a.z);m.rotation.set(a.edge?pitch(a):0,a.yaw,0,'YXZ');animateVehicle(m,{...a,steer:0,time:sim.elapsed});ids.add(a.id);
     }
     for(const [id,m] of this.models) if(!ids.has(id)){this.scene.remove(m);this.models.delete(id);}
     if(reset || !this.lightCenter || Math.hypot(this.lightCenter[0]-e.x,this.lightCenter[1]-e.z)>65)this.makeSignals(sim);
     for(const s of this.signals)s.bulb.material=this.bulbs[signalState(s.edge,sim.elapsed)];
     this.rain.position.set(e.x,e.y-((sim.elapsed*13)%8),e.z);this.sky.position.set(e.x,e.y,e.z);
-    if(sim.elapsed-this.shadowAt>1 || reset) {
-      this.sun.position.set(e.x-155,e.y+225,e.z-135);this.sun.target.position.set(e.x,e.y,e.z);this.renderer.shadowMap.needsUpdate=true;this.shadowAt=sim.elapsed;
+    // Refresh after moving the casters, once for this display frame. All eight
+    // camera renders reuse that same shadow map and vehicle pose.
+    if(this.renderer.shadowMap.enabled){
+      this.sun.position.set(e.x-155,e.y+225,e.z-135);
+      this.sun.target.position.set(e.x,e.y,e.z);
+      this.renderer.shadowMap.needsUpdate=true;
     }
     this.egoMesh.updateMatrixWorld(true);
   }
@@ -132,7 +141,8 @@ export class Graphics {
   draw(sim){
     const e=sim.ego;
     const camera=this.mode==='top'?this.overhead:this.camera;
-    this.egoMesh.visible=this.mode!=='sensor';
+    if(this.mode==='orbit')this.camera.layers.enable(EXTERIOR_BODY);
+    else this.camera.layers.disable(EXTERIOR_BODY);
     if(this.mode==='top'){
       camera.position.set(e.x,e.y+100,e.z);
       camera.lookAt(e.x,e.y,e.z);
@@ -145,7 +155,7 @@ export class Graphics {
       camera.position.y=Math.max(this.city.elevation(camera.position.x,camera.position.z)+3,camera.position.y);
       camera.lookAt(this.focus);
     }else this.alignSensor(camera,this.selected,this.canvas.clientWidth/this.canvas.clientHeight);
-    this.renderer.setRenderTarget(null);this.renderer.render(this.scene,camera);this.egoMesh.visible=true;
+    this.renderer.setRenderTarget(null);this.renderer.render(this.scene,camera);
     const p=V(e.x,e.y+1.65,e.z).project(camera);return [(p.x+1)/2,(1-p.y)/2];
   }
   // Only mounted cameras enter the capture path. The human camera and DOM overlays never enter this render target.
@@ -160,10 +170,10 @@ export class Graphics {
       cache={target,canvas,ctx,pixels,img};this.sensorCache.set(key,cache);
     }
     const {target,canvas,ctx,pixels,img}=cache;
-    this.alignSensor(this.sensor,spec,width/height);this.egoMesh.visible=false;
+    this.alignSensor(this.sensor,spec,width/height);
     try{
       this.renderer.setRenderTarget(target);this.renderer.render(this.scene,this.sensor);this.renderer.readRenderTargetPixels(target,0,0,width,height,pixels);
-    }finally{this.renderer.setRenderTarget(null);this.egoMesh.visible=true;}
+    }finally{this.renderer.setRenderTarget(null);}
     const stride=width*4;
     for(let y=0;y<height;y++)img.data.set(pixels.subarray((height-y-1)*stride,(height-y)*stride),y*stride);
     ctx.putImageData(img,0,0);return canvas;

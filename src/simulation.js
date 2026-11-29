@@ -1,16 +1,11 @@
-import { Network, signalState } from './network.js';
-import { clamp, laneOffset, locations, pointAt, project, roadWidth, speedLimit, MPH } from './road-utils.js';
+import { signalState } from './network.js';
+import { halfLength, TrafficGrid, populate, drive } from './traffic.js';
+import { clamp, locations, roadWidth } from './road-utils.js';
 
 const wrap = a=>Math.atan2(Math.sin(a),Math.cos(a));
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
 const cell=(x,z)=>Math.floor(x/80)+','+Math.floor(z/80);
 const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
-const palette=[0xddded4,0x38566a,0xb4493a,0xa8b5ad,0x857765,0x35564f,0xceac70,0x535866];
-function lanePosition(edge,lane) {
-  const lanes=Math.max(1,edge.road.oneway ? edge.road.lanes : Math.floor(edge.road.lanes/2));
-  return laneOffset(edge)-clamp(lane,0,lanes-1)*3.2;
-}
-const sizes={bus:6,van:2.8,car:2.2,bike:0.9,pedestrian:0.35};
 function inside(x,z,p) {
   let result=false;
   for(let i=0,j=p.length-1;i<p.length;j=i++) {
@@ -20,8 +15,8 @@ function inside(x,z,p) {
   return result;
 }
 export class Simulation {
-  constructor(data,city){
-    this.data=data; this.city=city; this.net=new Network(data); this.elapsed=0; this.frame=0;
+  constructor(data,city,net,walking){
+    this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
     this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
     this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
     this.solids=new Map();
@@ -46,7 +41,7 @@ export class Simulation {
     const start=this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0};
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
-    this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
+    this.sources=null;this.feedAt=0;this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
   }
   setDestination(id){
     this.destination=locations.find(p=>p.id===id);
@@ -103,7 +98,7 @@ export class Simulation {
       const blocked=!hit || hit.dist>roadWidth(hit.e.road)/2+8 || this.obstacle(nx,nz,hit.e,hit.dist) || this.actors.some(a=>{
         if(Math.abs(a.y-e.y)>2.8)return false;
         const dx=a.x-x,dz=a.z-z,along=dx*Math.sin(yaw)+dz*Math.cos(yaw),across=dx*Math.cos(yaw)-dz*Math.sin(yaw);
-        return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+sizes[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='pedestrian'||a.kind==='bike'?1.1:1.8);
+        return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='pedestrian'||a.kind==='bike'?1.1:1.8);
       });
       if(blocked){
         if(this.cooldown===0){e.collisions++;this.event('Contact · vehicle stopped');this.cooldown=2;}
@@ -120,6 +115,15 @@ export class Simulation {
       }
     }
     if(this.frame%24===1)this.trafficUpdate();
+    this.grid.update(this);
+    for(const m of this.activeMarks){m.waiting=0;m.occupied=0;}
+    this.activeMarks.clear();
+    for(const actor of this.actors){
+      for(const m of actor.walk?.marks||[]){
+        if(actor.waiting)m.waiting++;else m.occupied++;
+        this.activeMarks.add(m);
+      }
+    }
     for(const actor of this.actors)this.advanceActor(actor,dt);
   }
   remaining(){
@@ -139,98 +143,24 @@ export class Simulation {
     }
     return {distance:this.remaining(),side:'도착',street:this.destination.label};
   }
-  trafficUpdate(){
-    const {x,z}=this.ego;
-    const target={quiet:15,city:36,rush:62}[this.density];
-    this.actors=this.actors.filter(a=>Math.hypot(a.x-x,a.z-z)<340).slice(0,target);
-    for(const id of this.policies.keys())if(!this.actors.some(a=>a.id===id))this.policies.delete(id);
-    if(this.actors.length>=target)return;
-    const nearby=this.net.nearby(x,z,2).filter(e=>e.length>7 && e.road.kind!=='service' && project(e,x,z).dist<200);
-    if(!nearby.length)return;
-    for(let tries=0;tries<target*4&&this.actors.length<target;tries++){
-      const e=nearby[Math.floor(this.random()*nearby.length)], t=.1+this.random()*.8, roll=this.random();
-      const fast=/motorway|trunk/.test(e.road.kind);
-      const kind=roll<.20&&!fast?'pedestrian':roll<.27&&!fast?'bike':roll<.31?'bus':roll<.43?'van':'car';
-      const isCross=kind==='pedestrian' && this.random()<.35 && e.b.in.length>=2;
-      const lane=kind==='car'&&this.random()>.55?1:0;
-      const offset=kind==='pedestrian'?roadWidth(e.road)/2+1:kind==='bike'?roadWidth(e.road)/2-.55:lanePosition(e,lane);
-      const [px,pz]=pointAt(e,isCross?1:t,offset);
-      if(Math.hypot(px-x,pz-z)<13||this.actors.some(a=>Math.hypot(a.x-px,a.z-pz)<7))continue;
-      const desired=kind==='pedestrian'?1+this.random()*.6:kind==='bike'?3+this.random()*2:Math.min(speedLimit(e.road)/MPH,16)*(.60+this.random()*.32);
-      const a={id:'npc-'+this.nextId++,kind,color:palette[Math.floor(this.random()*palette.length)],edge:e,t:isCross?1:t,x:px,z:pz,y:this.city.roadElevation(e.road,px,pz),yaw:e.yaw,speed:desired,desired,offset,brake:0,indicator:'off',cross:isCross,crossDir:1,lane,mergeAt:this.elapsed+6+this.random()*9,intent:null};
-      this.actors.push(a);
-    }
-  }
+  trafficUpdate(){populate(this);}
+  neighbors(x,z){return this.grid.near(x,z);}
   // Policies can be async. Slow or disconnected policies fall back to lane following.
   setActorPolicy(id,policy){if(typeof policy==='function')this.policies.set(id,policy);else this.policies.delete(id);}
-  actorState(a){return {id:a.id,kind:a.kind,speed:a.speed,street:a.edge.road.name,signal:signalState(a.edge,this.elapsed),intent:a.intent?.turn||'straight'};}
+  actorState(a){return {id:a.id,kind:a.kind,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.elapsed):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
   applyIntent(a,intent){
     if(!a||!intent)return;
+    if(a.plan && intent.turn && intent.turn!==a.intent?.turn){a.plan.length=0;a.decisionAt=0;}
     a.intent={pace:clamp(Number.isFinite(intent.pace)?intent.pace:1,0,1.35),turn:['left','right','straight'].includes(intent.turn)?intent.turn:null,until:this.elapsed+clamp(Number.isFinite(intent.seconds)?intent.seconds:4,.2,15)};
   }
   advanceActor(a,dt){
-    const e=a.edge;
     if(a.intent && a.intent.until<this.elapsed)a.intent=null;
     const policy=this.policies.get(a.id);
     if(policy&&!a.pending && this.elapsed>=(a.askAt||0)){
       a.pending=true; a.askAt=this.elapsed+1;
       Promise.resolve().then(()=>policy(this.actorState(a))).then(r=>this.applyIntent(a,r)).catch(()=>{}).finally(()=>a.pending=false);
     }
-    let desired=a.desired*(a.intent?.pace??1);
-    if(a.cross){
-      const width=roadWidth(e.road)/2+1;
-      const state=signalState(e,this.elapsed);
-      if(Math.abs(a.offset)>width-.15 && e.b.signal && state!=='red')desired=0;
-      a.speed=desired;a.offset-=a.crossDir*desired*dt;
-      if(Math.abs(a.offset)>width){a.offset=clamp(a.offset,-width,width);a.crossDir*=-1;}
-      const [x,z]=pointAt(e,1,a.offset);a.x=x;a.z=z;a.yaw=e.yaw+a.crossDir*Math.PI/2;
-    }else{
-      const ped=a.kind==='pedestrian',gap=(1-a.t)*e.length;
-      if(a.kind==='car'){
-        if(this.elapsed>a.mergeAt && gap>18){
-          a.mergeAt=this.elapsed+7+this.random()*15;
-          const candidate=a.lane===0?1:0,target=lanePosition(e,candidate);
-          const [px,pz]=pointAt(e,a.t,target);
-          if(Math.abs(target-a.offset)>2 && ![this.ego,...this.actors].some(b=>b!==a&&Math.hypot(b.x-px,b.z-pz)<10)){
-            a.indicator=target>a.offset?'right':'left';a.lane=candidate;
-          }
-        }
-        const target=lanePosition(e,a.lane);
-        a.offset=move(a.offset,target,dt*1.3);
-        if(Math.abs(a.offset-target)<.1&&!a.intent?.turn)a.indicator='off';
-      }
-      if(!ped){
-        if(signalState(e,this.elapsed)!=='green' && gap<Math.max(6,a.speed*a.speed/7+3))desired=Math.min(desired,Math.max(0,(gap-3)*.8));
-        if(e.b.stop && !e.b.signal && a.cleared!==e.b && gap<Math.max(5,a.speed*a.speed/7+3.5)){
-          desired=Math.min(desired,Math.max(0,(gap-2)*.7));
-          if(gap<2.8 && a.speed<.7){
-            a.stoppedFor=(a.stoppedFor||0)+dt;
-            if(a.stoppedFor>=1){a.cleared=e.b;a.stoppedFor=0;}
-          }
-        }
-        for(const other of [this.ego,...this.actors]){
-          if(other===a||Math.abs(other.y-a.y)>3)continue;
-          const dx=other.x-a.x,dz=other.z-a.z,front=dx*e.ux+dz*e.uz,side=Math.abs(dx*e.uz-dz*e.ux);
-          const length=sizes[a.kind]+(sizes[other.kind]||2.2)+1;
-          if(front>0 && front<length+a.speed*1.35 && side<1.9)desired=Math.min(desired,Math.max(0,(front-length)*.8));
-          // Yield to conflicting traffic already in an uncontrolled intersection.
-          if(!e.b.signal&&gap<10&&gap>2.8&&other.id && other.id<a.id && Math.hypot(other.x-e.b.x,other.z-e.b.z)<6 && Math.abs(Math.sin(other.yaw-e.yaw))>.65)desired=0;
-        }
-      }
-      a.brake=desired<a.speed-.3?1:0;a.speed=move(a.speed,desired,dt*(a.brake?5:1.9));a.t+=a.speed*dt/e.length;
-      if(a.t>=1){
-        const choices=e.b.out.filter(o=>o.b!==e.a && o.road.kind!=='service' && (!ped||!/motorway|trunk/.test(o.road.kind)));
-        const turn=a.intent?.turn;
-        const wanted=turn==='right'?-1.57:turn==='left'?1.57:0;
-        const ranked=choices.map(o=>({o,s:Math.abs(wrap(o.yaw-e.yaw-wanted))+this.random()*(turn ? 0.2 : 1.7)})).sort((a,b)=>a.s-b.s);
-        const next=ranked[0]?.o||e.b.out.find(o=>o.b===e.a);
-        if(!next){a.speed=0;a.t=1;return;}
-        a.edge=next;a.t=0;a.cleared=null;a.stoppedFor=0;a.offset=ped?roadWidth(next.road)/2+1:a.kind==='bike'?roadWidth(next.road)/2-.55:lanePosition(next,a.lane);
-        a.indicator='off';
-      } else if(a.intent?.turn&&gap<23)a.indicator=a.intent.turn==='straight'?'off':a.intent.turn;
-      const [x,z]=pointAt(a.edge,a.t,a.offset);
-      a.x=move(a.x,x,dt*(a.speed+4));a.z=move(a.z,z,dt*(a.speed+4));a.yaw+=clamp(wrap(a.edge.yaw-a.yaw),-dt*3,dt*3);
-    }
-    a.y=this.city.roadElevation(a.edge.road,a.x,a.z)+(a.kind==='pedestrian'?.12:0);
+    if(a.kind==='pedestrian')this.walking.advance(a,dt,this);
+    else drive(this,a,dt);
   }
 }

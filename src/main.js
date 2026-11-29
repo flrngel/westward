@@ -3,6 +3,8 @@ import {createIcons,Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,Rotat
 import {CAMERAS} from './rig.js';
 import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
+import {Network} from './network.js';
+import {WalkingNetwork} from './walking.js';
 import {renderMap} from './route-map.js';
 import {agentBridge} from './agent.js';
 import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
@@ -149,13 +151,18 @@ function loop(now){
   }
   requestAnimationFrame(loop);
 }
-async function start(){
-  const response=await fetch('/data/portland.json.gz');
+async function readMap(name){
+  const response=await fetch('/data/'+name+'.json.gz');
   if(!response.ok)throw Error('지도 다운로드 실패 ('+response.status+')');
   const raw=new Uint8Array(await response.arrayBuffer());
-  const data=raw[0]===31&&raw[1]===139?await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(raw));
+  return raw[0]===31&&raw[1]===139?await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(raw));
+}
+async function start(){
+  const [data,footways]=await Promise.all([readMap('portland'),readMap('crossings')]);
+  const net=new Network(data),walking=new WalkingNetwork(data,footways,net);
+  data.markedCrossings=walking.markings;data.walkableSegments=walking.pavement;
   $('load-step').textContent='차량 센서와 3D 장면 준비';await new Promise(r=>setTimeout(r,0));
-  gfx=new Graphics($('scene'),data);sim=new Simulation(data,gfx.city);bridge=agentBridge(sim,gfx,toast);feeds();attach();refresh();
+  gfx=new Graphics($('scene'),data);sim=new Simulation(data,gfx.city,net,walking);bridge=agentBridge(sim,gfx,toast);feeds();attach();refresh();
   gfx.update(sim);gfx.draw(sim);$('loading').hidden=true;requestAnimationFrame(loop);
 }
 start().catch(e=>{console.error(e);$('loading').querySelector('strong').textContent='시뮬레이터를 시작할 수 없습니다';$('load-step').textContent=e.message;$('loading').querySelector('.loader').hidden=true;});
