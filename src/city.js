@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { aerialImagery } from './imagery.js';
 import { roadWidth } from './road-utils.js';
 import { createSurfaceMaterial, GeometryBatch } from './city-surfaces.js';
 import { createTerrain } from './city-terrain.js';
@@ -75,7 +76,8 @@ function addRail(batch,segment,elevation) {
 }
 
 export function createCity(scene,data) {
-  const surface=createSurfaceMaterial(), terrain=createTerrain(data);
+  const imagery=aerialImagery();
+  const surface=createSurfaceMaterial(imagery), terrain=createTerrain(data,imagery);
   const roadHeight=createRoadHeights(data.roads,terrain.elevation),tree=treeResources();
   const group=new THREE.Group();scene.add(group);group.add(terrain.mesh);
   const tiles=new Map(),active=new Map(),junctions=new Set(),degree=new Map(),items=[],skyscrapers=new GeometryBatch();
@@ -164,6 +166,7 @@ export function createCity(scene,data) {
       const first=prev==='';
       prev=state;qualityNow=quality;
       surface.setDetail(quality==='studio'?1:.17);
+      imagery.setStudio(quality==='studio');
       const fullRadius=quality==='studio'?395:260,viewRadius=quality==='studio'?1000:690;
       const need=new Set();queue=[];
       for(let i=Math.floor((x-viewRadius)/TILE);i<=Math.floor((x+viewRadius)/TILE);i++)
@@ -195,7 +198,7 @@ export function createCity(scene,data) {
   }
   function dispose(){
     for(const key of active.keys())drop(key);
-    scene.remove(group);terrain.dispose();landmarks.dispose();surface.dispose();tree.dispose();tall?.geometry.dispose();
+    scene.remove(group);terrain.dispose();landmarks.dispose();surface.dispose();imagery.dispose();tree.dispose();tall?.geometry.dispose();
   }
   return {update,elevation:terrain.elevation,roadElevation:roadHeight,dispose};
 }

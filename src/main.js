@@ -1,5 +1,5 @@
 import './app.css';
-import {createIcons,Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,X} from 'lucide';
+import {createIcons,Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map as MapIcon,X} from 'lucide';
 import {CAMERAS} from './rig.js';
 import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
@@ -7,12 +7,12 @@ import {renderMap} from './route-map.js';
 import {agentBridge} from './agent.js';
 import {locations,ll,clamp,MPH,MILES,speedLimit} from './road-utils.js';
 
-const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,X};
+const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map:MapIcon,X};
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
 const iconize=()=>createIcons({icons});
 iconize();
 const dialog=$('dialog'),keys=new Set();
-let sim,gfx,bridge,feedPage=0,modal='',toastTimer,lastMap=null,lastPulse=0,thumb=0,uiAt=0,indicator='off',prevTime=0,accumulator=0;
+let contactCount=0,sim,gfx,bridge,feedPage=0,modal='',toastTimer,lastMap=null,lastPulse=0,thumb=0,uiAt=0,indicator='off',prevTime=0,accumulator=0;
 const feedOrder=['front-main','front-wide','left-repeater','rear','front-narrow','left-pillar','right-pillar','right-repeater'];
 const weatherNames={clear:'맑음',rain:'비',dusk:'해질녘'};
 const time=value=>[Math.floor(value/3600),Math.floor(value/60)%60,Math.floor(value)%60].map(n=>String(n).padStart(2,'0')).join(':');
@@ -46,7 +46,7 @@ function mapDialog(){
 function agentDialog(){
   const connected=!!bridge.state.connected;
   const http=connected?'<p>외부 드라이버가 차량 영상과 제어 API에 접근할 주소입니다.</p><pre id="agent-url"></pre><button class="tool-btn" id="copy-key">드라이버 토큰 복사</button>':'<p class="muted">외부 Python/HTTP 드라이버는 저장소에서 <code>npm start</code>로 연결합니다. 이 브라우저에서는 JavaScript 정책을 불러올 수 있습니다.</p>';
-  show('AI 드라이버',select('운전 권한','driver-mode',[['manual','수동 · 키보드'],['agent','AI · 카메라 전용']],sim.mode)+http+'<p style="margin-top:16px">브라우저 정책은 차량 카메라 JPEG 8장을 받아 조향·가속·제동을 반환합니다.</p><label>정책 파일 (.js)<input id="policy-file" type="file" accept=".js,text/javascript" style="display:block;margin-top:6px;max-width:100%"></label><p id="peer-name" class="muted"></p><button class="primary" id="agent-apply">적용</button>','agent');
+  show('AI 드라이버',select('운전 권한','driver-mode',[['manual','수동 · 키보드'],['agent','AI · 카메라 전용']],sim.mode)+http+'<p style="margin-top:16px">브라우저 정책은 차량 카메라 JPEG 8장을 받아 조향·가속·제동을 반환합니다.</p><label>정책 파일 (.js) · <a href="/brake-policy.js" download="brake-policy.js" style="color:var(--orange)">정차 예제 다운로드</a><input id="policy-file" type="file" accept=".js,text/javascript" style="display:block;margin-top:6px;max-width:100%"></label><p id="peer-name" class="muted"></p><button class="primary" id="agent-apply">적용</button>','agent');
   $('peer-name').textContent=bridge.state.peer||'로드된 브라우저 정책 없음';
   if(connected){
     $('agent-url').textContent=bridge.state.local.url+'/v1/observation';
@@ -59,7 +59,7 @@ function agentDialog(){
   };
 }
 function help(){
-  const controls=[['가속','W / ↑'],['조향','A · D / ← · →'],['브레이크','S / ↓ / Space'],['기어 (정차 시)','P · R · N · 1 (D)'],['방향지시등','Q / E'],['관찰자 ↔ 차량 카메라','V'],['카메라 선택','화면 아래 피드 클릭'],['관찰자 회전 / 확대','드래그 / 스크롤']];
+  const controls=[['가속','W / ↑'],['조향','A · D / ← · →'],['브레이크','S / ↓ / Space'],['기어 (정차 시)','P · R · N · 1 (D)'],['방향지시등','Q / E'],['관찰자 ↔ 차량 카메라','V'],['수직 조감도','B'],['카메라 선택','화면 아래 피드 클릭'],['관찰자 회전 / 확대','드래그 / 스크롤']];
   show('운전 조작법','<dl class="control-list">'+controls.map(([k,v])=>'<div><dt>'+k+'</dt><dd><kbd>'+v+'</kbd></dd></div>').join('')+'</dl>','help');
 }
 function feeds(){
@@ -72,7 +72,8 @@ function feeds(){
   for(const el of document.querySelectorAll('.feed'))el.onclick=()=>{gfx.selected=CAMERAS.find(s=>s.id===el.dataset.camera);gfx.mode='sensor';refresh();};
   thumb=0;lastPulse=0;
 }
-function toggleView(){gfx.mode=gfx.mode==='orbit'?'sensor':'orbit';refresh();}
+function toggleView(){gfx.mode=gfx.mode==='sensor'?'orbit':'sensor';refresh();}
+function topView(){gfx.mode=gfx.mode==='top'?'orbit':'top';refresh();}
 function reset(origin=sim.origin.id,destination=sim.destination.id){
   keys.clear();indicator='off';sim.reset(origin,destination);sim.setMode('manual');bridge.unload();gfx.mode='orbit';lastMap=null;sim.paused=false;refresh();
 }
@@ -86,25 +87,27 @@ function refresh(){
   $('street').textContent=e.edge.road.name||'이름 없는 도로';
   const [lon,lat]=ll(e.x,e.z);$('coordinates').textContent=lat.toFixed(4)+'° N   '+Math.abs(lon).toFixed(4)+'° W';
   $('live-text').textContent=sim.paused?'PAUSED':'LIVE';document.querySelector('.dot').style.background=sim.paused?'#ddae69':'';
-  $('view-chip').textContent=gfx.mode==='orbit'?'관찰자 시점':gfx.selected.label;
-  document.querySelector('.compass svg').style.transform='rotate('+((gfx.mode==='orbit'?-gfx.azimuth:-e.yaw+Math.PI+gfx.selected.yaw*Math.PI/180)*180/Math.PI)+'deg)';
+  $('view-chip').textContent=gfx.mode==='orbit'?'관찰자 시점':gfx.mode==='top'?'수직 조감도':gfx.selected.label;
+  document.querySelector('.compass svg').style.transform='rotate('+((gfx.mode==='top'?0:gfx.mode==='orbit'?-gfx.azimuth:-e.yaw+Math.PI+gfx.selected.yaw*Math.PI/180)*180/Math.PI)+'deg)';
   for(const el of document.querySelectorAll('.feed'))el.classList.toggle('picked',gfx.mode==='sensor'&&el.dataset.camera===gfx.selected.id);
   $('mode-tag').textContent=sim.mode==='manual'?'MANUAL':'AI DRIVER';
   $('actors').textContent=sim.actors.length;$('cars').textContent=sim.actors.filter(a=>['car','van','bus'].includes(a.kind)).length;$('bikes').textContent=sim.actors.filter(a=>a.kind==='bike').length;$('peds').textContent=sim.actors.filter(a=>a.kind==='pedestrian').length;
   $('origin').textContent=sim.origin.label;$('destination').textContent=sim.destination.label;$('remaining').textContent=sim.arrived?'도착':sim.reachable?(sim.remaining()/MILES).toFixed(1)+' mi':'경로 없음';
+  const turn=sim.nextTurn();
+  $('next-turn').textContent=turn?(turn.distance>=161? (turn.distance/MILES).toFixed(1)+' mi':Math.max(0,Math.round(turn.distance*3.28084/10)*10)+' ft')+' 후 '+turn.side+(turn.street?' · '+turn.street:''):'';
   const mapKey=sim.generation+':'+sim.destination.id+':'+Math.floor(e.odometer/100)+':'+$('map').clientWidth;
   if(lastMap!==mapKey){renderMap($('map'),sim);lastMap=mapKey;}
   $('engine-status').textContent='WebGL 2  /  '+(gfx.quality==='studio'?'Studio':'Atlas');
   const pauseLabel=sim.paused?'계속 주행':'일시정지';if($('pause').textContent!==pauseLabel){$('pause').innerHTML=icon(sim.paused?'play':'pause')+'<span>'+pauseLabel+'</span>';iconize();}
 }
 function attach(){
-  $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();if(gfx.mode!=='orbit')toggleView();};$('nav-settings').onclick=settings;$('nav-agent').onclick=agentDialog;
+  $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();gfx.mode='orbit';refresh();};$('nav-settings').onclick=settings;$('nav-agent').onclick=agentDialog;
   $('reset').onclick=()=>{reset();toast('출발 위치에서 다시 시작합니다');};
   $('pause').onclick=()=>{keys.clear();sim.paused=!sim.paused;refresh();};
   $('prev').onclick=$('next').onclick=()=>{feedPage=1-feedPage;feeds();refresh();};
-  $('route-edit').onclick=routes;$('map-open').onclick=mapDialog;$('view').onclick=toggleView;
-  $('plus').onclick=()=>{gfx.mode='orbit';gfx.distance=clamp(gfx.distance*.75,12,290);refresh();};
-  $('minus').onclick=()=>{gfx.mode='orbit';gfx.distance=clamp(gfx.distance*1.33,12,290);refresh();};
+  $('route-edit').onclick=routes;$('map-open').onclick=mapDialog;$('view').onclick=toggleView;$('top-view').onclick=topView;
+  $('plus').onclick=()=>{if(gfx.mode==='sensor')gfx.mode='orbit';gfx.distance=clamp(gfx.distance*.75,12,290);refresh();};
+  $('minus').onclick=()=>{if(gfx.mode==='sensor')gfx.mode='orbit';gfx.distance=clamp(gfx.distance*1.33,12,290);refresh();};
   $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.world').requestFullscreen();}catch{toast('이 브라우저에서 전체화면을 열 수 없습니다');}};
   for(const gear of ['P','R','N','D']){
     const b=document.createElement('button');b.textContent=gear;b.title='기어 '+gear;b.onclick=()=>{if(sim.mode!=='manual')return;sim.setGear(gear);if(sim.ego.gear!==gear)toast('정차 후 기어를 변경하세요');refresh();};$('gears').appendChild(b);
@@ -112,6 +115,7 @@ function attach(){
   document.addEventListener('keydown',ev=>{
     if(dialog.open||ev.metaKey||ev.ctrlKey||ev.altKey)return;
     if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','Space'].includes(ev.code))ev.preventDefault();
+    if(ev.code==='KeyB'&&!ev.repeat){topView();return;}
     if(ev.code==='KeyV'&&!ev.repeat){toggleView();return;}
     if(sim.mode!=='manual')return;
     keys.add(ev.code);if(ev.repeat)return;
@@ -132,13 +136,17 @@ function loop(now){
   const elapsed=prevTime?Math.min(.20,(now-prevTime)/1000):0;prevTime=now;
   if(sim.mode==='manual')controls();accumulator+=elapsed;
   while(accumulator>=1/60){sim.step(1/60);accumulator-=1/60;}
-  gfx.update(sim);gfx.draw(sim);
+  gfx.update(sim);const [u,v]=gfx.draw(sim);
+  const marker=$('ego-mark');marker.hidden=gfx.mode==='sensor';marker.style.left=(u*100)+'%';marker.style.top=(v*100)+'%';
   if(now-lastPulse>180 || (thumb<4&&!sim.frame)){
     const el=$('feeds').children[thumb%4];
     if(el){const output=el.querySelector('canvas');output.getContext('2d').drawImage(gfx.capture(el.dataset.camera,256,144),0,0);}
     thumb++;lastPulse=now;
   }
-  if(now-uiAt>160){refresh();uiAt=now;}
+  if(now-uiAt>160){
+    if(sim.ego.collisions>contactCount)toast('접촉 감지 · 차량이 정지했습니다');
+    contactCount=sim.ego.collisions;refresh();uiAt=now;
+  }
   requestAnimationFrame(loop);
 }
 async function start(){

@@ -18,7 +18,7 @@ export class Graphics {
     this.sun.shadow.mapSize.set(2048,2048);this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;
     Object.assign(this.sun.shadow.camera,{left:-145,right:145,top:145,bottom:-145,near:1,far:760});this.sun.shadow.camera.updateProjectionMatrix();
     this.scene.add(this.hemi,this.sun,this.sun.target);
-    this.sky=new T.Mesh(new T.SphereGeometry(3600,30,12),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
+    this.sky=new T.Mesh(new T.SphereGeometry(2300,30,12),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:false,
       uniforms:{horizon:{value:new T.Color()},zenith:{value:new T.Color()}},
       vertexShader:'varying vec3 vDir; void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
       fragmentShader:`varying vec3 vDir; uniform vec3 horizon; uniform vec3 zenith;
@@ -29,7 +29,7 @@ export class Graphics {
     this.camera=new T.PerspectiveCamera(46,1,.25,4500);this.sensor=new T.PerspectiveCamera(55,16/9,.08,3200);
     this.egoMesh=createVehicle('ego',0xff703e);this.scene.add(this.egoMesh);
     this.city=createCity(this.scene,data);this.models=new Map();this.signals=[];
-    this.mode='orbit';this.azimuth=1.28;this.distance=106;this.tilt=.40;this.focus=null;
+    this.mode='orbit';this.azimuth=1.08;this.distance=98;this.tilt=.29;this.focus=null;
     this.quality='studio';this.weather='clear';this.selected=CAMERAS[0];this.sensorCache=new Map();
     this.generation=-1;this.shadowAt=-Infinity;
     const rain=new Float32Array(480*6);
@@ -87,11 +87,17 @@ export class Graphics {
     if(!this.signalGeometry){
       this.pole=new T.CylinderGeometry(.085,.11,5.1,6);this.housing=new T.BoxGeometry(.45,.9,.4);this.signalGeometry=new T.SphereGeometry(.15,8,6);
       this.steel=new T.MeshStandardMaterial({color:0x586267});this.case=new T.MeshStandardMaterial({color:0x262d2f});
+      const sign=document.createElement('canvas');sign.width=sign.height=128;
+      const ctx=sign.getContext('2d');ctx.fillStyle='#fff8e8';ctx.beginPath();
+      for(let i=0;i<8;i++){const a=(i+.5)*Math.PI/4,x=64+Math.cos(a)*64,y=64+Math.sin(a)*64;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);}ctx.closePath();ctx.fill();
+      ctx.fillStyle='#b82322';ctx.translate(64,64);ctx.scale(.91,.91);ctx.translate(-64,-64);ctx.fill();ctx.fillStyle='white';ctx.textAlign='center';ctx.font='bold 38px sans-serif';ctx.fillText('STOP',64,78);
+      const texture=new T.CanvasTexture(sign);texture.colorSpace=T.SRGBColorSpace;
+      this.stopFace=new T.PlaneGeometry(.88,.88);this.stopMat=new T.MeshStandardMaterial({map:texture,alphaTest:.5,side:T.DoubleSide});
       this.bulbs=Object.fromEntries(Object.entries({red:0xff4037,amber:0xffba32,green:0x48eea1}).map(([k,v])=>[k,new T.MeshBasicMaterial({color:v})]));
     }
     if(this.signalGroup)this.scene.remove(this.signalGroup);
     this.signalGroup=new T.Group();this.signals=[];
-    const nodes=new Set(sim.net.nearby(e.x,e.z,2).map(s=>s.b).filter(n=>n.signal));
+    const nodes=new Set(sim.net.nearby(e.x,e.z,2).map(s=>s.b).filter(n=>n.signal||n.stop));
     for(const n of nodes){
       if(Math.hypot(n.x-e.x,n.z-e.z)>210)continue;
       const each=[];
@@ -99,6 +105,11 @@ export class Graphics {
         if(each.some(y=>Math.cos(approach.yaw-y)>.9))continue;each.push(approach.yaw);
         const w=roadWidth(approach.road)/2+.35,x=n.x-approach.uz*w-approach.ux*2,z=n.z+approach.ux*w-approach.uz*2,y=this.city.roadElevation(approach.road,x,z);
         const post=new T.Mesh(this.pole,this.steel),box=new T.Mesh(this.housing,this.case),bulb=new T.Mesh(this.signalGeometry,this.bulbs.green);
+        if(!n.signal){
+          post.scale.set(.7,.56,.7);post.position.set(x,y+1.42,z);
+          const sign=new T.Mesh(this.stopFace,this.stopMat);sign.position.set(x,y+2.58,z);sign.rotation.y=approach.yaw+Math.PI;
+          this.signalGroup.add(post,sign);continue;
+        }
         post.position.set(x,y+2.55,z);box.position.set(x,y+4.9,z);box.rotation.y=approach.yaw;
         bulb.position.set(x-approach.ux*.2,y+4.95,z-approach.uz*.2);this.signalGroup.add(post,box,bulb);this.signals.push({edge:approach,bulb});
       }
@@ -113,18 +124,22 @@ export class Graphics {
     camera.up.set(0,1,0).applyQuaternion(this.egoMesh.quaternion);camera.lookAt(dir.add(camera.position));
   }
   draw(sim){
-    const e=sim.ego;const orbit=this.mode==='orbit';
+    const e=sim.ego;const orbit=this.mode!=='sensor';
     this.egoMesh.visible=orbit;
     if(orbit){
-      const dest=V(e.x,e.y+1.1,e.z);
+      const dest=V(e.x,e.y+(this.mode==='top'?0:3.4),e.z);
       if(!this.focus)this.focus=dest.clone();else this.focus.lerp(dest,.28);
       this.camera.up.set(0,1,0);this.camera.fov=43;this.camera.updateProjectionMatrix();
       this.camera.position.copy(this.focus).add(V(Math.sin(this.azimuth)*Math.cos(this.tilt),Math.sin(this.tilt),Math.cos(this.azimuth)*Math.cos(this.tilt)).multiplyScalar(this.distance));
       this.camera.position.y=Math.max(this.city.elevation(this.camera.position.x,this.camera.position.z)+3,this.camera.position.y);
+      if(this.mode==='top'){
+        this.camera.position.copy(this.focus).add(V(0,this.distance,.001));
+        this.camera.up.set(0,0,-1);
+      }
       this.camera.lookAt(this.focus);
     }else this.alignSensor(this.camera,this.selected,this.canvas.clientWidth/this.canvas.clientHeight);
     this.renderer.setRenderTarget(null);this.renderer.render(this.scene,this.camera);this.egoMesh.visible=true;
-    const p=V(e.x,e.y+.2,e.z).project(this.camera);return [(p.x+1)/2,(1-p.y)/2];
+    const p=V(e.x,e.y+1.65,e.z).project(this.camera);return [(p.x+1)/2,(1-p.y)/2];
   }
   // Only mounted cameras enter the capture path. The human camera and DOM overlays never enter this render target.
   capture(id,width=320,height=180){

@@ -6,6 +6,10 @@ const move = (a,b,d)=>a+clamp(b-a,-d,d);
 const cell=(x,z)=>Math.floor(x/80)+','+Math.floor(z/80);
 const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
 const palette=[0xddded4,0x38566a,0xb4493a,0xa8b5ad,0x857765,0x35564f,0xceac70,0x535866];
+function lanePosition(edge,lane) {
+  const lanes=Math.max(1,edge.road.oneway ? edge.road.lanes : Math.floor(edge.road.lanes/2));
+  return laneOffset(edge)-clamp(lane,0,lanes-1)*3.2;
+}
 const sizes={bus:6,van:2.8,car:2.2,bike:0.9,pedestrian:0.35};
 function inside(x,z,p) {
   let result=false;
@@ -42,16 +46,19 @@ export class Simulation {
     const start=this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0};
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
-    this.lastTraffic=[Infinity,Infinity];this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
+    this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
   }
   setDestination(id){
     this.destination=locations.find(p=>p.id===id);
     const end=this.net.spawn(this.destination);
     const e=this.ego.edge;
-    this.route=this.net.route(e.b,end.edge.a);
-    this.reachable=this.route.length>0||e.b===end.edge.a;
-    if(this.reachable)this.route=[e,...this.route,end.edge];
-    this.routeLength=this.route.reduce((sum,s)=>sum+s.length,0);
+    if(e===end.edge && this.ego.t<=end.t){
+      this.route=[e];this.reachable=true;
+    }else{
+      const middle=this.net.route(e.b,end.edge.a);
+      this.reachable=middle.length>0||e.b===end.edge.a;
+      this.route=this.reachable?[e,...middle,end.edge]:[];
+    }
     this.goal=end;this.arrived=false;this.routeIndex=0;this.routeAt=this.elapsed;
   }
   setGear(gear){if(Math.abs(this.ego.speed)<0.8 && ['P','R','N','D'].includes(gear)) this.ego.gear=gear;}
@@ -66,7 +73,7 @@ export class Simulation {
     return this.net.nearest(x,z,undefined,s=>Math.min(30,Math.abs(this.city.roadElevation(s.road,x,z)-e.y)*1.6)+(1-Math.cos(s.yaw-e.yaw))*0.85);
   }
   obstacle(x,z,e,dist) {
-    for(const b of this.solids.get(cell(x,z))||[]) if(!e.road.tunnel && inside(x,z,b.p)) return true;
+    for(const b of this.solids.get(cell(x,z))||[]) if(!e.road.tunnel && inside(x,z,b.p) && !b.holes?.some(h=>inside(x,z,h))) return true;
     if(!(e.road.bridge && dist<roadWidth(e.road)/2+1)){
       for(const w of this.waters) if(x>=w.minX&&x<=w.maxX&&z>=w.minZ&&z<=w.maxZ&&inside(x,z,w.p)&&!w.holes?.some(h=>inside(x,z,h))) return true;
     }
@@ -82,6 +89,11 @@ export class Simulation {
     const drive=['R','D'].includes(e.gear)?e.throttle*(e.gear==='R'?2.3:4.8)*Math.max(.18,1-Math.abs(e.speed)/54):0;
     const drag=(e.gear==='N'?.08:.92*(1-e.throttle))+.0024*e.speed**2+(e.brake*(wet?6.1:8.5));
     e.speed=e.gear==='P'?0:clamp(move(e.speed,0,drag*dt)+dir*drive*(1-e.brake)*dt,-8,52);
+    if(Math.abs(e.speed)>.1 && e.gear!=='P' && c.brake<.9){
+      const dx=Math.sin(e.yaw)*1.5,dz=Math.cos(e.yaw)*1.5;
+      const slope=(this.city.roadElevation(e.edge.road,e.x+dx,e.z+dz)-this.city.roadElevation(e.edge.road,e.x-dx,e.z-dz))/3;
+      e.speed-=9.81*Math.sin(Math.atan(clamp(slope,-.3,.3)))*dt;
+    }
     const yaw=e.yaw-e.speed/2.875*Math.tan(e.steer*(.57/(1+.022*Math.abs(e.speed))))*dt;
     const x=e.x+Math.sin(yaw)*e.speed*dt,z=e.z+Math.cos(yaw)*e.speed*dt;
     if(Math.abs(e.speed)>.005){
@@ -112,7 +124,20 @@ export class Simulation {
   }
   remaining(){
     if(this.arrived)return 0;
-    return this.route.slice(this.routeIndex).reduce((s,e,i)=>s+e.length*(i===0?1-this.ego.t:1),0);
+    const length=this.route.slice(this.routeIndex).reduce((s,e,i)=>s+e.length*(i===0?1-this.ego.t:1),0);
+    return Math.max(0,length-(1-this.goal.t)*this.goal.edge.length);
+  }
+  nextTurn(){
+    if(this.arrived || !this.reachable)return null;
+    let distance=this.ego.edge.length*(1-this.ego.t);
+    for(let i=this.routeIndex+1;i<this.route.length;i++){
+      const prev=this.route[i-1],edge=this.route[i],angle=wrap(edge.yaw-prev.yaw);
+      if(Math.abs(angle)>.46 && edge.road!==prev.road && edge.road.name!==prev.road.name){
+        return {distance,side:angle<0?'우회전':'좌회전',street:edge.road.name};
+      }
+      distance+=edge.length;
+    }
+    return {distance:this.remaining(),side:'도착',street:this.destination.label};
   }
   trafficUpdate(){
     const {x,z}=this.ego;
@@ -127,11 +152,12 @@ export class Simulation {
       const fast=/motorway|trunk/.test(e.road.kind);
       const kind=roll<.20&&!fast?'pedestrian':roll<.27&&!fast?'bike':roll<.31?'bus':roll<.43?'van':'car';
       const isCross=kind==='pedestrian' && this.random()<.35 && e.b.in.length>=2;
-      const offset=kind==='pedestrian'?roadWidth(e.road)/2+1:kind==='bike'?roadWidth(e.road)/2-.55:laneOffset(e);
+      const lane=kind==='car'&&this.random()>.55?1:0;
+      const offset=kind==='pedestrian'?roadWidth(e.road)/2+1:kind==='bike'?roadWidth(e.road)/2-.55:lanePosition(e,lane);
       const [px,pz]=pointAt(e,isCross?1:t,offset);
       if(Math.hypot(px-x,pz-z)<13||this.actors.some(a=>Math.hypot(a.x-px,a.z-pz)<7))continue;
       const desired=kind==='pedestrian'?1+this.random()*.6:kind==='bike'?3+this.random()*2:Math.min(speedLimit(e.road)/MPH,16)*(.60+this.random()*.32);
-      const a={id:'npc-'+this.nextId++,kind,color:palette[Math.floor(this.random()*palette.length)],edge:e,t:isCross?1:t,x:px,z:pz,y:this.city.roadElevation(e.road,px,pz),yaw:e.yaw,speed:desired,desired,offset,brake:0,indicator:'off',cross:isCross,crossDir:1,intent:null};
+      const a={id:'npc-'+this.nextId++,kind,color:palette[Math.floor(this.random()*palette.length)],edge:e,t:isCross?1:t,x:px,z:pz,y:this.city.roadElevation(e.road,px,pz),yaw:e.yaw,speed:desired,desired,offset,brake:0,indicator:'off',cross:isCross,crossDir:1,lane,mergeAt:this.elapsed+6+this.random()*9,intent:null};
       this.actors.push(a);
     }
   }
@@ -160,8 +186,28 @@ export class Simulation {
       const [x,z]=pointAt(e,1,a.offset);a.x=x;a.z=z;a.yaw=e.yaw+a.crossDir*Math.PI/2;
     }else{
       const ped=a.kind==='pedestrian',gap=(1-a.t)*e.length;
+      if(a.kind==='car'){
+        if(this.elapsed>a.mergeAt && gap>18){
+          a.mergeAt=this.elapsed+7+this.random()*15;
+          const candidate=a.lane===0?1:0,target=lanePosition(e,candidate);
+          const [px,pz]=pointAt(e,a.t,target);
+          if(Math.abs(target-a.offset)>2 && ![this.ego,...this.actors].some(b=>b!==a&&Math.hypot(b.x-px,b.z-pz)<10)){
+            a.indicator=target>a.offset?'right':'left';a.lane=candidate;
+          }
+        }
+        const target=lanePosition(e,a.lane);
+        a.offset=move(a.offset,target,dt*1.3);
+        if(Math.abs(a.offset-target)<.1&&!a.intent?.turn)a.indicator='off';
+      }
       if(!ped){
         if(signalState(e,this.elapsed)!=='green' && gap<Math.max(6,a.speed*a.speed/7+3))desired=Math.min(desired,Math.max(0,(gap-3)*.8));
+        if(e.b.stop && !e.b.signal && a.cleared!==e.b && gap<Math.max(5,a.speed*a.speed/7+3.5)){
+          desired=Math.min(desired,Math.max(0,(gap-2)*.7));
+          if(gap<2.8 && a.speed<.7){
+            a.stoppedFor=(a.stoppedFor||0)+dt;
+            if(a.stoppedFor>=1){a.cleared=e.b;a.stoppedFor=0;}
+          }
+        }
         for(const other of [this.ego,...this.actors]){
           if(other===a||Math.abs(other.y-a.y)>3)continue;
           const dx=other.x-a.x,dz=other.z-a.z,front=dx*e.ux+dz*e.uz,side=Math.abs(dx*e.uz-dz*e.ux);
@@ -179,7 +225,7 @@ export class Simulation {
         const ranked=choices.map(o=>({o,s:Math.abs(wrap(o.yaw-e.yaw-wanted))+this.random()*(turn ? 0.2 : 1.7)})).sort((a,b)=>a.s-b.s);
         const next=ranked[0]?.o||e.b.out.find(o=>o.b===e.a);
         if(!next){a.speed=0;a.t=1;return;}
-        a.edge=next;a.t=0;a.offset=ped?roadWidth(next.road)/2+1:a.kind==='bike'?roadWidth(next.road)/2-.55:laneOffset(next);
+        a.edge=next;a.t=0;a.cleared=null;a.stoppedFor=0;a.offset=ped?roadWidth(next.road)/2+1:a.kind==='bike'?roadWidth(next.road)/2-.55:lanePosition(next,a.lane);
         a.indicator='off';
       } else if(a.intent?.turn&&gap<23)a.indicator=a.intent.turn==='straight'?'off':a.intent.turn;
       const [x,z]=pointAt(a.edge,a.t,a.offset);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { roadWidth } from './road-utils.js';
 
-export function createTerrain(data) {
+export function createTerrain(data,imagery) {
   const grid = data.terrain;
   const extent = { x: Infinity, z: Infinity, maxX: -Infinity, maxZ: -Infinity };
   for (const road of data.roads) for (const [x,z] of road.p) {
@@ -144,6 +144,11 @@ export function createTerrain(data) {
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({map:tex,roughness:.96,alphaTest:.49});
+  mat.onBeforeCompile = shader => {
+    imagery.shader(shader);
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\nif(orthoOn>.5)diffuseColor.rgb=mix(diffuseColor.rgb,orthoColor(),.88);');
+  };
   const mesh = new THREE.Mesh(geo,mat);
   mesh.receiveShadow=true;
   if(riverMesh)mesh.add(riverMesh,bankMesh);

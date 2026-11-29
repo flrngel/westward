@@ -50,6 +50,20 @@ export function createRoadHeights(roads,elevation) {
       }
     }
   }
+  // A DEM samples riverbanks below the deck. Burnside's closed bascule is
+  // level across the channel. Model its 64 ft navigational clearance at the
+  // local river datum, plus a deck allowance, and grade the two approaches.
+  const burnside=roads.filter(r=>r.bridge && r.name==='Burnside Bridge');
+  const span=burnside.flatMap(r=>r.p).sort((a,b)=>a[0]-b[0]);
+  if(span.length){
+    const west=span[0],east=span.at(-1),deck=4.25+64*.3048+2;
+    for(const road of burnside)road.p.forEach(([x],i)=>{
+      const t=clamp(x<930?(x-west[0])/(930-west[0]):(east[0]-x)/(east[0]-1038),0,1);
+      const abut=x<930?west:east;
+      const base=elevation(...abut);
+      nodes.get(road.ids[i]).height=base+(deck-base)*t*t*(3-2*t);
+    });
+  }
   for(const [road,heights] of special) for(const id of road.ids) heights.push(nodes.get(id).height);
   function at(road,x,z,i) {
     if(!special.has(road)) return elevation(x,z)+.2;

@@ -57,6 +57,12 @@ export class Network {
         if(road.oneway!==1) add(b,a);
       }
     }
+    for(const [x,z] of data.stops||[]) {
+      const hit=this.nearest(x,z);
+      if(!hit || hit.dist>10)continue;
+      const n=hit.t<.5?hit.e.a:hit.e.b;
+      if(Math.hypot(n.x-x,n.z-z)<12)n.stop=true;
+    }
     for(const [x,z] of data.signals) {
       const hit=this.nearest(x,z);
       if(!hit || hit.dist>14) continue;

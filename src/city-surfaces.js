@@ -108,11 +108,12 @@ function makeAtlas() {
   return texture;
 }
 
-export function createSurfaceMaterial() {
+export function createSurfaceMaterial(imagery) {
   const texture = makeAtlas();
   const detail = { value: 1 };
   const material = new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, side: THREE.DoubleSide, roughness: 0.87 });
   material.onBeforeCompile = shader => {
+    imagery.shader(shader);
     shader.uniforms.cityDetail = detail;
     shader.vertexShader = 'attribute float surface; varying float vCitySurface;\n' + shader.vertexShader;
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCitySurface = surface;');
@@ -125,6 +126,7 @@ export function createSurfaceMaterial() {
         vec2 dy = dFdy(vMapUv) * vec2(0.986, 0.986 / 8.0);
         vec4 texel = textureGrad(map, tiledUV, dx, dy);
         diffuseColor.rgb *= mix(vec3(1.0), texel.rgb, cityDetail);
+        if(orthoOn>.5 && abs(vCitySurface-4.)<.1)diffuseColor.rgb=mix(diffuseColor.rgb,orthoColor(),.82);
       }`);
   };
   return { material, setDetail: (v) => { detail.value = v; }, dispose: () => { material.dispose(); texture.dispose(); } };

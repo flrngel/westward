@@ -13,3 +13,9 @@ Download the PBF into a scratch directory. From the repository root, run `uv run
 The local coordinate origin is 45.520° N, 122.680° W. Distances are metres. Positive x points east and positive z points south. The projection scales longitude by the cosine of the origin latitude. Building rings omit the closing duplicate vertex; interior rings are recorded in `holes`. Road ways retain the original OSM node IDs, allowing junctions to be distinguished from grade-separated crossings at the same location.
 
 The geometry represents a map snapshot. Building heights use tagged height, then tagged levels, then a use/size estimate. Missing lane counts use class and direction defaults. Private drives and parking aisles are excluded. Turn restriction relations, temporary restrictions and lane-level survey geometry are outside this dataset. Traffic-light positions come from map data; signal phasing is simulated.
+
+## Aerial textures
+
+Studio rendering uses Oregon Statewide Imagery Program (OSIP) 2024 summer aerial photography on the terrain and footprint roofs. The bundled metro and downtown WebP mosaics are downsampled RGB exports, reproduced with `python3 scripts/build_imagery.py` (Python, curl and ImageMagick). The 2024 imagery and the 2026 OSM extract have different capture dates. Building walls and moving objects are modeled. [Oregon 2024 orthophotography service](https://imagery.oregonexplorer.info/arcgis/rest/services/OSIP_2024/OSIP_2024_SL/ImageServer) · [State imagery program](https://www.oregon.gov/eis/geo/Pages/imagery_data.aspx)
+
+The Burnside Bridge profile uses the county's published closed-span clearance of 64 ft. The rendered water datum, deck thickness and approach curves are approximations. [Multnomah County bridge clearances](https://multco.us/services/request-bridge-opening)

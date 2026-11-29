@@ -37,7 +37,7 @@ sockets.on('connection',ws=>{
   });
   ws.on('close',()=>{if(ws===renderer){renderer=null;for(const p of pending.values()){clearTimeout(p.timer);p.reject(Error('Renderer disconnected'));}pending.clear();}});
 });
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.gz':'application/gzip','.md':'text/plain; charset=utf-8','.woff2':'font/woff2'};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.gz':'application/gzip','.md':'text/plain; charset=utf-8','.woff2':'font/woff2','.webp':'image/webp'};
 const operatorServer=http.createServer(async(req,res)=>{
   try{
     const url=new URL(req.url,'http://localhost');
