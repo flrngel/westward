@@ -1,4 +1,4 @@
-import {onCarriageway, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
+import {pavementHeight, railRange, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
 import {vehicleProfiles} from './vehicle-contact.js';
 import {project} from './road-utils.js';
 
@@ -99,12 +99,8 @@ export class DrivingSurfaces{
   support(x,z,ceiling,yaw,preferred,airborne=false){
     let best=null,score=Infinity;
     const consider=edge=>{
-      const s=edge.segment,margin=s.base.half+5;
-      if(x<Math.min(s.a[0],s.b[0])-margin||x>Math.max(s.a[0],s.b[0])+margin||
-         z<Math.min(s.a[1],s.b[1])-margin||z>Math.max(s.a[1],s.b[1])+margin)return;
-      if(!onCarriageway(edge,x,z,true))return;
-      const h=this.city.roadElevation(edge.road,x,z);
-      if(h>ceiling || (airborne&&edge.road.tunnel))return;
+      const h=pavementHeight(edge,x,z,this.city.roadElevation);
+      if(h===null||h>ceiling || (airborne&&edge.road.tunnel))return;
       const p=project(edge,x,z);
       const priority=(ceiling-h)*8+p.dist*.12+(1-Math.cos(edge.yaw-yaw))*.8;
       if(priority<score){best={kind:'road',edge,t:p.t,y:h};score=priority;}
@@ -117,6 +113,29 @@ export class DrivingSurfaces{
     const ground=this.waterAt(x,z)||{kind:'offroad',y:this.city.elevation(x,z)};
     return best&&best.y>=ground.y?best:ground;
   }
+  groundSupport(car,next){
+    const {x,z,yaw}=next,ceiling=car.y+1,previous=car.edge;
+    const center=this.support(x,z,ceiling,yaw,previous);
+    if(car.motion!=='road'||(center.kind==='road'&&car.y-center.y<=.55))return center;
+    if(!previous.road.bridge&&car.y-center.y<=.55)return center;
+    // A centre point can be over a joint while all four tyres still carry the
+    // car. Require diagonal contacts on the same deck to carry its centre.
+    const ux=Math.sin(yaw),uz=Math.cos(yaw),{axles,width}=vehicleProfiles.ego;
+    const contacts=axles.map(axle=>[-1,1].map(side=>{
+      const offset=side*(width/2-.055);
+      const hit=this.support(x+axle*ux+offset*uz,z+axle*uz-offset*ux,ceiling,yaw,previous);
+      const edge=hit.edge;
+      if(!edge||Math.abs(hit.y-car.y)>.7)return null;
+      return edge.a===previous.a||edge.a===previous.b||edge.b===previous.a||edge.b===previous.b?hit:null;
+    }));
+    for(const side of [0,1]){
+      const rear=contacts[0][side],front=contacts[1][1-side];
+      if(!rear||!front)continue;
+      const edge=front.edge,y=rear.y+(front.y-rear.y)*(-axles[0])/(axles[1]-axles[0]);
+      return {kind:'road',edge,t:project(edge,x,z).t,y};
+    }
+    return center;
+  }
   // Sweep the bumper across actual rail segments, including tapered ends.
   railContact(e,x,z,yaw,gaps){
     if(!e.edge.road.bridge)return null;
@@ -127,22 +146,26 @@ export class DrivingSurfaces{
       const p=project(edge,x,z),s=edge.segment;
       if(p.dist>s.base.half+5 || Math.abs(this.city.roadElevation(edge.road,x,z)-e.y)>1.5)continue;
       const cuts=s.cuts;
-      for(const side of [-1,1])for(let i=1;i<cuts.length;i++){
-        if(cuts[i]<=cuts[i-1])continue;
-        const offset=side*(s.base.half+BRIDGE_RAIL_OFFSET);
-        const a=sectionPoint(s,cuts[i-1],offset),b=sectionPoint(s,cuts[i],offset);
-        const rx=b[0]-a[0],rz=b[1]-a[1],length=Math.hypot(rx,rz);
-        if(!length)continue;
-        for(const lateral of [-.9,0,.9]){
-          const oldX=Math.sin(e.yaw),oldZ=Math.cos(e.yaw);
-          const px=e.x+oldX*2.2*sign-oldZ*lateral,pz=e.z+oldZ*2.2*sign+oldX*lateral;
-          const sx=dx+(ux-oldX)*2.2*sign-(uz-oldZ)*lateral;
-          const sz=dz+(uz-oldZ)*2.2*sign+(ux-oldX)*lateral;
-          const denom=sx*rz-sz*rx;if(Math.abs(denom)<1e-8)continue;
-          const ax=a[0]-px,az=a[1]-pz,t=(ax*rz-az*rx)/denom,u=(ax*sz-az*sx)/denom;
-          if(t<0||t>1||u<0||u>1)continue;
-          const cx=px+sx*t,cz=pz+sz*t;
-          if(!railGap(gaps,cx,e.y,cz))return {x:cx,y:e.y,z:cz,normalSpeed:Math.abs(e.speed*(ux*rz-uz*rx)/length)};
+      for(const side of [-1,1]){
+        const [low,high]=railRange(s,side);
+        for(let i=1;i<cuts.length;i++){
+          const from=Math.max(cuts[i-1],low/s.length),to=Math.min(cuts[i],high/s.length);
+          if(to<=from)continue;
+          const offset=side*(s.base.half+BRIDGE_RAIL_OFFSET);
+          const a=sectionPoint(s,from,offset),b=sectionPoint(s,to,offset);
+          const rx=b[0]-a[0],rz=b[1]-a[1],length=Math.hypot(rx,rz);
+          if(!length)continue;
+          for(const lateral of [-.9,0,.9]){
+            const oldX=Math.sin(e.yaw),oldZ=Math.cos(e.yaw);
+            const px=e.x+oldX*2.2*sign-oldZ*lateral,pz=e.z+oldZ*2.2*sign+oldX*lateral;
+            const sx=dx+(ux-oldX)*2.2*sign-(uz-oldZ)*lateral;
+            const sz=dz+(uz-oldZ)*2.2*sign+(ux-oldX)*lateral;
+            const denom=sx*rz-sz*rx;if(Math.abs(denom)<1e-8)continue;
+            const ax=a[0]-px,az=a[1]-pz,t=(ax*rz-az*rx)/denom,u=(ax*sz-az*sx)/denom;
+            if(t<0||t>1||u<0||u>1)continue;
+            const cx=px+sx*t,cz=pz+sz*t;
+            if(!railGap(gaps,cx,e.y,cz))return {x:cx,y:e.y,z:cz,normalSpeed:Math.abs(e.speed*(ux*rz-uz*rx)/length)};
+          }
         }
       }
     }

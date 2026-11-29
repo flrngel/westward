@@ -1,3 +1,4 @@
+import { roadTileCount } from './road-profile.js';
 import {trunkBlocks} from './vehicle-contact.js';
 import * as THREE from 'three';
 import { aerialImagery } from './imagery.js';
@@ -98,7 +99,7 @@ export function createCity(scene,data) {
   for(const road of data.roads) {
     for(let i=0;i<road.p.length-1;i++){
       const a=road.p[i],b=road.p[i+1],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
-      const pieces=Math.max(1,Math.ceil(len/130));
+      const pieces=roadTileCount(len);
       for(let j=0;j<pieces;j++){
         const mid=(j+.5)/pieces;
         tile(a[0]+(b[0]-a[0])*mid,a[1]+(b[1]-a[1])*mid).roads.push({road,i,from:j/pieces,to:(j+1)/pieces});

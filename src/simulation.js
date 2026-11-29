@@ -177,7 +177,7 @@ export class Simulation {
       this.railGaps=[...this.railGaps,rail];e.speed*=.78;e.damage=Math.min(.9,e.damage+.12);
       this.event('Bridge railing gave way');
     }
-    const surface=this.surfaces.support(x,z,e.y+1,yaw,e.edge);
+    const surface=this.surfaces.groundSupport(e,next);
     const oldY=e.y;this.inContact=false;
     e.odometer+=Math.hypot(x-e.x,z-e.z);e.x=x;e.z=z;e.yaw=yaw;e.yawRate=next.yawRate;e.sideSpeed=next.sideSpeed;
     if(oldY-surface.y>.55){

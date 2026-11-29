@@ -1,6 +1,6 @@
 import { SURFACE } from './city-surfaces.js';
 import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
-import { sectionPoint, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
+import { sectionPoint, roadPavement, railRange, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -146,7 +146,12 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const freeway=/motorway|trunk/.test(road.kind);
   const [marginA,marginB]=segment.trim;
   const ground=road.tunnel?0x565859:freeway?0x65696b:0x666968;
-  strip(start,end,-hw,hw,0,ground,SURFACE.asphalt);
+  const pavement=roadPavement(road,segment,ctx.roadHeight).tiles;
+  const rows=pavement[Math.round(from*pavement.length)];
+  for(let k=1;k<rows.length;k++){
+    const [left,right]=rows[k-1],[nextLeft,nextRight]=rows[k];
+    batch.face([left,right,nextRight,nextLeft],ground,SURFACE.asphalt);
+  }
   if(urban || road.bridge) {
     const sidewalk=road.bridge?BRIDGE_WALKWAY:1.85;
     for(const side of [-1,1]){
@@ -189,10 +194,12 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
     const c= /broadway/i.test(road.name)?0x9d5648:0x687a72;
     for(const side of [-1,1]) {
       const o=side*(hw+BRIDGE_RAIL_OFFSET);
-      const pieces=Math.ceil((end-start)/3);
-      let foot=point(start,o,0);
+      const [low,high]=railRange(segment,side),begin=Math.max(start,low),finish=Math.min(end,high);
+      if(begin>=finish)continue;
+      const pieces=Math.ceil((finish-begin)/3);
+      let foot=point(begin,o,0);
       for(let j=1;j<=pieces;j++){
-        const other=point(start+(end-start)*j/pieces,o,0);
+        const other=point(begin+(finish-begin)*j/pieces,o,0);
         batch.face([foot,other,[other[0],other[1]-.85,other[2]],[foot[0],foot[1]-.85,foot[2]]],0x84867c);
         if(railGap(ctx.gaps||[],(foot[0]+other[0])/2,(foot[1]+other[1])/2,(foot[2]+other[2])/2)){foot=other;continue;}
         for(const h of [.48,1.12]){
@@ -201,7 +208,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
         }
         foot=other;
       }
-      for(let s=Math.ceil(start/4)*4;s<end;s+=4) {
+      for(let s=Math.ceil(begin/4)*4;s<finish;s+=4) {
         const [px,py,pz]=point(s,o,0);
         if(!railGap(ctx.gaps||[],px,py,pz))batch.box(px,py,pz,.16,1.25,.16,c);
       }

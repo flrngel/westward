@@ -42,7 +42,7 @@ export function prepareRoadProfiles(roads){
       const a=r.p[i],b=r.p[i+1],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
       if(length<.08){r.segments.push(null);continue;}
       const base=roadLayout(r),nx=-dz/length,nz=dx/length;
-      const s={a,b,length,nx,nz,base,join:[],next:[],trim:[0,0],phase:null};
+      const s={a,b,index:i,length,nx,nz,base,join:[],next:[],trim:[0,0],phase:null};
       r.segments.push(s);segments.push(s);
       add(r.ids[i],{s,end:0,road:r});add(r.ids[i+1],{s,end:1,road:r});
     }
@@ -66,10 +66,20 @@ export function prepareRoadProfiles(roads){
     a.join[i]={nx,nz,shape:shared}; b.join[j]={nx:nx*sign,nz:nz*sign,shape:sign===1?shared:flip(shared)};
     a.next[i]={s:b,end:j};b.next[j]={s:a,end:i};
   }
-  const setbacks=[];
+  const setbacks=[],forks=[];
   for(const arms of ends.values()){
     if(arms.length===2){join(...arms);continue;}
     if(arms.length<3)continue;
+    // One shared OSM node can represent the entire mouth of a divided road.
+    // Give each branch its own half of the bridge's cross section.
+    const stem=arms.find(a=>a.road.bridge&&!a.road.oneway);
+    const branches=arms.filter(a=>a!==stem);
+    const outbound=a=>(a.road.oneway===1)===(a.end===0);
+    const divided=stem&&branches.length===2&&branches.every(a=>
+      a.road.oneway && !a.road.tunnel && a.road.kind===stem.road.kind &&
+      (a.end===stem.end?-1:1)*(a.s.nx*stem.s.nx+a.s.nz*stem.s.nz)>.65
+    )&&outbound(branches[0])!==outbound(branches[1]);
+    if(divided)for(const arm of branches)forks.push({arm,stem,towardRight:outbound(arm)===(stem.end===1)});
     // At a junction pair facing continuations, including independently mapped
     // ways and ways whose OSM direction flips. Each arm belongs to one pair.
     const candidates=[];
@@ -77,7 +87,7 @@ export function prepareRoadProfiles(roads){
       const a=arms[i],b=arms[j],sign=a.end===b.end?-1:1;
       const dot=sign*(a.s.nx*b.s.nx+a.s.nz*b.s.nz);
       const named=a.road===b.road||Boolean(a.road.name&&a.road.name===b.road.name)||Boolean(a.road.ref&&a.road.ref===b.road.ref);
-      if((named&&dot>.50)||(!named&&dot>.97&&a.road.kind===b.road.kind))
+      if(!divided&&((named&&dot>.50)||(!named&&dot>.97&&a.road.kind===b.road.kind)))
         candidates.push({a,b,rank:dot+(named?1:0)});
     }
     for(const {a,b} of candidates.sort((a,b)=>b.rank-a.rank)){
@@ -128,6 +138,16 @@ export function prepareRoadProfiles(roads){
     if(s.tapers?.[1])cuts.push(clamp(1-(35-s.tapers[1].distance)/s.length,0,1));
     s.cuts=[...new Set(cuts)].sort((a,b)=>a-b);
   }
+  for(const {arm,stem,towardRight} of forks){
+    const {s,end}=arm,parent=stem.s,l=parent.base;
+    const offsets=towardRight?[l.median,l.half]:[-l.half,l.median];
+    if(s.nx*parent.nx+s.nz*parent.nz<0)offsets.reverse();
+    const [left,right]=offsets.map(o=>sectionPoint(parent,stem.end,o));
+    const reach=Math.min(s.length,35);
+    s.forks??=[];
+    s.forks[end]={left,right,reach,inside:arm.road.oneway===1?-1:1};
+    s.cuts=[...new Set([...s.cuts,end===0?reach/s.length:1-reach/s.length])].sort((a,b)=>a-b);
+  }
   function phase(s,entry){
     let distance=0;
     while(s&&s.phase===null){
@@ -175,7 +195,27 @@ export function sectionPoint(s,t,offset){
   }
   const nx=(1-wa-wb)*s.nx+(a?wa*a.nx:0)+(b?wb*b.nx:0);
   const nz=(1-wa-wb)*s.nz+(a?wa*a.nz:0)+(b?wb*b.nz:0);
-  return [start[0]+(end[0]-start[0])*t+shift*nx,start[1]+(end[1]-start[1])*t+shift*nz];
+  let x=start[0]+(end[0]-start[0])*t+shift*nx,z=start[1]+(end[1]-start[1])*t+shift*nz;
+  if(!s.forks)return [x,z];
+  for(const [i,fork] of s.forks.entries()){
+    if(!fork)continue;
+    const weight=Math.max(0,1-(i===0?t:1-t)*s.length/fork.reach);
+    if(!weight)continue;
+    const {left,right}=fork,half=s.base.half;
+    const width=Math.hypot(right[0]-left[0],right[1]-left[1]);
+    const u=clamp((offset+half)/(2*half),0,1)+(offset-clamp(offset,-half,half))/width;
+    const center=i===0?start:end;
+    x+=weight*(left[0]+(right[0]-left[0])*u-center[0]-s.nx*offset);
+    z+=weight*(left[1]+(right[1]-left[1])*u-center[1]-s.nz*offset);
+  }
+  return [x,z];
+}
+
+// Do not run a median barrier across the shared mouth of a bridge fork.
+export function railRange(s,side){
+  const low=s.forks?.[0]?.inside===side?s.trim[0]:0;
+  const high=s.length-(s.forks?.[1]?.inside===side?s.trim[1]:0);
+  return [low,high];
 }
 export function laneCount(e){
   const s=roadLayout(e.road);
@@ -205,27 +245,61 @@ export function laneFits(e,t,lane,bodyWidth=2.6){
   return Math.hypot(a[0]-b[0],a[1]-b[1])>=bodyWidth;
 }
 
-// Check the same tapered surface used by the renderer. The longitudinal
-// limits matter at overpasses, intersections and the ends of dead-end streets.
-export function onCarriageway(edge,x,z,includeShoulder=false){
-  const s=edge.segment,l=s.base;
-  const key=includeShoulder?'supportSections':'driveSections';
-  if(!s[key]){
-    const extra=includeShoulder&&edge.road.bridge?BRIDGE_WALKWAY:0;
-    const left=!includeShoulder&&edge.road.leftBikeLane?l.lo:-l.half-extra;
-    const right=!includeShoulder&&edge.road.rightBikeLane?l.hi:l.half+extra;
-    const stops=s.cuts;
-    s[key]=[];
-    for(let i=1;i<stops.length;i++){
-      const a=stops[i-1],b=stops[i];
-      s[key].push([sectionPoint(s,a,left),sectionPoint(s,b,left),sectionPoint(s,b,right),sectionPoint(s,a,right)]);
-    }
-  }
-  return s[key].some(corners=>corners.every(([ax,az],i)=>{
-    const [bx,bz]=corners[(i+1)%4];
-    return (bx-ax)*(z-az)-(bz-az)*(x-ax)>=-.015;
-  }));
-}
-
 export const BRIDGE_WALKWAY=1.8;
 export const BRIDGE_RAIL_OFFSET=1.52;
+export const roadTileCount=length=>Math.max(1,Math.ceil(length/130));
+
+// Rendering and tyre contacts consume the same world-space triangles, including
+// tile boundaries, tapers and the slanted ends of bridge segments.
+const surfaces=new WeakMap();
+export function roadPavement(road,s,height){
+  let cache=surfaces.get(height);
+  if(!cache){cache=new WeakMap();surfaces.set(height,cache);}
+  if(cache.has(s))return cache.get(s);
+  const half=s.base.half+(road.bridge?BRIDGE_WALKWAY:0),tiles=roadTileCount(s.length);
+  const pavement=[];
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  function row(t){
+    const cx=s.a[0]+(s.b[0]-s.a[0])*t,cz=s.a[1]+(s.b[1]-s.a[1])*t;
+    return [-half,half].map(offset=>{
+      const [x,z]=sectionPoint(s,t,offset);
+      const y=road.bridge||road.tunnel?height(road,cx,cz,s.index):height(road,x,z,s.index);
+      minX=Math.min(minX,x);maxX=Math.max(maxX,x);minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);
+      return [x,y,z];
+    });
+  }
+  for(let i=0;i<tiles;i++){
+    const from=i/tiles,to=(i+1)/tiles,rows=[row(from)];
+    const cuts=[from,...s.cuts.filter(t=>t>from&&t<to),to];
+    for(let k=1;k<cuts.length;k++){
+      const a=cuts[k-1],b=cuts[k],steps=Math.ceil((b-a)*s.length/12);
+      for(let j=1;j<=steps;j++)rows.push(row(a+(b-a)*j/steps));
+    }
+    pavement.push(rows);
+  }
+  const mesh={tiles:pavement,minX,maxX,minZ,maxZ};
+  cache.set(s,mesh);
+  return mesh;
+}
+
+function triangleHeight(x,z,a,b,c){
+  const bx=b[0]-a[0],bz=b[2]-a[2],cx=c[0]-a[0],cz=c[2]-a[2];
+  const det=bx*cz-bz*cx;
+  if(Math.abs(det)<1e-9)return null;
+  const dx=x-a[0],dz=z-a[2],u=(dx*cz-dz*cx)/det,v=(bx*dz-bz*dx)/det;
+  if(u< -1e-7||v< -1e-7||u+v>1+1e-7)return null;
+  return a[1]+u*(b[1]-a[1])+v*(c[1]-a[1]);
+}
+
+export function pavementHeight(edge,x,z,height){
+  const mesh=roadPavement(edge.road,edge.segment,height);
+  if(x<mesh.minX-1e-6||x>mesh.maxX+1e-6||z<mesh.minZ-1e-6||z>mesh.maxZ+1e-6)return null;
+  for(const rows of mesh.tiles){
+    for(let i=1;i<rows.length;i++){
+      const [a,b]=rows[i-1],[d,c]=rows[i];
+      const y=triangleHeight(x,z,a,b,c)??triangleHeight(x,z,a,c,d);
+      if(y!==null)return y;
+    }
+  }
+  return null;
+}
