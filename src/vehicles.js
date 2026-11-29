@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {frontWheelAngle} from './steering.js';
 import { Parts, mesh } from './vehicle-geometry.js';
 
 const rubber = '#20272d';
@@ -282,7 +283,7 @@ export function createVehicle(kind = 'car', color = '#719299') {
   return group;
 }
 
-export function animateVehicle(group, {speed = 0, steer = 0, brake = 0, indicator = 'off', time = 0} = {}) {
+export function animateVehicle(group, {speed = 0, roadWheel = 0, brake = 0, indicator = 'off', time = 0} = {}) {
   const m = group.userData.motion;
   if (!m) return;
   const dt = m.previousTime === null ? 0 : Math.max(0,Math.min(0.2,time - m.previousTime));
@@ -297,7 +298,7 @@ export function animateVehicle(group, {speed = 0, steer = 0, brake = 0, indicato
     m.angle = (m.angle + speed*dt/profiles.ego.radius) % (2*Math.PI);
     for (const {hub,wheel,front} of m.wheels) {
       wheel.rotation.x = m.angle;
-      if (front) hub.rotation.y = -steer * 0.53;
+      if (front) hub.rotation.y = -frontWheelAngle(roadWheel,hub.position.x);
     }
   }
   if (m.legs.length) {

@@ -2,12 +2,12 @@ import {CAMERAS} from './rig.js';
 export function agentBridge(sim,gfx,onMode){
   const telemetry=()=>{
     const e=sim.ego;
-    return {frame:sim.frame,time:sim.elapsed,speedMps:e.speed,steer:e.steer,throttle:e.throttle,brake:e.brake,gear:e.gear,indicator:e.indicator,odometerM:e.odometer,damage:e.damage,disabled:sim.disabled};
+    return {frame:sim.frame,time:sim.elapsed,speedMps:e.speed,steer:e.steer,steeringWheelDeg:e.wheelDeg,frontWheelDeg:e.roadWheel*180/Math.PI,yawRateRadS:e.yawRate,throttle:e.throttle,brake:e.brake,gear:e.gear,indicator:e.indicator,odometerM:e.odometer,damage:e.damage,disabled:sim.disabled};
   };
   function observe(ids){
     const cameras={};
     for(const id of ids)cameras[id]=gfx.capture(id,640,360).toDataURL('image/jpeg',.83);
-    return {frame:sim.frame,time:sim.elapsed,cameras};
+    return {episodeId:sim.safety.current.episodeId,frame:sim.frame,time:sim.elapsed,cameras};
   }
   const state={local:null,peer:null,connected:false};
   // This endpoint exists only on the authenticated operator listener.
@@ -21,12 +21,16 @@ export function agentBridge(sim,gfx,onMode){
       state.local=await r.json();socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/operator/socket');
       socket.onopen=()=>state.connected=true;
       socket.onclose=e=>{state.connected=false;if(!closed&&e.reason!=='New operator renderer')retry=setTimeout(connect,1500);};
-      socket.onmessage=({data})=>{
+      socket.onmessage=async({data})=>{
         const msg=JSON.parse(data);let value;
         try{
           if(msg.type==='observe')value=observe(msg.value);
           else if(msg.type==='telemetry')value=telemetry();
-          else if(msg.type==='control'){
+          else if(msg.type==='training'){
+            const id=msg.value.episode||sim.safety.current.episodeId;
+            value=await sim.safety.report(id,msg.value.after);
+            if(id===sim.safety.current.episodeId){value.frame=sim.frame;value.time=sim.elapsed;}
+          }else if(msg.type==='control'){
             if(sim.mode!=='agent')throw Error('Select AI driving in the operator console');
             if(sim.paused)throw Error('Simulation paused');
             sim.command(msg.value);value={accepted:true,frame:sim.frame};

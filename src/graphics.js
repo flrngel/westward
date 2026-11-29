@@ -85,7 +85,17 @@ export class Graphics {
     for(const a of sim.actors){
       let m=this.models.get(a.id);
       if(!m){m=createVehicle(a.kind,a.color);this.models.set(a.id,m);this.scene.add(m);}
-      m.position.set(a.x,a.y+.015,a.z);m.rotation.set(a.edge?pitch(a):0,a.yaw,0,'YXZ');animateVehicle(m,{...a,steer:0,time:sim.elapsed});ids.add(a.id);
+      let tilt=a.edge?pitch(a):0,lift=.015;
+      if(a.injury){
+        const age=sim.elapsed-a.injury.at;
+        if(a.injury.outcome==='stumble')tilt=.37*Math.sin(Math.PI*Math.min(1,age/.95)*2)*Math.exp(-2*age);
+        else{
+          const fall=Math.min(1,age/.48);
+          tilt=1.53*fall*fall*(3-2*fall);lift+=.21*Math.sin(tilt);
+        }
+      }
+      m.position.set(a.x,a.y+lift,a.z);m.rotation.set(tilt,a.yaw,0,'YXZ');
+      animateVehicle(m,{...a,time:sim.elapsed});ids.add(a.id);
     }
     for(const [id,m] of this.models) if(!ids.has(id)){this.scene.remove(m);this.models.delete(id);}
     if(reset || !this.lightCenter || Math.hypot(this.lightCenter[0]-e.x,this.lightCenter[1]-e.z)>65)this.makeSignals(sim);
