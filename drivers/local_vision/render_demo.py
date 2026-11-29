@@ -85,7 +85,8 @@ def panel(root, row, overhead):
             draw.rounded_rectangle((1156,y+4,1156+250*amount,y+12),4,fill=color)
         label(1430,y,f'{amount:.0%}',18,INK,True)
     label(32,665,"SURROUND CAMERAS",16,MUTED,True)
-    label(1057,665,f'Steer {cmd["steer"]:+.3f}     Decision loop {row["cycleMs"]:.0f} ms',17,MUTED)
+    wheel = f'   Wheel {ego["steeringWheelDeg"]:+.1f}°' if "steeringWheelDeg" in ego else ""
+    label(1057,665,f'Steer {cmd["steer"]:+.3f}{wheel}   Loop {row["cycleMs"]:.0f} ms',17,MUTED)
     for i,name in enumerate(OTHER_VIEWS):
         x=32+i*221
         photo(name,x,694,210,118)

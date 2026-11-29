@@ -58,53 +58,50 @@ class DriverAPI:
             raise RuntimeError(f"{path}: {message}") from error
 
 
-def compact(value):
-    if isinstance(value, dict):
-        return {key: compact(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [compact(item) for item in value]
-    return round(value, 4) if isinstance(value, float) else value
-
-
 def model_input(sample, rig, prior_telemetry):
-    # Retain front detail and pack peripheral views into one ordered sheet. This
-    # pays for two vision encodes per tick while retaining every mounted camera.
-    jpegs = {}
-    if set(sample["cameras"]) != {camera["id"] for camera in rig}:
+    # A single raster preserves all views without paying eight vision-encoder
+    # setup costs. Front main occupies four tiles; other cameras fill the rest.
+    names = [c["id"] for c in rig]
+    if set(sample["cameras"]) != set(names) or "front-main" not in names:
         raise RuntimeError("Incomplete synchronized camera bundle")
+    others = [name for name in names if name != "front-main"]
     columns = 4
-    rows = math.ceil(len(rig) / columns)
-    sheet = Image.new("RGB", (columns * 160, rows * 90))
-    front = None
-    for i, camera in enumerate(rig):
-        name = camera["id"]
+    rows = max(2, math.ceil((4 + len(others)) / columns))
+    slots = [(x,y) for y in range(rows) for x in range(columns) if y >= 2 or x >= 2]
+    sheet = Image.new("RGB", (144*columns,80*rows))
+    jpegs = {}
+    for i,name in enumerate(["front-main", *others]):
         jpeg = base64.b64decode(sample["cameras"][name].split(",", 1)[1], validate=True)
         jpegs[name] = jpeg
+        x,y = (0,0) if i == 0 else slots[i-1]
+        size = (288,160) if i == 0 else (144,80)
         with Image.open(io.BytesIO(jpeg)) as image:
-            image.draft("RGB", (320, 180) if name == "front-main" else (160, 90))
-            tile = image.resize((160, 90), Image.Resampling.BILINEAR)
-            sheet.paste(tile, (i % columns * 160, i // columns * 90))
-            if name == "front-main":
-                front = image.convert("RGB")
-    if front is None:
-        raise RuntimeError("Missing front-main camera")
-    images = [front, sheet]
-    vehicle = dict(sample["telemetry"])
-    if prior_telemetry:
-        dt = vehicle["time"] - prior_telemetry["time"]
-        if dt > 0:
-            vehicle["accelMps2"] = (vehicle["speedMps"] - prior_telemetry["speedMps"]) / dt
-            angle = (vehicle["headingDeg"] - prior_telemetry["headingDeg"] + 180) % 360 - 180
-            vehicle["yawRateDegS"] = angle / dt
-    state = {
-        "rig_id_xyz_yaw_pitch_hfov": [[c["id"], c["position"], c["yaw"], c["pitch"], c["hfov"]] for c in rig],
-        "vehicle": vehicle, "navigation": sample["navigation"], "surroundings": sample["surroundings"],
-    }
-    text = ("Image 1: front main camera. Image 2: synchronized surround sheet, four columns, "
-            "row-major camera order listed in rig. Navigation points are right/forward metres. "
-            "Lead is the nearest object in the front bumper corridor out to 35 m; null means no return. "
-            "Traffic counts cover the area, not just our lane. Speed limit in mph.\n"
-            + json.dumps(compact(state), separators=(",", ":")))
+            image.draft("RGB", size)
+            sheet.paste(image.resize(size, Image.Resampling.BILINEAR), (144*x,80*y))
+    images = [sheet]
+    vehicle = sample["telemetry"]
+    nav, env = sample["navigation"], sample["surroundings"]
+    dt = vehicle["time"] - prior_telemetry["time"] if prior_telemetry else 0
+    accel = (vehicle["speedMps"] - prior_telemetry["speedMps"])/dt if dt>0 else 0
+    # The spatial layout gives meaning to each camera. Static calibration stays
+    # in the recording manifest, together with the exact sensor API configuration.
+    turn = nav["nextTurn"] or {}
+    preview = " ".join(f'({p["rightM"]:.1f},{p["forwardM"]:.1f})' for p in nav["preview"])
+    geo = sample["steeringGeometry"]
+    text = (f'Front main covers upper left; other tiles in reading order: {", ".join(others)}. '
+            f'Frame {sample["frame"]} at {sample["time"]:.1f}s, {vehicle["motion"]}, gear {vehicle["gear"]}. '
+            f'Steer {vehicle["steer"]:.2f}, wheel {vehicle["steeringWheelDeg"]:.1f} deg, tires {vehicle["frontWheelDeg"]:.1f} deg, '
+            f'yaw {vehicle["yawRateRadS"]:.2f} rad/s; pitch/roll {vehicle["pitchDeg"]:.1f}/{vehicle["rollDeg"]:.1f} deg, '
+            f'roll rate {vehicle["rollRateRadS"]:.2f}, lateral/vertical {vehicle["lateralMps"]:.2f}/{vehicle["verticalMps"]:.2f} m/s. '
+            f'Acceleration {accel:.1f} m/s2. Gas/brake {vehicle["throttle"]:.2f}/{vehicle["brake"]:.2f}, indicator {vehicle["indicator"]}. '
+            f'Odometer {vehicle["odometerM"]:.1f} m; damage {vehicle["damage"]:.2f}, disabled {vehicle["disabled"]}, collisions {vehicle["collisions"]}. '
+            f'GPS {vehicle["latitude"]:.5f},{vehicle["longitude"]:.5f} at {vehicle["altitudeM"]:.1f} m, heading {vehicle["headingDeg"]:.1f}. '
+            f'Wheelbase/ratio/lock {geo["wheelbaseM"]:.2f}/{geo["steeringRatio"]}/{geo["lockDeg"]}. '
+            f'{nav["origin"]} to {nav["destination"]}; on {nav["street"]}, limit {nav["speedLimitMph"]} mph. '
+            f'Reachable {nav["reachable"]}, arrived {nav["arrived"]}, {nav["remainingM"]:.0f} m remaining. '
+            f'Next {turn.get("side","none")} {turn.get("distance",0):.0f} m {turn.get("street","")}. '
+            f'GPS points (right,forward m): {preview}. {env["weather"]}, {env["trafficDensity"]} traffic: '
+            + ", ".join(f"{n} {kind}" for kind,n in env["traffic"].items()) + ".")
     lead = sample["surroundings"]["lead"]
     speed = vehicle["speedMps"]
     if lead:
@@ -142,8 +139,9 @@ def controls(sample, answers, max_kph):
         offset = {"center": 0, "ease_left": -.48, "ease_right": .48}[line]
         right, forward = aim["rightM"] + offset, aim["forwardM"]
         curvature = 2 * right / max(1, forward**2 + right**2)
-        # Match the simulator's speed-dependent steering angle and wheelbase.
-        steer = max(-1, min(1, math.atan(2.875 * curvature) * (1 + .022 * speed) / .57))
+        geometry = sample["steeringGeometry"]
+        road_angle = math.degrees(math.atan(geometry["wheelbaseM"] * curvature))
+        steer = max(-1, min(1, road_angle * geometry["steeringRatio"] / geometry["lockDeg"]))
         target = min(target, math.sqrt(1.8 / max(.01, abs(curvature))))
     # Track speed with the same gravity and rolling-drag convention as the sim.
     # Positive body pitch is downhill. Reserve a small margin for sampling delay.
@@ -171,20 +169,21 @@ def run(args):
     directory = args.record
     if directory:
         directory.mkdir(parents=True, exist_ok=False)
+        (directory / "rig.json").write_text(json.dumps(rig, indent=2))
     path = snapshot_download(MODEL, revision=REVISION, allow_patterns=["*.safetensors", "*.json", "*.jinja"])
     model, _ = load(path)
     warm = api.request("/v1/sensors?profile=compact")
     state, images, _ = model_input(warm, rig, None)
     model.system_one(state, QUESTIONS, media=images)
     print(f"Ready · {MODEL} · {len(rig)} cameras", flush=True)
-    start, session, last_frame, stale = time.monotonic(), warm["session"], -1, 0
+    start, session, last_frame, stale = time.monotonic(), warm["episodeId"], -1, 0
     prior_telemetry = warm["telemetry"]
     log = (directory / "drive.jsonl").open("x") if directory else None
     try:
         while args.seconds is None or time.monotonic() - start < args.seconds:
             begin = time.monotonic()
             sample = api.request("/v1/sensors?profile=compact")
-            if sample["session"] != session or sample["telemetry"]["disabled"]:
+            if sample["episodeId"] != session or sample["telemetry"]["disabled"]:
                 break
             if sample["frame"] <= last_frame:
                 time.sleep(.02)
@@ -234,7 +233,7 @@ def run(args):
             log.close()
         try:
             fresh = api.request("/v1/sensors?profile=compact")
-            if fresh["session"] == session:
+            if fresh["episodeId"] == session:
                 api.request("/v1/control", {"sampleId":fresh["sampleId"], "steer":0, "throttle":0, "brake":1})
         except (RuntimeError, OSError):
             pass  # Expiration also brakes after a lost renderer or connection.

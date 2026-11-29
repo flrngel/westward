@@ -26,6 +26,10 @@ The overhead view keeps the vehicle centered with its nose pointing up, includin
 - Leaving the road puts the car on the terrain with reduced traction. A bridge supports the car across its deck and walkways. Railing sections stop light contact and can give way on harder impacts. A car leaving a raised deck carries its momentum under gravity and can land on a lower road, strike the ground, or splash into mapped water and sink. Severe collisions, hard landings, and submersion end the drive with **WASTED**. Select **Restart drive** or press Enter to respawn at the route origin. These are game physics.
 - The camera rig follows the legacy Model 3 layout with three forward cameras, two B-pillar cameras, two fender cameras, and one rear camera. Adjust mounting position, yaw, pitch, and horizontal field of view in `src/rig.js`. Optical distortion, factory calibration, FSD behavior, tire deformation, and crash deformation are outside the model. Building facades and landmarks approximate their real locations. The simulation omits mapped turn restrictions, streetcar timetables, construction, and live road conditions. [Tesla camera layout](https://www.tesla.com/ownersmanual/2017_2023_model3/en_us/GUID-682FF4A7-D083-4C95-925A-5EE3752F4865.html) · [Map and imagery sources](public/data/SOURCES.md)
 
+## Local visual autopilot
+
+On an Apple Silicon Mac, select **AI · cameras + instruments** in the AI driver panel to use the local d1-2B driver. It reads all eight mounted cameras together with the vehicle instruments and navigation, then sends steering and pedal commands back to the live simulator. [Run the local driver and record a demo](drivers/local_vision/README.md).
+
 ## Camera-only AI driver
 
 Open **AI driver**, choose **AI · cameras only**, and select **Apply**. Keep the operator page open to run the simulation and renderer. Run an external driver in a process or container isolated from the operator browser and filesystem. Give it only the driver URL and token. HTTP requests require `Authorization: Bearer <driver token>`. The default listeners use loopback. When connecting a remote driver, forward only the driver port.

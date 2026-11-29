@@ -2,6 +2,7 @@
 // to the vehicle: forward and right are positive, distances are metres.
 import {allowedLanes, laneFits, laneOffset, pointAt} from './road-profile.js';
 import {ll, speedLimit} from './road-utils.js';
+import {STEERING_GEOMETRY} from './steering.js';
 import {halfLength} from './traffic.js';
 
 const degrees = radians => radians * 180 / Math.PI;
@@ -48,7 +49,7 @@ export function instruments(sim, telemetry) {
   // future intents, or signal phase are delivered to the model.
   let lead = null;
   for (const actor of sim.actors) {
-    traffic[actor.kind]++;
+    traffic[actor.kind] = (traffic[actor.kind] || 0) + 1;
     if (Math.abs(ego.y - actor.y) > 2.8) continue;
     const {rightM, forwardM} = bodyPoint(ego, actor.x, actor.z);
     const angle = actor.yaw - ego.yaw, length = halfLength[actor.kind];
@@ -61,7 +62,8 @@ export function instruments(sim, telemetry) {
     }
   }
   return {
-    telemetry: {...telemetry, motion:ego.motion, collisions:ego.collisions, pitchDeg:degrees(ego.pitch),
+    steeringGeometry:STEERING_GEOMETRY,
+    telemetry: {...telemetry, lateralMps:ego.sideSpeed, rollRateRadS:ego.rollRate, motion:ego.motion, collisions:ego.collisions, pitchDeg:degrees(ego.pitch),
       rollDeg:degrees(ego.roll), verticalMps:ego.vy, altitudeM:ego.y, latitude:lat, longitude:lon,
       headingDeg:(540-degrees(ego.yaw))%360},
     navigation: {origin:sim.origin.label, destination:sim.destination.label, street:ego.edge.road.name,
