@@ -1,33 +1,6 @@
 import {prepareRoadProfiles,allowedLanes,laneFits} from './road-profile.js';
 import { project, pointAt, laneOffset, roadWidth, speedLimit } from './road-utils.js';
 
-class Heap {
-  a=[];
-  push(item) {
-    let i=this.a.length;
-    this.a.push(item);
-    while(i) {
-      const p=(i-1)>>1;
-      if(this.a[p][0]<=item[0]) break;
-      this.a[i]=this.a[p]; i=p;
-    }
-    this.a[i]=item;
-  }
-  pop(){
-    const first=this.a[0], last=this.a.pop();
-    if(this.a.length){
-      let i=0;
-      while(i*2+1<this.a.length){
-        let c=i*2+1;
-        if(c+1<this.a.length && this.a[c+1][0]<this.a[c][0]) c++;
-        if(this.a[c][0]>=last[0]) break;
-        this.a[i]=this.a[c]; i=c;
-      }
-      this.a[i]=last;
-    }
-    return first;
-  }
-}
 const gridKey=(x,z)=>Math.floor(x/120)+','+Math.floor(z/120);
 
 export class Network {
@@ -47,6 +20,8 @@ export class Network {
         const add=(s,t)=>{
           const dx=t.x-s.x,dz=t.z-s.z;
           const e={a:s,b:t,forward:s===a,segment:road.segments[i-1],dx,dz,length,ux:dx/length,uz:dz/length,yaw:Math.atan2(dx,dz),road};
+          e.drivable=allowedLanes(e).length>0;
+          e.seconds=length/(speedLimit(road)*.44704);
           s.out.push(e); t.in.push(e); this.edges.push(e);
           for(let x=Math.floor(Math.min(s.x,t.x)/120);x<=Math.floor(Math.max(s.x,t.x)/120);x++)
             for(let z=Math.floor(Math.min(s.z,t.z)/120);z<=Math.floor(Math.max(s.z,t.z)/120);z++){
@@ -58,6 +33,12 @@ export class Network {
         if(road.oneway!==-1) add(a,b);
         if(road.oneway!==1) add(b,a);
       }
+    }
+    for(const [via,from,to,rule] of data.turnRestrictions||[]){
+      const n=this.nodes.get(via);if(!n)continue;
+      n.rules??=new Map();
+      if(!n.rules.has(from))n.rules.set(from,[]);
+      n.rules.get(from).push({to,rule});
     }
     for(const n of this.nodes.values()){
       n.isJunction=new Set([...n.in.map(e=>e.a.id),...n.out.map(e=>e.b.id)]).size>=3;
@@ -122,26 +103,25 @@ export class Network {
     if(!best)throw new Error('No drivable starting lane near '+location.label);
     return best;
   }
-  route(start,goal) {
-    const heap=new Heap(), scores=new Map([[start,0]]), previous=new Map();
-    heap.push([0,start,0]);
-    while(heap.a.length){
-      const [,node,cost]=heap.pop();
-      if(cost!==scores.get(node)) continue;
-      if(node===goal){
-        const edges=[];
-        for(let n=goal;n!==start;) {const e=previous.get(n);edges.push(e);n=e.a;}
-        return edges.reverse();
-      }
-      for(const e of node.out) {
-        if(!allowedLanes(e).length)continue;
-        const next=cost+e.length/speedLimit(e.road)*(e.road.kind==='service'?2.5:1);
-        if(next>=(scores.get(e.b)??Infinity)) continue;
-        previous.set(e.b,e);scores.set(e.b,next);
-        heap.push([next+Math.hypot(goal.x-e.b.x,goal.z-e.b.z)/90,e.b,next]);
-      }
+  turnAllowed(incoming,outgoing){
+    const rules=incoming.b.rules?.get(incoming.road.wayId);
+    if(!rules)return true;
+    let only=false,permitted=false;
+    for(const {to,rule} of rules){
+      const matches=to===outgoing.road.wayId&&(!rule.endsWith('_u_turn')||outgoing.b===incoming.a);
+      if(rule.startsWith('only_')){only=true;if(matches)permitted=true;}
+      else if(matches)return false;
     }
-    return [];
+    return !only||permitted;
+  }
+  destinationAt(x,z,tolerance){
+    const hit=this.nearest(x,z,e=>e.drivable);
+    if(!hit||hit.dist>tolerance)return null;
+    const edge=hit.e,t=hit.t,lanes=allowedLanes(edge).filter(l=>laneFits(edge,t,l,1.9));
+    if(!lanes.length)return null;
+    const [px,pz]=pointAt(edge,t,laneOffset(edge,lanes.at(-1)));
+    return {id:'map-'+edge.a.id+'-'+edge.b.id+'-'+Math.round(t*1000),label:edge.road.name||'Marked destination',
+      point:[px,pz],target:{edge,t,x:px,z:pz}};
   }
 }
 export function signalState(edge,time){

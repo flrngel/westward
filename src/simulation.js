@@ -1,3 +1,4 @@
+import {routeChoices,itinerary,nextManeuver} from './navigation.js';
 import {SafetyLog} from './safety-log.js';
 import {rememberPose,pedestrianContacts,updateInjuredPedestrian} from './pedestrian-contact.js';
 import {updateRack,groundMotion} from './steering.js';
@@ -6,7 +7,6 @@ import { signalState } from './network.js';
 import { halfLength, TrafficGrid, populate, drive } from './traffic.js';
 import { clamp, locations } from './road-utils.js';
 
-const wrap = a=>Math.atan2(Math.sin(a),Math.cos(a));
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
 const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
 export class Simulation {
@@ -22,7 +22,7 @@ export class Simulation {
   event(message){this.events.unshift({time:this.elapsed,message});this.events.length=Math.min(12,this.events.length);}
   reset(origin,destination){
     this.origin=locations.find(p=>p.id===origin);
-    this.destination=locations.find(p=>p.id===destination);
+    this.destination=this.resolveDestination(destination);
     this.safety.begin(this);
     const start=this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0,
@@ -31,19 +31,30 @@ export class Simulation {
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
     this.sources=null;this.feedAt=0;this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
   }
-  setDestination(id){
-    this.destination=locations.find(p=>p.id===id);
-    this.safety.current.destination=id;
-    const end=this.net.spawn(this.destination);
-    const e=this.ego.edge;
-    if(e===end.edge && this.ego.t<=end.t){
-      this.route=[e];this.reachable=true;
-    }else{
-      const middle=this.net.route(e.b,end.edge.a);
-      this.reachable=middle.length>0||e.b===end.edge.a;
-      this.route=this.reachable?[e,...middle,end.edge]:[];
-    }
-    this.goal=end;this.arrived=false;this.routeIndex=0;this.routeAt=this.elapsed;
+  resolveDestination(value){
+    if(typeof value==='object')return value;
+    return locations.find(p=>p.id===value)||(this.destination?.id===value?this.destination:null);
+  }
+  setDestination(value){
+    this.destination=this.resolveDestination(value);
+    this.safety.current.destination=this.destination.id;
+    this.goal=this.destination.target||this.net.spawn(this.destination);
+    this.arrived=false;
+    this.planRoutes();
+  }
+  planRoutes(preserve=false){
+    let keep=null;
+    if(preserve&&this.reachable&&this.route[this.routeIndex]===this.ego.edge&&!this.arrived)
+      keep=itinerary(this.route.slice(this.routeIndex),this.ego.t,this.goal.t);
+    this.choices=routeChoices(this.net,this.ego,this.goal,keep);
+    this.selectRoute(0);
+  }
+  selectRoute(index){
+    const choice=this.choices[index],at=choice?.edges.indexOf(this.ego.edge)??-1;
+    if(choice&&at<0){this.planRoutes();return;}
+    this.selectedRoute=index;this.route=choice?.edges||[];this.reachable=Boolean(choice);
+    this.routeIndex=Math.max(0,at);this.routeAt=this.elapsed;this.offRouteSince=null;
+    this.routeRevision=(this.routeRevision||0)+1;
   }
   get disabled(){return this.ego.motion==='sinking'||this.ego.motion==='wrecked';}
   setGear(gear){if(!this.disabled && this.ego.motion!=='airborne' && Math.abs(this.ego.speed)<0.8 && ['P','R','N','D'].includes(gear)) this.ego.gear=gear;}
@@ -82,12 +93,16 @@ export class Simulation {
     e.y=surface.y;e.motion=surface.kind;e.vy=0;e.rollRate=0;this.fall=null;
     if(!surface.edge)return;
     e.edge=surface.edge;e.t=surface.t;
-    if(wasOff||oldEdge!==e.edge){
+    if(this.arrived)return;
+    if(wasOff||oldEdge!==e.edge||this.offRouteSince!=null||!this.reachable){
       const index=this.route.indexOf(e.edge,this.routeIndex);
-      if(index>=0)this.routeIndex=index;
-      else if(wasOff||this.elapsed-this.routeAt>3)this.setDestination(this.destination.id);
+      if(index>=0){this.routeIndex=index;this.offRouteSince=null;}
+      else{
+        this.offRouteSince??=this.elapsed;
+        if(wasOff||(this.elapsed-this.offRouteSince>.75&&this.elapsed-this.routeAt>(this.reachable?1.5:8)))this.planRoutes();
+      }
     }
-    if(!this.arrived&&Math.hypot(e.x-this.goal.x,e.z-this.goal.z)<18){
+    if(e.edge.segment===this.goal.edge.segment&&Math.hypot(e.x-this.goal.x,e.z-this.goal.z)<10){
       this.arrived=true;this.event('Destination reached');
     }
   }
@@ -187,22 +202,14 @@ export class Simulation {
     pedestrianContacts(this,dt);
   }
   remaining(){
-    if(this.arrived)return 0;
-    const length=this.route.slice(this.routeIndex).reduce((s,e,i)=>s+e.length*(i===0?1-this.ego.t:1),0);
-    return Math.max(0,length-(1-this.goal.t)*this.goal.edge.length);
+    if(this.arrived||!this.reachable)return 0;
+    return Math.max(0,this.choices[this.selectedRoute].lengths[this.routeIndex]-this.ego.t*this.ego.edge.length);
   }
-  nextTurn(){
-    if(this.arrived || !this.reachable)return null;
-    let distance=this.ego.edge.length*(1-this.ego.t);
-    for(let i=this.routeIndex+1;i<this.route.length;i++){
-      const prev=this.route[i-1],edge=this.route[i],angle=wrap(edge.yaw-prev.yaw);
-      if(Math.abs(angle)>.46 && edge.road!==prev.road && edge.road.name!==prev.road.name){
-        return {distance,side:angle<0?'right':'left',street:edge.road.name};
-      }
-      distance+=edge.length;
-    }
-    return {distance:this.remaining(),side:'arrive',street:this.destination.label};
+  remainingSeconds(){
+    if(this.arrived||!this.reachable)return 0;
+    return Math.max(0,this.choices[this.selectedRoute].times[this.routeIndex]-this.ego.t*this.ego.edge.seconds);
   }
+  nextTurn(){return nextManeuver(this);}
   trafficUpdate(){populate(this);}
   neighbors(x,z){return this.grid.near(x,z);}
   // Policies can be async. Slow or disconnected policies fall back to lane following.

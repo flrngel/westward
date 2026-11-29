@@ -7,6 +7,7 @@ import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
 import {Network} from './network.js';
 import {WalkingNetwork} from './walking.js';
+import {compassHeading,shortStreet,streetName} from './navigation.js';
 import {renderMap} from './route-map.js';
 import {agentBridge} from './agent.js';
 import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
@@ -24,30 +25,81 @@ const weatherNames={clear:'Clear',rain:'Rain',dusk:'Dusk'};
 const time=value=>[Math.floor(value/3600),Math.floor(value/60)%60,Math.floor(value)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').classList.add('show');toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2200);}
 function show(title,content,type){
-  keys.clear();wheelGrip=null;modal=type;$('modal-title').textContent=title;$('modal-body').innerHTML=content;
+  keys.clear();wheelGrip=null;modal=type;dialog.dataset.panel=type;$('modal-title').textContent=title;$('modal-body').innerHTML=content;
   if(!dialog.open)dialog.showModal();iconize();
 }
 function close(){dialog.close();}
 $('close-modal').onclick=close;dialog.onclick=e=>{if(e.target===dialog)close();};dialog.addEventListener('close',()=>{modal='';});
-const options=(pairs,sel)=>pairs.map(([id,name])=>'<option value="'+id+'" '+(id===sel?'selected':'')+'>'+name+'</option>').join('');
+const options=(pairs,sel)=>pairs.map(([id,name])=>new Option(name,id,id===sel,id===sel).outerHTML).join('');
 const select=(label,id,pairs,value)=>'<label>'+label+'<select id="'+id+'">'+options(pairs,value)+'</select></label>';
 const places=locations.map(l=>[l.id,l.label]);
 function settings(){
   show('Driving settings',select('Graphics','quality',[['studio','Studio · detailed textures and shadows'],['atlas','Atlas · lightweight 3D']],gfx.quality)+select('Weather and lighting','weather',[['clear','Clear afternoon'],['rain','Rain · reduced visibility'],['dusk','Dusk']],sim.weather)+select('Traffic density','density',[['quiet','Light traffic'],['city','City traffic'],['rush','Rush hour']],sim.density)+'<button class="primary" id="apply">Apply</button>','settings');
   $('apply').onclick=()=>{sim.weather=$('weather').value;sim.density=$('density').value;gfx.configure($('quality').value,sim.weather);sim.trafficUpdate();$('weather-text').textContent=weatherNames[sim.weather];document.querySelector('.weather-chip').innerHTML=icon({clear:'sun',rain:'cloud-rain',dusk:'sunset'}[sim.weather])+'<span id="weather-text">'+weatherNames[sim.weather]+'</span>';iconize();close();};
 }
+const miles=m=>(m/MILES).toFixed(1)+' mi';
+const minutes=s=>Math.max(1,Math.round(s/60))+' min';
+let mapMode='overview',customView=null,drawnView=null,mapChoices=null;
 function routes(){
-  show('Edit route',select('Starting point','from',places,sim.origin.id)+select('Destination','to',places,sim.destination.id)+'<p class="muted">Changing the starting point restarts the session there.</p><button class="primary" id="route-apply">Apply route</button>','routes');
+  const targets=sim.destination.target?[...places,[sim.destination.id,sim.destination.label]]:places;
+  show('Edit trip',select('Start from','from',[['current','Current location'],...places],'current')+select('Destination','to',targets,sim.destination.id)+'<button class="primary" id="route-apply">Find routes</button>','routes');
   $('route-apply').onclick=()=>{
-    if($('from').value===$('to').value){toast('Choose a different destination from your starting point.');return;}
-    if($('from').value!==sim.origin.id){reset($('from').value,$('to').value);}
-    else sim.setDestination($('to').value);
-    lastMap=null;close();refresh();
+    const from=$('from').value,to=$('to').value;
+    if(from===to){toast('Choose a different destination.');return;}
+    if(from==='current')sim.setDestination(to);else reset(from,to);
+    mapDialog(false);refresh();
   };
 }
-function mapDialog(){
-  show('Route map','<canvas class="wide-map" id="wide-map"></canvas><p></p><strong>'+sim.origin.label+' → '+sim.destination.label+'</strong><div class="modal-actions"><button class="primary" id="change-route">Edit route</button></div>','map');
-  renderMap($('wide-map'),sim);$('change-route').onclick=routes;
+function renderRouteChoices(){
+  const list=$('route-list');list.replaceChildren();
+  for(const [i,r] of sim.choices.entries()){
+    const b=document.createElement('button'),name=document.createElement('strong'),duration=document.createElement('small');
+    b.type='button';b.setAttribute('aria-pressed',i===sim.selectedRoute);b.className='route-choice';
+    name.textContent='Via '+r.via;duration.textContent=minutes(r.seconds)+' · '+miles(r.meters);
+    b.append(name,duration);b.onclick=()=>{sim.selectRoute(i);customView=null;mapMode='overview';lastMap=null;refresh();};
+    list.appendChild(b);
+  }
+  mapChoices=sim.routeRevision;
+}
+function drawWideMap(){
+  if(modal!=='map')return;
+  const canvas=$('wide-map');
+  drawnView=renderMap(canvas,sim,mapMode,customView);
+  canvas.classList.toggle('picking',mapMode==='pick');
+  $('map-message').textContent=mapMode==='pick'?'Select a street to set your destination. Drag to pan or zoom in for precision.':shortStreet(streetName(sim.ego.edge))+' to '+shortStreet(sim.destination.label);
+  $('route-list').hidden=mapMode==='pick'||sim.arrived;
+  for(const b of document.querySelectorAll('[data-map-mode]'))b.setAttribute('aria-pressed',b.dataset.mapMode===mapMode);
+  if(mapChoices!==sim.routeRevision)renderRouteChoices();
+}
+function mapDialog(replan=true){
+  if(replan&&!sim.arrived&&sim.ego.motion==='road')sim.planRoutes(true);
+  mapMode='overview';customView=null;mapChoices=null;
+  show('Route map','<div class="map-toolbar"><button data-map-mode="overview">Overview</button><button data-map-mode="follow">My location</button><button data-map-mode="pick">Set map destination</button></div><div class="map-frame"><canvas class="wide-map" id="wide-map" aria-label="Street map and route alternatives"></canvas><div class="map-zoom"><button id="map-in" aria-label="Zoom map in">+</button><button id="map-out" aria-label="Zoom map out">−</button></div></div><p id="map-message"></p><div id="route-list"></div><div class="map-actions"><button class="tool-btn" id="change-route">Edit trip</button><button class="primary" id="resume-map">Return to drive</button></div>','map');
+  const canvas=$('wide-map');let drag=null;
+  function zoom(factor,dx=0,dz=0){
+    const scale=Math.min(5,Math.max(.014,drawnView.scale*factor));
+    customView={x:drawnView.x+dx*(1/drawnView.scale-1/scale),z:drawnView.z+dz*(1/drawnView.scale-1/scale),scale};drawWideMap();
+  }
+  $('map-in').onclick=()=>zoom(1.8);$('map-out').onclick=()=>zoom(1/1.8);
+  canvas.onwheel=ev=>{ev.preventDefault();const r=canvas.getBoundingClientRect();zoom(ev.deltaY<0?1.4:1/1.4,ev.clientX-r.left-r.width/2,ev.clientY-r.top-r.height/2);};
+  canvas.onpointerdown=ev=>{if(ev.button!==0)return;canvas.setPointerCapture(ev.pointerId);drag={x:ev.clientX,y:ev.clientY,view:drawnView};};
+  canvas.onpointermove=ev=>{
+    if(!drag)return;
+    const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;
+    if(Math.hypot(dx,dy)<4&&!drag.moved)return;
+    drag.moved=true;const v=drag.view;customView={...v,x:v.x-dx/v.scale,z:v.z-dy/v.scale};drawWideMap();
+  };
+  canvas.onpointerup=ev=>{
+    if(!drag)return;const click=!drag.moved;drag=null;
+    if(mapMode!=='pick'||!click)return;
+    const r=canvas.getBoundingClientRect(),v=drawnView;
+    const pin=sim.net.destinationAt(v.x+(ev.clientX-r.left-r.width/2)/v.scale,v.z+(ev.clientY-r.top-r.height/2)/v.scale,Math.min(240,Math.max(15,8/v.scale)));
+    if(!pin){$('map-message').textContent='No drivable street at this point. Select a road.';return;}
+    sim.setDestination(pin);customView=null;mapMode='overview';lastMap=null;refresh();
+  };
+  canvas.onpointercancel=()=>{drag=null;};
+  for(const b of document.querySelectorAll('[data-map-mode]'))b.onclick=()=>{mapMode=b.dataset.mapMode;customView=null;drawWideMap();};
+  $('change-route').onclick=routes;$('resume-map').onclick=close;drawWideMap();
 }
 function agentDialog(){
   const connected=!!bridge.state.connected;
@@ -88,11 +140,18 @@ function topView(){gfx.mode='top';refresh();}
 function reset(origin=sim.origin.id,destination=sim.destination.id){
   keys.clear();wheelGrip=null;contactCount=0;lastSafetyEvent=null;indicator='off';sim.reset(origin,destination);sim.setMode('manual');bridge.unload();gfx.mode='top';lastMap=null;sim.paused=false;refresh();
 }
-function turnInstruction(turn){
-  if(!turn)return '';
-  const distance=turn.distance>=161?(turn.distance/MILES).toFixed(1)+' mi':Math.max(0,Math.round(turn.distance*3.28084/10)*10)+' ft';
-  if(turn.side==='arrive')return 'Arrive at '+turn.street+' in '+distance;
-  return 'In '+distance+', turn '+turn.side+(turn.street?' onto '+turn.street:'');
+function guidance(){
+  if(sim.arrived)return ['⚑','You have arrived'];
+  if(sim.disabled)return ['·','Drive ended'];
+  if(sim.ego.motion!=='road')return ['↑','Return to a road for directions'];
+  if(sim.offRouteSince!=null)return ['↻','Finding a route from here'];
+  if(!sim.reachable)return ['·','No connected route'];
+  const turn=sim.nextTurn();
+  if(!turn)return ['↑','Continue on '+shortStreet(streetName(sim.ego.edge))];
+  const distance=turn.distance>=161?miles(turn.distance):Math.max(0,Math.round(turn.distance*3.28084/10)*10)+' ft';
+  const signs={arrive:'⚑',uturn:'↶',left:'↰',right:'↱','keep-left':'↖','keep-right':'↗',exit:'↗'};
+  const verb={arrive:'Arrive',uturn:'Make a U-turn',left:'Turn left',right:'Turn right','keep-left':'Keep left','keep-right':'Keep right',exit:'Take exit'};
+  return [signs[turn.side],verb[turn.side]+' in '+distance+(turn.side==='arrive'?'':' · '+turn.street)];
 }
 function refresh(){
   if(!sim)return;
@@ -123,10 +182,16 @@ function refresh(){
   for(const el of document.querySelectorAll('.feed'))el.classList.toggle('picked',gfx.mode==='sensor'&&el.dataset.camera===gfx.selected.id);
   $('mode-tag').textContent=sim.mode==='manual'?'MANUAL':'AI DRIVER';
   $('actors').textContent=sim.actors.length;$('cars').textContent=sim.actors.filter(a=>['car','van','bus'].includes(a.kind)).length;$('bikes').textContent=sim.actors.filter(a=>a.kind==='bike').length;$('peds').textContent=sim.actors.filter(a=>a.kind==='pedestrian').length;
-  $('origin').textContent=sim.origin.label;$('destination').textContent=sim.destination.label;$('remaining').textContent=sim.arrived?'Arrived':sim.reachable?(sim.remaining()/MILES).toFixed(1)+' mi':'No route';
-  $('next-turn').textContent=e.motion==='road'?turnInstruction(sim.nextTurn()):e.motion==='offroad'?'Return to a road to resume guidance.':'';
-  const mapKey=sim.generation+':'+sim.destination.id+':'+Math.floor(e.odometer/100)+':'+$('map').clientWidth;
-  if(lastMap!==mapKey){renderMap($('map'),sim);lastMap=mapKey;}
+  const current=shortStreet($('street').textContent),destination=shortStreet(sim.destination.label);
+  $('origin').textContent=current+' · '+compassHeading(e.yaw);$('destination').textContent=destination;
+  const onRoute=sim.reachable&&sim.offRouteSince==null&&e.motion==='road';
+  $('remaining').textContent=sim.arrived?'Arrived':onRoute?minutes(sim.remainingSeconds())+' · '+miles(sim.remaining()):'—';
+  const [symbol,instruction]=guidance();
+  $('turn-symbol').textContent=symbol;$('next-turn').textContent=instruction;$('hud-destination').textContent='To '+destination;
+  $('compare-routes').textContent=sim.choices.length>1?'Compare routes ('+sim.choices.length+')':'View route';
+  const size=$('map').getBoundingClientRect();
+  const mapKey=[sim.routeRevision,e.x.toFixed(1),e.z.toFixed(1),e.yaw.toFixed(2),sim.arrived,size.width,size.height].join('/');
+  if(lastMap!==mapKey){renderMap($('map'),sim);if(modal==='map')drawWideMap();lastMap=mapKey;}
   $('engine-status').textContent='WebGL 2  /  '+(gfx.quality==='studio'?'Studio':'Atlas');
   const pauseLabel=sim.paused?'Resume':'Pause';if($('pause').textContent!==pauseLabel){$('pause').innerHTML=icon(sim.paused?'play':'pause')+'<span>'+pauseLabel+'</span>';iconize();}
 }
@@ -146,7 +211,7 @@ function attach(){
   $('reset').onclick=()=>{reset();toast('Session restarted at the starting point.');};
   $('pause').onclick=()=>{keys.clear();sim.paused=!sim.paused;refresh();};
   $('prev').onclick=$('next').onclick=()=>{feedPage=1-feedPage;feeds();refresh();};
-  $('route-edit').onclick=routes;$('map-open').onclick=mapDialog;$('view').onclick=toggleView;$('top-view').onclick=topView;
+  $('route-edit').onclick=routes;$('map-open').onclick=$('compare-routes').onclick=$('nav-guidance').onclick=()=>mapDialog();$('view').onclick=toggleView;$('top-view').onclick=topView;
   $('plus').onclick=()=>{gfx.zoomView(.75);refresh();};
   $('minus').onclick=()=>{gfx.zoomView(1/.75);refresh();};
   $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.world').requestFullscreen();}catch{toast('Fullscreen is unavailable in this browser.');}};

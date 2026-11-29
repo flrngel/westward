@@ -164,7 +164,7 @@ export class TrafficGrid{
   }
 }
 function chooseExit(sim,a,edge){
-  const choices=edge.b.out.filter(o=>o.b!==edge.a && allowedLanes(o,a.kind).length && o.road.kind!=='service' && (a.kind!=='bike'||(!fast(o)&&!o.road.tunnel)));
+  const choices=edge.b.out.filter(o=>o.b!==edge.a && (a.kind==='bike'||sim.net.turnAllowed(edge,o)) && allowedLanes(o,a.kind).length && o.road.kind!=='service' && (a.kind!=='bike'||(!fast(o)&&!o.road.tunnel)));
   if(!choices.length)return null;
   const turn=a.intent?.turn;
   const wanted=turn==='right'?-Math.PI/2:turn==='left'?Math.PI/2:0;
