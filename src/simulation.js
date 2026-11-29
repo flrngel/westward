@@ -11,26 +11,31 @@ import { clamp, locations } from './road-utils.js';
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
 const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
 export class Simulation {
-  constructor(data,city,net,walking){
+  constructor(data,city,net,walking,{ephemeral=false}={}){
     this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
     this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
     this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
-    this.safety=new SafetyLog();
+    this.safety=new SafetyLog(ephemeral);
     this.surfaces=new DrivingSurfaces(data,city,net);
     this.reset('burnside','beaverton');
   }
   random(){this.seed=(1664525*this.seed+1013904223)>>>0;return this.seed/4294967296;}
   event(message){this.events.unshift({time:this.elapsed,message});this.events.length=Math.min(12,this.events.length);}
-  reset(origin,destination){
+  reset(origin,destination,seed=this.initialSeed??8421,trip){
     this.origin=locations.find(p=>p.id===origin);
     this.destination=this.resolveDestination(destination);
     this.safety.begin(this);
-    const start=this.net.spawn(this.origin);
+    const start=trip?.start??this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0,
       wheelDeg:0,roadWheel:0,yawRate:0,sideSpeed:0,motion:'road',vy:0,pitch:0,roll:0,rollRate:0,damage:0};
     this.pendingGear=null;this.splash=null;this.failure=null;this.fall=null;this.inContact=false;this.railGaps=[];this.commandUntil=0;
-    this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
-    this.sources=null;this.feedAt=0;this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
+    this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.initialSeed=seed;this.seed=seed;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
+    this.sources=null;this.feedAt=0;for(const m of this.activeMarks){m.waiting=0;m.occupied=0;}this.activeMarks.clear();
+    this.trafficUpdate();
+    if(trip){
+      this.goal=trip.goal;this.choices=trip.choices;this.arrived=false;this.selectRoute(trip.index);
+    }else this.setDestination(destination);
+    this.event('Driving session started');
   }
   resolveDestination(value){
     if(typeof value==='object')return value;
@@ -142,7 +147,7 @@ export class Simulation {
       return;
     }
     if(e.motion==='airborne'){this.airborne(dt);return;}
-    if(this.mode==='agent'&&performance.now()>(this.commandUntil||0)){this.actions={...neutral(),brake:1};this.pendingGear=null;}
+    if(this.mode==='agent'&&!this.lockstep&&performance.now()>(this.commandUntil||0)){this.actions={...neutral(),brake:1};this.pendingGear=null;}
     if(this.pendingGear&&Math.abs(e.speed)<=.06)this.setGear(this.pendingGear);
     // An opposite-direction request first brings the vehicle to a stop.
     const c=this.pendingGear?{...this.actions,throttle:0,brake:1}:this.actions,wet=this.weather==='rain',rough=e.motion==='offroad';

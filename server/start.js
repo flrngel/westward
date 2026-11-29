@@ -45,6 +45,12 @@ const operatorServer=http.createServer(async(req,res)=>{
       res.writeHead(303,{'Set-Cookie':'ww_session='+session+'; Path=/; HttpOnly; SameSite=Strict','Location':'/','Referrer-Policy':'no-referrer','Cache-Control':'no-store'});return res.end();
     }
     if(!opAuth(req))return json(res,401,{error:'Use the operator link printed by npm start.'});
+    if(req.method==='POST'&&['/operator/experiment/reset','/operator/experiment/step'].includes(url.pathname)){
+      const input=await body(req);
+      try{return json(res,200,await requestHost('experiment:'+url.pathname.split('/').at(-1),input,60000));}
+      catch(error){return json(res,409,{error:error.message});}
+    }
+    if(url.pathname==='/operator/ready')return json(res,200,{ready:renderer?.readyState===WebSocket.OPEN});
     if(url.pathname==='/operator/connection')return json(res,200,{url:'http://'+agentHost+':'+agentPort,token:driver});
     if(url.pathname==='/operator/training'&&req.method==='GET'){
       const after=Number(url.searchParams.get('after')||0),episode=url.searchParams.get('episode');

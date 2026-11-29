@@ -29,3 +29,15 @@ dialog[data-panel=map]{width:min(680px,calc(100vw - 24px))}.map-toolbar{justify-
 @media(max-width:730px){.nav-guidance{left:10px;top:49px;max-width:75%;padding:7px 9px}.nav-guidance strong{font-size:12px}.nav-guidance small{font-size:11px}.route-card .map-open canvas{height:115px}}
 
 .drive-selector{display:inline-flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:5px;flex:none}.drive-selector button{display:inline-flex;align-items:center;gap:4px;border-radius:3px;padding:4px 7px;color:var(--muted);font-size:11px;white-space:nowrap;touch-action:none;user-select:none}.drive-selector button[aria-pressed=true]{background:#39433a;color:var(--ink)}.drive-selector #reverse-shortcut[aria-pressed=true],.drive-selector .shift-pending{color:#ffbd8b;background:#382d24}.key-bar{flex-wrap:wrap}.drive-selector kbd{pointer-events:none}
+
+#clock-rate,.exp-files button{font:inherit;color:var(--ink);background:var(--panel,#202823);border:1px solid var(--line);border-radius:5px;padding:6px 9px}
+#one-tick[disabled]{opacity:.4}dialog[data-panel=experiment]{width:min(550px,calc(100vw - 24px));max-height:88vh;overflow:auto}
+#exp-form fieldset{margin:0 0 15px;padding:12px 0;border:0;border-top:1px solid var(--line)}
+#exp-form legend{padding-right:9px;font-size:16px;font-weight:600}.exp-grid,.exp-cameras{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+#exp-form label{font-size:14px;margin:0}.exp-grid input,.exp-grid select,#exp-width{display:block;width:100%;box-sizing:border-box;background:#202823;color:var(--ink);border:1px solid var(--line);border-radius:5px;margin-top:5px;padding:8px;font:inherit}
+.exp-cameras{margin:0 0 13px}.exp-cameras label{display:flex;align-items:center;gap:7px}.exp-cameras input{width:auto;margin:0;accent-color:var(--orange)}
+.exp-files{display:flex;gap:8px}.exp-files button{font-size:14px}#exp-error{color:#ffc398}.session-tools{flex-wrap:wrap}
+@media(max-width:730px){.topbar nav{gap:0}.topbar nav button{padding-inline:5px}.session-tools{justify-content:flex-end}.pagehead{flex-wrap:wrap;gap:6px}.exp-grid{gap:8px}}
+#road-legs{margin-top:12px;font-size:14px}#road-legs summary{cursor:pointer;padding:6px 0;color:var(--ink)}
+#road-legs ol{max-height:190px;overflow:auto;padding-left:25px;line-height:1.6;margin:5px 0}#road-legs li{padding:2px 5px}#road-legs small{float:right;margin-left:12px;color:var(--muted);font:12px/1.8 var(--mono)}
+.clock-stack{display:grid;gap:2px}.clock-stack small{font:12px var(--mono);color:var(--muted);white-space:nowrap}

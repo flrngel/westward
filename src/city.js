@@ -250,6 +250,7 @@ export function createCity(scene,data) {
       if(active.has(t.key))drop(t.key);
       build(t,detail);
     }
+    return queue.length;
   }
   function treeContact(previous,next){
     const {x,z}=next,y=previous.y;

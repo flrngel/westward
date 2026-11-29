@@ -1,8 +1,9 @@
 // Operator ground truth. Camera observations carry only an episode/frame key.
 export class SafetyLog{
-  constructor(){
+  constructor(ephemeral=false){
+    this.ephemeral=ephemeral;
     this.runs=new Map();
-    this.storage=typeof indexedDB==='undefined'?null:new Promise(resolve=>{
+    this.storage=ephemeral||typeof indexedDB==='undefined'?null:new Promise(resolve=>{
       const open=indexedDB.open('westward-safety',1);
       open.onupgradeneeded=()=>{
         open.result.createObjectStore('episodes',{keyPath:'episodeId'});
@@ -21,6 +22,7 @@ export class SafetyLog{
     const episodeId=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
     this.current={episodeId,origin:sim.origin.id,destination:sim.destination.id,startedAt:new Date().toISOString(),
       frame:0,time:0,counts:{contacts:0,peopleHit:0,knockdowns:0,fatalities:0},events:[]};
+    if(this.ephemeral)this.runs.clear();
     this.runs.set(episodeId,this.current);this.people=new Set();this.lastEgoEvent=null;
     this.checkpoint(0,0);
   }

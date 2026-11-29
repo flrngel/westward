@@ -8,6 +8,7 @@ const move=(a,b,d)=>a+clamp(b-a,-d,d);
 export const halfLength={bus:5.8,van:2.5,car:2.2,bike:.95,pedestrian:.32};
 const colors=[0xdfdfd6,0x395868,0xa84838,0xabbaaf,0x7f786e,0x345950,0xc4a974,0x454b50];
 const presets={
+  empty:{motors:0,near:0,peds:0,bikes:0,headway:1.55},
   quiet:{motors:38,near:5,peds:7,bikes:3,headway:1.85},
   city:{motors:106,near:15,peds:19,bikes:7,headway:1.45},
   rush:{motors:164,near:23,peds:28,bikes:10,headway:1.3},
@@ -101,6 +102,7 @@ function newVehicle(sim,source,bike,initial){
   return {kind,edge:e,t,x,z,y:sim.city.roadElevation(e.road,x,z),yaw:e.yaw,lane,offset,speed,desired,plan:[],deadEnd:false,decisionAt:0,mergeAt:sim.elapsed+sim.random()*.8,cruise:desired,cruiseRatio:desired/posted};
 }
 export function populate(sim){
+  if(sim.density==='empty'){sim.actors=[];sim.sources=null;sim.policies.clear();return;}
   const {x,z}=sim.ego,preset=presets[sim.density],initial=!sim.sources;
   if(initial||Math.hypot(sim.sources.x-x,sim.sources.z-z)>38)sim.sources=new Sources(sim);
   const src=sim.sources;

@@ -9,7 +9,7 @@ import {StreetSignals} from './street-signals.js';
 const EXTERIOR_BODY=1;
 const V = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
 export class Graphics {
-  constructor(canvas,data){
+  constructor(canvas,data,initialQuality='studio'){
     this.canvas=canvas;
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
     this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.shadowMap.autoUpdate=false;
@@ -45,7 +45,7 @@ export class Graphics {
     for(let i=0;i<rain.length;i+=6){const x=Math.random()*64-32,y=Math.random()*39,z=Math.random()*64-32;rain.set([x,y,z,x-.12,y-.9,z+.1],i);}
     const rg=new T.BufferGeometry();rg.setAttribute('position',new T.BufferAttribute(rain,3));
     this.rain=new T.LineSegments(rg,new T.LineBasicMaterial({color:0xc2d5df,transparent:true,opacity:.42}));this.scene.add(this.rain);
-    this.configure('studio','clear');
+    this.configure(initialQuality,'clear');
   }
   configure(quality,weather){
     this.quality=quality;this.weather=weather;

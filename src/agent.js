@@ -1,15 +1,15 @@
 import {instruments} from './driver-instruments.js';
 import {CAMERAS} from './rig.js';
-export function agentBridge(sim,gfx,onMode){
+export function agentBridge(sim,gfx,onMode,experiment){
   const telemetry=()=>{
     const e=sim.ego;
     return {frame:sim.frame,time:sim.elapsed,speedMps:e.speed,steer:e.steer,steeringWheelDeg:e.wheelDeg,frontWheelDeg:e.roadWheel*180/Math.PI,yawRateRadS:e.yawRate,throttle:e.throttle,brake:e.brake,gear:e.gear,indicator:e.indicator,odometerM:e.odometer,damage:e.damage,disabled:sim.disabled};
   };
-  function observe(ids,compact=false){
+  function observe(ids,compact=false,width=640){
     const cameras={};
     for(const id of ids){
       const small=compact && id!=='front-main';
-      cameras[id]=gfx.capture(id,small?320:640,small?180:360).toDataURL('image/jpeg',.83);
+      cameras[id]=gfx.capture(id,small?320:width,small?180:width*9/16).toDataURL('image/jpeg',.83);
     }
     return {episodeId:sim.safety.current.episodeId,frame:sim.frame,time:sim.elapsed,cameras};
   }
@@ -37,7 +37,9 @@ export function agentBridge(sim,gfx,onMode){
       socket.onmessage=async({data})=>{
         const msg=JSON.parse(data);let value;
         try{
-          if(msg.type==='observe')value=observe(msg.value);
+          if(msg.type==='experiment:reset'||msg.type==='experiment:step')value=await experiment.handle(msg.type.slice(11),msg.value);
+          else if(sim.lockstep&&['control','sensors','npc:intent'].includes(msg.type))throw Error('Trainer owns the experiment clock');
+          else if(msg.type==='observe')value=observe(msg.value);
           else if(msg.type==='sensors')value=sensorFrame(msg.value===true);
           else if(msg.type==='telemetry')value=telemetry();
           else if(msg.type==='training'){
@@ -88,7 +90,7 @@ export function agentBridge(sim,gfx,onMode){
       frame.contentWindow.postMessage(source,'*',[channel.port2]);
       timer=setInterval(()=>{
         if(!port||waiting||sim.disabled||sim.paused||sim.mode!=='agent')return;
-        waiting=true;port.postMessage(observe(CAMERAS.map(c=>c.id)));
+        waiting=true;const profile=state.profile;port.postMessage(observe(profile?.cameras??CAMERAS.map(c=>c.id),false,profile?.width??640));
       },400);
     };
     document.body.appendChild(frame);
