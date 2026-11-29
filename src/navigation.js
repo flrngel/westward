@@ -130,7 +130,7 @@ export function nextManeuver(sim){
       else if(ramp)side='exit';
       else if(Math.abs(turn)>.48&&(!same||fork||Math.abs(turn)>1.05))side=turn>0?'left':'right';
       else if(fork&&!same&&Math.abs(turn)>.12)side=turn>0?'keep-left':'keep-right';
-      if(side)return {distance,side,street:shortStreet(streetName(edge))};
+      if(side)return {distance,side,street:shortStreet(streetName(edge)),indicator:Math.abs(turn)<.04?'off':turn>0?'left':'right'};
     }
     distance+=edge.length;
   }

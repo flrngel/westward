@@ -6,6 +6,9 @@ export const vehicleProfiles = {
 };
 
 const bike={width:.65,length:1.9};
+export function vehicleFootprint(kind){
+  return vehicleProfiles[kind]||(kind==='bike'?bike:null);
+}
 const ego=vehicleProfiles.ego;
 const eps=1e-8;
 
@@ -39,7 +42,7 @@ function blocks(before,after,inward){
 }
 export function trafficImpactSpeed(previous,next,actor,dt){
   if(actor.kind==='pedestrian'||Math.abs(actor.y-previous.y)>2.8)return null;
-  const body=vehicleProfiles[actor.kind]||(actor.kind==='bike'?bike:null);
+  const body=vehicleFootprint(actor.kind);
   if(!body)return null;
   const reach=(ego.length+body.length+ego.width+body.width)/2;
   if(Math.abs(actor.x-next.x)>reach||Math.abs(actor.z-next.z)>reach)return null;

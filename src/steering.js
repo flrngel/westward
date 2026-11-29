@@ -4,6 +4,7 @@ import {clamp, radians} from './road-utils.js';
 // the driver's right; the map's +Y rotation has the opposite sign.
 export const WHEEL_LOCK=450;
 const ratio=14.5, frontAxle=1.42, rearAxle=1.38, wheelbase=frontAxle+rearAxle;
+export const STEERING_GEOMETRY = Object.freeze({wheelbaseM:wheelbase, steeringRatio:ratio, lockDeg:WHEEL_LOCK});
 const mass=1810, inertia=2900;
 const approach=(x,target,step)=>x+clamp(target-x,-step,step);
 

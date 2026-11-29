@@ -104,22 +104,31 @@ function mapDialog(replan=true){
 }
 function agentDialog(){
   const connected=!!bridge.state.connected;
-  const http=connected?'<p>Use this endpoint to read vehicle camera frames from an external driver.</p><pre id="agent-url"></pre><button class="tool-btn" id="copy-key">Copy driver token</button>':'<p class="muted">To connect a Python or HTTP driver, run <code>npm start</code> in the repository. You can also load a JavaScript policy in this browser.</p>';
+  const modes=[['manual','Manual · wheel or keyboard'],['agent','AI · cameras only']];
+  if(connected)modes.push(['instrumented','AI · cameras + instruments']);
+  const http=connected?'<p>External driver endpoint</p><pre id="agent-url"></pre><button class="tool-btn" id="copy-key">Copy driver token</button>':'<p class="muted">For the local Mac driver, run <code>npm start</code> and open the operator link printed in the terminal.</p>';
   const policyPicker='<button class="tool-btn" id="choose-policy" type="button">Choose policy file (.js)</button> <a href="/brake-policy.js" download="brake-policy.js" style="color:var(--orange)">Download example braking policy</a><input hidden id="policy-file" type="file" accept=".js,text/javascript"><p id="peer-name" class="muted" role="status"></p>';
-  show('AI driver',select('Driving mode','driver-mode',[['manual','Manual · wheel or keyboard'],['agent','AI · cameras only']],sim.mode)+http+'<p style="margin-top:16px">The policy receives eight JPEG images from the vehicle cameras and returns steering, throttle, and brake commands.</p>'+policyPicker+'<button class="primary" id="agent-apply">Apply</button>','agent');
+  show('AI driver',select('Driving mode','driver-mode',modes,connected&&sim.mode==='agent'&&bridge.state.instruments?'instrumented':sim.mode)+http+'<p style="margin-top:16px">Browser policies receive eight vehicle camera images.</p>'+policyPicker+'<button class="primary" id="agent-apply">Apply</button>','agent');
   const picker=$('policy-file');
   const currentPolicy=bridge.state.peer?'Loaded: '+bridge.state.peer:'No policy loaded.';
   $('peer-name').textContent=currentPolicy;
   $('choose-policy').onclick=()=>picker.click();
-  picker.onchange=()=>{$('peer-name').textContent=picker.files.length?'Selected: '+picker.files[0].name:currentPolicy;};
+  picker.onchange=()=>{
+    $('peer-name').textContent=picker.files.length?'Selected: '+picker.files[0].name:currentPolicy;
+    if(picker.files.length){$('driver-mode').value='agent';$('driver-mode').dispatchEvent(new Event('change'));}
+  };
   if(connected){
-    $('agent-url').textContent=bridge.state.local.url+'/v1/observation';
+    const mode=$('driver-mode');
+    mode.onchange=()=>{$('agent-url').textContent=bridge.state.local.url+(mode.value==='instrumented'?'/v1/sensors':'/v1/observation');};
+    mode.onchange();
     $('copy-key').onclick=async()=>{try{await navigator.clipboard.writeText(bridge.state.local.token);toast('Driver token copied.');}catch{const p=document.createElement('pre');p.textContent=bridge.state.local.token;$('copy-key').replaceWith(p);}};
   }
   $('agent-apply').onclick=async()=>{
     const file=$('policy-file').files[0];
-    if(file){const source=await file.text();bridge.load(source,file.name);$('driver-mode').value='agent';}
-    const mode=$('driver-mode').value;sim.setMode(mode);if(mode==='manual')bridge.unload();close();refresh();
+    const mode=$('driver-mode').value;
+    if(file&&mode==='agent'){const source=await file.text();bridge.load(source,file.name);}
+    if(mode!=='agent')bridge.unload();
+    bridge.setInstruments(mode==='instrumented');sim.setMode(mode==='instrumented'?'agent':mode);close();refresh();
   };
 }
 function help(){
