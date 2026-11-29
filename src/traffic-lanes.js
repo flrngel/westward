@@ -1,0 +1,142 @@
+import {allowedLanes,bikeOffset,laneFits,laneOffset,pointAt} from './road-profile.js';
+import {vehicleProfiles} from './vehicle-contact.js';
+
+const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'?1.9:.64);
+const width=a=>vehicleProfiles[a.kind??'ego']?.width??.65;
+const crossing=n=>n.isJunction||n.signal||n.stop||n.crossing;
+
+// Measure bumper gaps on the planned road, including its next geometry pieces.
+// A driver signalling for a gap occupies it for other drivers' decisions.
+function inspectLane(a,lane,ahead,near){
+  let front=null,rear=null;
+  for(const other of near){
+    if(other===a||Math.abs(other.y-a.y)>2.7)continue;
+    const part=ahead.find(p=>p.e===other.edge);
+    const behind=!part&&other.edge?.b===a.edge.a&&Math.cos(other.edge.yaw-a.edge.yaw)>.75;
+    const edge=part||behind?other.edge:a.edge;
+    const t=part||behind?other.t:a.t;
+    const nominal=laneOffset(edge,lane??a.lane);
+    // Follow the vehicle's physical path while midway through a lane change.
+    let offset=nominal;
+    if(lane===null)offset=a.kind==='bike'?bikeOffset(edge):nominal+a.offset-laneOffset(a.edge,a.lane);
+    const [x,z]=pointAt(edge,t,offset),dx=other.x-x,dz=other.z-z;
+    const along=part?part.gap-(1-other.t)*edge.length:
+      behind?-a.t*a.edge.length-(1-other.t)*edge.length:dx*edge.ux+dz*edge.uz;
+    const side=Math.abs(dx*edge.uz-dz*edge.ux);
+    const cos=Math.cos(other.yaw-edge.yaw),sin=Math.abs(Math.sin(other.yaw-edge.yaw));
+    const reserved=lane!==null&&other.merge&&(part||behind)&&
+      (other.lane===lane||other.merge.to===lane);
+    if(!reserved&&side>(width(a)+width(other)*Math.abs(cos)+length(other)*sin)/2+.12)continue;
+    const gap=Math.abs(along)-(length(a)+length(other)*Math.abs(cos)+width(other)*sin)/2;
+    const current=along>=0?front:rear;
+    if(current&&current.gap<=gap)continue;
+    const vehicle={actor:other,gap,speed:other.speed*cos};
+    if(along>=0)front=vehicle;else rear=vehicle;
+  }
+  return {front,rear};
+}
+
+function followingSpeed(free,leader,headway,clearance){
+  if(!leader)return free;
+  const pace=Math.max(0,leader.speed);
+  return Math.min(free,Math.max(0,pace+(leader.gap-clearance-pace*headway)/3));
+}
+function safeGap(view,speed){
+  const {front,rear}=view;
+  return (!front||front.gap>2+.55*speed+Math.max(0,speed-front.speed)*2) &&
+    (!rear||rear.gap>2+.65*Math.max(0,rear.speed)+Math.max(0,rear.speed-speed)*2.5);
+}
+
+// Distance until a lane tapers out or becomes restricted. A junction ends this
+// search: the outgoing road has its own lane numbering after the turn.
+function laneRoom(a,lane,ahead,horizon){
+  for(const {e,gap} of ahead){
+    const start=gap-e.length,from=e===a.edge?a.t:0,to=Math.min(1,(horizon-start)/e.length);
+    if(!allowedLanes(e,a.kind).includes(lane))return Math.max(0,start);
+    const fits=t=>laneFits(e,t,lane,width(a)+.3);
+    if(!fits(from))return Math.max(0,start+from*e.length);
+    // Use the profile breaks as well as the far end to catch short lane drops.
+    const stops=e.segment.cuts.map(t=>e.forward?t:1-t).filter(t=>t>from&&t<to).sort((a,b)=>a-b);
+    let previous=from;
+    for(const t of [...stops,to]){
+      if(!fits(t)){
+        let low=previous,high=t;
+        for(let i=0;i<8;i++){const mid=(low+high)/2;if(fits(mid))low=mid;else high=mid;}
+        return Math.max(0,start+low*e.length);
+      }
+      previous=t;
+    }
+    if(gap>=horizon||crossing(e.b))break;
+  }
+  return Infinity;
+}
+
+export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
+  const physicalPath=Boolean(a.merge)||a.kind==='bike';
+  const view=inspectLane(a,physicalPath?null:a.lane,ahead,near);
+  const lead=view.front;
+  // Leave a stopped queue enough space for a driver to pull out once a gap opens.
+  const clearance=lead?.speed<1?6:2.3;
+  const distance=Math.max(7,length(a)+2.5,a.speed*2.9);
+  const horizon=distance+Math.max(10,a.speed*1.4);
+  const motor=a.kind!=='bike';
+  let targetView;
+  if(a.merge){
+    targetView=inspectLane(a,a.merge.to,ahead,near);
+    const stalled=a.merge.progress<.08&&a.speed<.15&&sim.elapsed>a.merge.start+2.5;
+    if(stalled||(a.merge.progress===0&&(!safeGap(targetView,a.speed)||controlGap<distance+length(a)/2))){
+      a.merge=null;a.mergeAt=sim.elapsed+(stalled?3:.5);
+    }
+  }else if(motor&&sim.elapsed>=a.mergeAt){
+    a.mergeAt=sim.elapsed+.4+sim.random()*.35;
+    const room=laneRoom(a,a.lane,ahead,horizon);
+    const ending=Number.isFinite(room);
+    const pace=followingSpeed(free,lead,headway,clearance);
+    const junction=ahead.find(p=>crossing(p.e.b));
+    const approach=Math.min(controlGap,junction?junction.gap-length(a)/2-3:Infinity);
+    const justEntered=crossing(a.edge.a)&&a.t*a.edge.length<length(a)/2+2;
+    const canPass=lead&&lead.actor.kind!=='pedestrian'&&free-pace>1.2&&a.indicator==='off';
+    const canPullOut=!lead||lead.speed>1||lead.gap>length(a)*.85;
+    if(free>.1&&canPullOut&&!justEntered&&approach>distance+a.speed*.65&&(ending||canPass)){
+      let best=null,bestScore=ending?-Infinity:pace+1.2;
+      const legal=allowedLanes(a.edge,a.kind);
+      for(const lane of [a.lane-1,a.lane+1]){
+        if(!legal.includes(lane))continue;
+        const available=laneRoom(a,lane,ahead,horizon);
+        if(available<(ending?Math.max(distance,room+length(a)):horizon))continue;
+        const target=inspectLane(a,lane,ahead,near);
+        if(!safeGap(target,a.speed))continue;
+        const cost=target.rear?Math.max(0,target.rear.speed-a.speed)*.3:0;
+        const score=followingSpeed(free,target.front,headway,2.3)-cost;
+        if(score>bestScore){best=lane;bestScore=score;targetView=target;}
+      }
+      if(best!==null)a.merge={to:best,progress:0,start:sim.elapsed+.6,distance};
+    }
+    a.laneEnd=room;
+  }
+  let speed=followingSpeed(free,lead,headway,clearance),gap=lead?lead.gap-.65:Infinity;
+  if(a.merge){
+    // Once moving out, creep forward into the reserved space while the actual
+    // bumper still clears the old leader. Never translate a stationary car.
+    if(sim.elapsed>=a.merge.start)speed=followingSpeed(free,lead,headway,.7);
+    speed=followingSpeed(speed,targetView.front,headway,2.3);
+    if(targetView.front)gap=Math.min(gap,targetView.front.gap-.65);
+    a.indicator=a.merge.to>a.lane?'right':'left';
+  }else if(motor){
+    gap=Math.min(gap,(a.laneEnd??Infinity)-length(a)/2);
+  }
+  return {speed,gap};
+}
+
+export function moveInLane(a,e,travel,dt,now){
+  if(a.kind==='bike')return bikeOffset(e);
+  const from=laneOffset(e,a.lane),merge=a.merge;
+  if(!merge||now<merge.start)return from;
+  merge.progress=Math.min(1,merge.progress+Math.min(travel/merge.distance,dt/2.6));
+  const u=merge.progress,smooth=u*u*(3-2*u);
+  const to=laneOffset(e,merge.to);
+  if(u===1){
+    a.lane=merge.to;a.merge=null;a.laneEnd=Infinity;a.mergeAt=now+4;a.decisionAt=0;
+  }
+  return from+(to-from)*smooth;
+}

@@ -1,6 +1,7 @@
 import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-utils.js';
 import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {signalState} from './network.js';
+import {laneDecision,moveInLane} from './traffic-lanes.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const move=(a,b,d)=>a+clamp(b-a,-d,d);
@@ -94,7 +95,7 @@ function newVehicle(sim,source,bike,initial){
   const posted=speedLimit(e.road)/MPH;
   const desired=bike?3.6+sim.random()*2.2:posted*(.78+sim.random()*.24);
   const speed=Math.min(desired,initial && signalState(e,sim.elapsed)==='red'?Math.max(0,((1-t)*e.length-halfLength[kind]-2)*.55):desired);
-  return {kind,edge:e,t,x,z,y:sim.city.roadElevation(e.road,x,z),yaw:e.yaw,lane,offset,speed,desired,plan:[],deadEnd:false,decisionAt:0,mergeAt:sim.elapsed+8+sim.random()*13,cruise:desired,cruiseRatio:desired/posted};
+  return {kind,edge:e,t,x,z,y:sim.city.roadElevation(e.road,x,z),yaw:e.yaw,lane,offset,speed,desired,plan:[],deadEnd:false,decisionAt:0,mergeAt:sim.elapsed+sim.random()*.8,cruise:desired,cruiseRatio:desired/posted};
 }
 export function populate(sim){
   const {x,z}=sim.ego,preset=presets[sim.density],initial=!sim.sources;
@@ -156,9 +157,9 @@ export class TrafficGrid{
       this.cells.get(k).push(a);
     }
   }
-  *near(x,z){
-    const gx=Math.floor(x/30),gz=Math.floor(z/30);
-    for(let i=gx-1;i<=gx+1;i++)for(let j=gz-1;j<=gz+1;j++){
+  *near(x,z,radius=30){
+    const cells=Math.ceil(radius/30),gx=Math.floor(x/30),gz=Math.floor(z/30);
+    for(let i=gx-cells;i<=gx+cells;i++)for(let j=gz-cells;j<=gz+cells;j++){
       const actors=this.cells.get(cellKey(i,j));if(actors)yield* actors;
     }
   }
@@ -179,14 +180,16 @@ function chooseExit(sim,a,edge){
 function roadAhead(sim,a){
   const result=[{e:a.edge,gap:(1-a.t)*a.edge.length}];
   let {e,gap}=result[0],i=0;
-  while(gap<55&&i<20){
+  const lookahead=Math.max(55,a.speed*5+18);
+  while(gap<lookahead&&i<40){
     const next=a.plan[i]||chooseExit(sim,a,e);if(!next)break;
     a.plan[i++]=next;gap+=next.length;e=next;result.push({e,gap});
   }
   return result;
 }
 function decide(sim,a){
-  const e=a.edge,near=[...sim.neighbors(a.x,a.z)],ahead=roadAhead(sim,a);
+  const e=a.edge,ahead=roadAhead(sim,a);
+  const near=[...sim.neighbors(a.x,a.z,Math.max(60,a.speed*4))].filter(b=>b!==a&&Math.abs(b.y-a.y)<2.7);
   const body=halfLength[a.kind],headway=presets[sim.density].headway;
   let desired=a.kind==='bike'?a.desired:speedLimit(e.road)/MPH*a.cruiseRatio;
   desired*=a.intent?.pace??1;
@@ -214,29 +217,14 @@ function decide(sim,a){
     }
   }
   for(const other of near){
-    if(other===a||Math.abs(other.y-a.y)>2.7)continue;
-    const dx=other.x-a.x,dz=other.z-a.z,front=dx*e.ux+dz*e.uz,side=Math.abs(dx*e.uz-dz*e.ux);
     const dot=Math.cos(other.yaw-e.yaw);
-    const width=other.kind==='pedestrian'?.95:other.kind==='bike'?1.2:1.85;
-    if(front>0&&side<width && (dot>-.4||side<1.1)){
-      const length=body+(halfLength[other.kind]||2.2)*Math.abs(dot)+.65;
-      const gap=Math.max(0,front-length);
-      desired=Math.min(desired,gap/headway,Math.sqrt(Math.max(0,other.speed*dot)**2+5*gap));
-      stopDistance=Math.min(stopDistance,Math.max(0,gap-.1));
-    }
     if(!e.b.signal&&e.b.isJunction&&a.t<1 && other.id && Math.abs(dot)<.63){
       const gap=(1-a.t)*e.length;
       if(gap>body+1&&gap<body+10&&Math.hypot(other.x-e.b.x,other.z-e.b.z)<5 && other.speed>1)stopDistance=Math.min(stopDistance,gap-body-1.2);
     }
   }
-  // Lane changes require both a clear front gap and room for the following driver.
-  if(a.kind==='car'&&sim.elapsed>=a.mergeAt && laneCount(e)>1&&ahead[0].gap>18&&a.indicator==='off'){
-    a.mergeAt=sim.elapsed+9+sim.random()*17;
-    const candidate=clamp(a.lane+(sim.random()<.5?-1:1),0,laneCount(e)-1),offset=laneOffset(e,candidate);
-    const [px,pz]=pointAt(e,a.t,offset);
-    if(candidate!==a.lane && allowedLanes(e,a.kind).includes(candidate) && laneFits(e,a.t,candidate) && !near.some(b=>b!==a && Math.abs(b.y-a.y)<2.7 && Math.abs((b.x-px)*e.uz-(b.z-pz)*e.ux)<2 && Math.abs((b.x-px)*e.ux+(b.z-pz)*e.uz)<8+Math.max(0,b.speed-a.speed)*1.5))a.lane=candidate;
-  }
-  a.cruise=desired;a.stopDistance=Math.max(0,stopDistance);a.decisionAt=sim.elapsed+.10;
+  const lane=laneDecision(sim,a,ahead,near,desired,headway,stopDistance);
+  a.cruise=lane.speed;a.stopDistance=Math.max(0,Math.min(stopDistance,lane.gap));a.decisionAt=sim.elapsed+.10;
 }
 export function drive(sim,a,dt){
   if(a.deadEnd){a.speed=0;a.brake=1;return;}
@@ -248,6 +236,7 @@ export function drive(sim,a,dt){
   const travel=Math.min(a.speed*dt,a.stopDistance??Infinity);
   if(travel<a.speed*dt)a.speed=travel/dt;
   a.stopDistance-=travel;
+  if(Number.isFinite(a.laneEnd))a.laneEnd-=travel;
   if(travel<=0)return;
   let progress=a.t*a.edge.length+travel;
   while(progress>=a.edge.length){
@@ -257,17 +246,12 @@ export function drive(sim,a,dt){
     a.edge=next;
     const lanes=allowedLanes(next,a.kind);
     a.lane=lanes.reduce((best,l)=>Math.abs(l-a.lane)<Math.abs(best-a.lane)?l:best,lanes[0]);
-    a.offset=a.kind==='bike'?bikeOffset(next):laneOffset(next,a.lane);a.decisionAt=0;
+    if(a.merge&&(!lanes.includes(a.merge.to)||a.merge.to===a.lane))a.merge=null;
+    a.decisionAt=0;
     if(a.cleared!==next.b)a.cleared=null;
   }
   const e=a.edge;a.t=progress/e.length;
-  if(a.kind!=='bike' && !laneFits(e,Math.min(1,a.t+8/e.length),a.lane)){
-    const through=allowedLanes(e,a.kind).filter(l=>laneFits(e,Math.min(1,a.t+8/e.length),l));
-    if(through.length)a.lane=through.at(-1);
-  }
-  const targetOffset=a.kind==='bike'?bikeOffset(e):laneOffset(e,a.lane);
-  if(Math.abs(targetOffset-a.offset)>.25)a.indicator=targetOffset>a.offset?'right':'left';
-  a.offset=move(a.offset,targetOffset,dt*1.3);
+  a.offset=moveInLane(a,e,travel,dt,sim.elapsed);
   const [x,z]=pointAt(e,a.t,a.offset),dx=x-a.x,dz=z-a.z,length=Math.hypot(dx,dz);
   const ratio=length?Math.min(1,(travel*1.3+.015)/length):0;
   a.x+=dx*ratio;a.z+=dz*ratio;

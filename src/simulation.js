@@ -218,7 +218,7 @@ export class Simulation {
   }
   nextTurn(){return nextManeuver(this);}
   trafficUpdate(){populate(this);}
-  neighbors(x,z){return this.grid.near(x,z);}
+  neighbors(x,z,radius){return this.grid.near(x,z,radius);}
   // Policies can be async. Slow or disconnected policies fall back to lane following.
   setActorPolicy(id,policy){if(typeof policy==='function')this.policies.set(id,policy);else this.policies.delete(id);}
   actorState(a){return {id:a.id,kind:a.kind,condition:a.kind==='pedestrian'?(a.injury?.outcome??'walking'):undefined,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.elapsed):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
