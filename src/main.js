@@ -5,7 +5,7 @@ import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
 import {renderMap} from './route-map.js';
 import {agentBridge} from './agent.js';
-import {locations,ll,clamp,MPH,MILES,speedLimit} from './road-utils.js';
+import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
 
 const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map:MapIcon,X};
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
@@ -72,10 +72,10 @@ function feeds(){
   for(const el of document.querySelectorAll('.feed'))el.onclick=()=>{gfx.selected=CAMERAS.find(s=>s.id===el.dataset.camera);gfx.mode='sensor';refresh();};
   thumb=0;lastPulse=0;
 }
-function toggleView(){gfx.mode=gfx.mode==='sensor'?'orbit':'sensor';refresh();}
-function topView(){gfx.mode=gfx.mode==='top'?'orbit':'top';refresh();}
+function toggleView(){gfx.mode=gfx.mode==='sensor'?'top':'sensor';refresh();}
+function topView(){gfx.mode='top';refresh();}
 function reset(origin=sim.origin.id,destination=sim.destination.id){
-  keys.clear();indicator='off';sim.reset(origin,destination);sim.setMode('manual');bridge.unload();gfx.mode='orbit';lastMap=null;sim.paused=false;refresh();
+  keys.clear();indicator='off';sim.reset(origin,destination);sim.setMode('manual');bridge.unload();gfx.mode='top';lastMap=null;sim.paused=false;refresh();
 }
 function refresh(){
   if(!sim)return;
@@ -101,13 +101,13 @@ function refresh(){
   const pauseLabel=sim.paused?'계속 주행':'일시정지';if($('pause').textContent!==pauseLabel){$('pause').innerHTML=icon(sim.paused?'play':'pause')+'<span>'+pauseLabel+'</span>';iconize();}
 }
 function attach(){
-  $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();gfx.mode='orbit';refresh();};$('nav-settings').onclick=settings;$('nav-agent').onclick=agentDialog;
+  $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();topView();};$('nav-settings').onclick=settings;$('nav-agent').onclick=agentDialog;
   $('reset').onclick=()=>{reset();toast('출발 위치에서 다시 시작합니다');};
   $('pause').onclick=()=>{keys.clear();sim.paused=!sim.paused;refresh();};
   $('prev').onclick=$('next').onclick=()=>{feedPage=1-feedPage;feeds();refresh();};
   $('route-edit').onclick=routes;$('map-open').onclick=mapDialog;$('view').onclick=toggleView;$('top-view').onclick=topView;
-  $('plus').onclick=()=>{if(gfx.mode==='sensor')gfx.mode='orbit';gfx.distance=clamp(gfx.distance*.75,12,290);refresh();};
-  $('minus').onclick=()=>{if(gfx.mode==='sensor')gfx.mode='orbit';gfx.distance=clamp(gfx.distance*1.33,12,290);refresh();};
+  $('plus').onclick=()=>{gfx.zoomView(.75);refresh();};
+  $('minus').onclick=()=>{gfx.zoomView(1/.75);refresh();};
   $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.world').requestFullscreen();}catch{toast('이 브라우저에서 전체화면을 열 수 없습니다');}};
   for(const gear of ['P','R','N','D']){
     const b=document.createElement('button');b.textContent=gear;b.title='기어 '+gear;b.onclick=()=>{if(sim.mode!=='manual')return;sim.setGear(gear);if(sim.ego.gear!==gear)toast('정차 후 기어를 변경하세요');refresh();};$('gears').appendChild(b);
