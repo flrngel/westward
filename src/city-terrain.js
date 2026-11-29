@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {RIVER_LEVEL} from './driving-surfaces.js';
 import { roadWidth } from './road-utils.js';
 
 export function createTerrain(data,imagery) {
@@ -86,7 +87,7 @@ export function createTerrain(data,imagery) {
     const tri=THREE.ShapeUtils.triangulateShape(outer.map(p=>new THREE.Vector2(...p)),holes.map(r=>r.map(p=>new THREE.Vector2(...p))));
     const points=outer.concat(...holes), coords=[], uvs=[];
     for(const [i,j,k] of tri) for(const n of [k,j,i]){
-      const [x,z]=points[n];coords.push(x,4.25,z);uvs.push(x/57,z/57);
+      const [x,z]=points[n];coords.push(x,RIVER_LEVEL,z);uvs.push(x/57,z/57);
     }
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));

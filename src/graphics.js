@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { createCity } from './city.js';
 import { createVehicle, animateVehicle } from './vehicles.js';
+import {Splash} from './splash.js';
 import { CAMERAS } from './rig.js';
 import { radians, roadWidth, clamp } from './road-utils.js';
 import { signalState } from './network.js';
@@ -13,7 +14,8 @@ export class Graphics {
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
     this.renderer.shadowMap.type=T.PCFShadowMap;this.renderer.shadowMap.autoUpdate=false;
     this.renderer.outputColorSpace=T.SRGBColorSpace;this.renderer.toneMapping=T.ACESFilmicToneMapping;
-    this.scene=new T.Scene();
+    this.scene=new T.Scene();this.splashEffect=new Splash(this.scene);
+    this.underwaterFog=new T.FogExp2(0x21464a,.34);
     this.hemi=new T.HemisphereLight(0xe4f2fd,0xb59d81,1.65);
     this.sun=new T.DirectionalLight(0xffe3b6,2.8);this.sun.castShadow=true;
     this.sun.shadow.mapSize.set(2048,2048);this.sun.shadow.bias=-.00035;this.sun.shadow.normalBias=.12;
@@ -29,6 +31,7 @@ export class Graphics {
     this.sky.renderOrder=-50;this.sky.frustumCulled=false;this.scene.add(this.sky);
     this.camera=new T.PerspectiveCamera(46,1,.25,4500);this.sensor=new T.PerspectiveCamera(55,16/9,.08,3200);
     this.overhead=new T.OrthographicCamera(-1,1,1,-1,.1,4500);
+    this.fallCamera=new T.PerspectiveCamera(35,1,.1,4500);this.fallCamera.layers.enable(EXTERIOR_BODY);
     this.egoMesh=createVehicle('ego',0xff703e);
     this.egoMesh.traverse(part=>part.layers.set(EXTERIOR_BODY));
     this.overhead.layers.enable(EXTERIOR_BODY);
@@ -71,12 +74,13 @@ export class Graphics {
   update(sim){
     const e=sim.ego,reset=this.generation!==sim.generation;
     if(reset){this.generation=sim.generation;this.focus=null;for(const m of this.models.values())this.scene.remove(m);this.models.clear();}
-    this.city.update(e.x,e.z,this.quality);
+    this.city.update(e.x,e.z,this.quality,sim.railGaps);
+    this.splashEffect.update(sim.splash,sim.elapsed);this.waterLevel=sim.splash?.y;
     const pitch=(a)=>{
       const ux=Math.sin(a.yaw),uz=Math.cos(a.yaw);
       return -Math.atan2(this.city.roadElevation(a.edge.road,a.x+ux*1.4,a.z+uz*1.4)-this.city.roadElevation(a.edge.road,a.x-ux*1.4,a.z-uz*1.4),2.8);
     };
-    this.egoMesh.position.set(e.x,e.y+.015,e.z);this.egoMesh.rotation.set(pitch(e),e.yaw,0,'YXZ');animateVehicle(this.egoMesh,{...e,time:sim.elapsed});
+    this.egoMesh.position.set(e.x,e.y+.015,e.z);this.egoMesh.rotation.set(e.pitch,e.yaw,e.roll,'YXZ');animateVehicle(this.egoMesh,{...e,time:sim.elapsed});
     const ids=new Set();
     for(const a of sim.actors){
       let m=this.models.get(a.id);
@@ -137,14 +141,29 @@ export class Graphics {
     const dir=V(-Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).applyQuaternion(this.egoMesh.quaternion);
     camera.up.set(0,1,0).applyQuaternion(this.egoMesh.quaternion);camera.lookAt(dir.add(camera.position));
   }
+  render(camera){
+    if(this.waterLevel===undefined||camera.position.y>=this.waterLevel){this.renderer.render(this.scene,camera);return;}
+    const {fog,background}=this.scene;
+    this.scene.fog=this.underwaterFog;this.scene.background=this.underwaterFog.color;this.sky.visible=false;
+    try{this.renderer.render(this.scene,camera);}
+    finally{this.sky.visible=true;this.scene.fog=fog;this.scene.background=background;}
+  }
   draw(sim){
     const e=sim.ego;
-    const camera=this.mode==='top'?this.overhead:this.camera;
+    const camera=this.mode==='top'?(sim.fall?this.fallCamera:this.overhead):this.camera;
     if(this.mode==='orbit')this.camera.layers.enable(EXTERIOR_BODY);
     else this.camera.layers.disable(EXTERIOR_BODY);
     if(this.mode==='top'){
       camera.up.set(Math.sin(e.yaw),0,Math.cos(e.yaw));
-      camera.position.set(e.x,e.y+100,e.z);
+      let altitude=e.y+100;
+      if(sim.fall){
+        // Hold the observer at takeoff height. The car stays centered and
+        // becomes visibly smaller as it drops away from the bridge deck.
+        altitude=sim.fall.from+65;
+        camera.aspect=this.canvas.clientWidth/this.canvas.clientHeight;
+        camera.fov=2*Math.atan(this.overhead.top/(this.overhead.zoom*65))/radians;camera.updateProjectionMatrix();
+      }
+      camera.position.set(e.x,altitude,e.z);
       camera.lookAt(e.x,e.y,e.z);
       this.focus=null;
     }else if(this.mode==='orbit'){
@@ -155,7 +174,7 @@ export class Graphics {
       camera.position.y=Math.max(this.city.elevation(camera.position.x,camera.position.z)+3,camera.position.y);
       camera.lookAt(this.focus);
     }else this.alignSensor(camera,this.selected,this.canvas.clientWidth/this.canvas.clientHeight);
-    this.renderer.setRenderTarget(null);this.renderer.render(this.scene,camera);
+    this.renderer.setRenderTarget(null);this.render(camera);
     const p=V(e.x,e.y+1.65,e.z).project(camera);return [(p.x+1)/2,(1-p.y)/2];
   }
   // Only mounted cameras enter the capture path. The human camera and DOM overlays never enter this render target.
@@ -172,7 +191,7 @@ export class Graphics {
     const {target,canvas,ctx,pixels,img}=cache;
     this.alignSensor(this.sensor,spec,width/height);
     try{
-      this.renderer.setRenderTarget(target);this.renderer.render(this.scene,this.sensor);this.renderer.readRenderTargetPixels(target,0,0,width,height,pixels);
+      this.renderer.setRenderTarget(target);this.render(this.sensor);this.renderer.readRenderTargetPixels(target,0,0,width,height,pixels);
     }finally{this.renderer.setRenderTarget(null);}
     const stride=width*4;
     for(let y=0;y<height;y++)img.data.set(pixels.subarray((height-y-1)*stride,(height-y)*stride),y*stride);

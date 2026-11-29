@@ -2,7 +2,7 @@ import {CAMERAS} from './rig.js';
 export function agentBridge(sim,gfx,onMode){
   const telemetry=()=>{
     const e=sim.ego;
-    return {frame:sim.frame,time:sim.elapsed,speedMps:e.speed,steer:e.steer,throttle:e.throttle,brake:e.brake,gear:e.gear,indicator:e.indicator,odometerM:e.odometer};
+    return {frame:sim.frame,time:sim.elapsed,speedMps:e.speed,steer:e.steer,throttle:e.throttle,brake:e.brake,gear:e.gear,indicator:e.indicator,odometerM:e.odometer,damage:e.damage,disabled:sim.disabled};
   };
   function observe(ids){
     const cameras={};
@@ -58,13 +58,13 @@ export function agentBridge(sim,gfx,onMode){
         if(instance!==epoch||!data)return;
         if(data.error){unload();sim.setMode('manual');onMode('Policy failed. Manual control restored.');return;}
         if(data.ready){waiting=false;return;}
-        if(!waiting||sim.mode!=='agent')return;waiting=false;
+        if(!waiting||sim.disabled||sim.mode!=='agent')return;waiting=false;
         if(!['throttle','brake','steer'].every(k=>Number.isFinite(data[k])))return;
         sim.command({throttle:data.throttle,brake:data.brake,steer:data.steer,gear:['D','R','N','P'].includes(data.gear)?data.gear:undefined,indicator:['left','right','hazard'].includes(data.indicator)?data.indicator:'off',holdMs:800});
       };
       frame.contentWindow.postMessage(source,'*',[channel.port2]);
       timer=setInterval(()=>{
-        if(!port||waiting||sim.paused||sim.mode!=='agent')return;
+        if(!port||waiting||sim.disabled||sim.paused||sim.mode!=='agent')return;
         waiting=true;port.postMessage(observe(CAMERAS.map(c=>c.id)));
       },400);
     };

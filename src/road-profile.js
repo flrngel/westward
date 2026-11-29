@@ -121,20 +121,26 @@ export function laneFits(e,t,lane,bodyWidth=2.6){
 
 // Check the same tapered surface used by the renderer. The longitudinal
 // limits matter at overpasses, intersections and the ends of dead-end streets.
-export function onCarriageway(edge,x,z){
+export function onCarriageway(edge,x,z,includeShoulder=false){
   const s=edge.segment,l=s.base;
-  if(!s.driveSections){
-    const left=edge.road.leftBikeLane?l.lo:-l.half,right=edge.road.rightBikeLane?l.hi:l.half;
+  const key=includeShoulder?'supportSections':'driveSections';
+  if(!s[key]){
+    const extra=includeShoulder&&edge.road.bridge?BRIDGE_WALKWAY:0;
+    const left=!includeShoulder&&edge.road.leftBikeLane?l.lo:-l.half-extra;
+    const right=!includeShoulder&&edge.road.rightBikeLane?l.hi:l.half+extra;
     const taper=Math.min(.5,35/s.length);
     const stops=[...new Set([0,taper,1-taper,1])];
-    s.driveSections=[];
+    s[key]=[];
     for(let i=1;i<stops.length;i++){
       const a=stops[i-1],b=stops[i];
-      s.driveSections.push([sectionPoint(s,a,left),sectionPoint(s,b,left),sectionPoint(s,b,right),sectionPoint(s,a,right)]);
+      s[key].push([sectionPoint(s,a,left),sectionPoint(s,b,left),sectionPoint(s,b,right),sectionPoint(s,a,right)]);
     }
   }
-  return s.driveSections.some(corners=>corners.every(([ax,az],i)=>{
+  return s[key].some(corners=>corners.every(([ax,az],i)=>{
     const [bx,bz]=corners[(i+1)%4];
     return (bx-ax)*(z-az)-(bz-az)*(x-ax)>=-.015;
   }));
 }
+
+export const BRIDGE_WALKWAY=1.8;
+export const BRIDGE_RAIL_OFFSET=1.52;

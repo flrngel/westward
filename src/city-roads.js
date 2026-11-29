@@ -1,5 +1,6 @@
 import { SURFACE } from './city-surfaces.js';
-import { sectionPoint } from './road-profile.js';
+import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
+import { sectionPoint, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -56,7 +57,7 @@ export function createRoadHeights(roads,elevation) {
   const burnside=roads.filter(r=>r.bridge && r.name==='Burnside Bridge');
   const span=burnside.flatMap(r=>r.p).sort((a,b)=>a[0]-b[0]);
   if(span.length){
-    const west=span[0],east=span.at(-1),deck=4.25+64*.3048+2;
+    const west=span[0],east=span.at(-1),deck=RIVER_LEVEL+64*.3048+2;
     for(const road of burnside)road.p.forEach(([x],i)=>{
       const t=clamp(x<930?(x-west[0])/(930-west[0]):(east[0]-x)/(east[0]-1038),0,1);
       const abut=x<930?west:east;
@@ -149,7 +150,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const ground=road.tunnel?0x565859:freeway?0x65696b:0x666968;
   strip(start,end,-hw,hw,0,ground,SURFACE.asphalt);
   if(urban || road.bridge) {
-    const sidewalk=road.bridge?1.8:1.85;
+    const sidewalk=road.bridge?BRIDGE_WALKWAY:1.85;
     for(const side of [-1,1]){
       const offsets=[side*hw,side*(hw+sidewalk)].sort((a,b)=>a-b);
       strip(marginA,len-marginB,...offsets,.095,0xc9c4b4,SURFACE.concrete);
@@ -183,12 +184,13 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   if(road.bridge) {
     const c= /broadway/i.test(road.name)?0x9d5648:0x687a72;
     for(const side of [-1,1]) {
-      const o=side*(hw+1.52);
-      const pieces=Math.ceil((end-start)/5);
+      const o=side*(hw+BRIDGE_RAIL_OFFSET);
+      const pieces=Math.ceil((end-start)/3);
       let foot=point(start,o,0);
       for(let j=1;j<=pieces;j++){
         const other=point(start+(end-start)*j/pieces,o,0);
         batch.face([foot,other,[other[0],other[1]-.85,other[2]],[foot[0],foot[1]-.85,foot[2]]],0x84867c);
+        if(railGap(ctx.gaps||[],(foot[0]+other[0])/2,(foot[1]+other[1])/2,(foot[2]+other[2])/2)){foot=other;continue;}
         for(const h of [.48,1.12]){
           const A=[foot[0],foot[1]+h,foot[2]],B=[other[0],other[1]+h,other[2]];
           batch.face([A,[A[0],A[1]+.13,A[2]],[B[0],B[1]+.13,B[2]],B],c);
@@ -197,7 +199,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
       }
       for(let s=Math.ceil(start/4)*4;s<end;s+=4) {
         const [px,py,pz]=point(s,o,0);
-        batch.box(px,py,pz,.16,1.25,.16,c);
+        if(!railGap(ctx.gaps||[],px,py,pz))batch.box(px,py,pz,.16,1.25,.16,c);
       }
     }
   }

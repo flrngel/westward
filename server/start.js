@@ -74,7 +74,7 @@ const agentServer=http.createServer(async(req,res)=>{
     }
     if(req.method==='GET'&&url.pathname==='/v1/telemetry'){
       const t=await requestHost('telemetry');
-      return json(res,200,Object.fromEntries(['frame','time','speedMps','steer','throttle','brake','gear','indicator','odometerM'].map(k=>[k,t[k]])));
+      return json(res,200,Object.fromEntries(['frame','time','speedMps','steer','throttle','brake','gear','indicator','odometerM','damage','disabled'].map(k=>[k,t[k]])));
     }
     if(req.method==='POST'&&url.pathname==='/v1/control'){
       const c=await body(req);
