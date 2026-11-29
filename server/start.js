@@ -72,6 +72,7 @@ const agentServer=http.createServer(async(req,res)=>{
       const result=await requestHost('observe',wanted);
       return json(res,200,{frame:result.frame,time:result.time,cameras:Object.fromEntries(wanted.map(id=>[id,result.cameras[id]]))});
     }
+    if(req.method==='GET'&&url.pathname==='/v1/sensors')return json(res,200,await requestHost('sensors',url.searchParams.get('profile')==='compact'));
     if(req.method==='GET'&&url.pathname==='/v1/telemetry'){
       const t=await requestHost('telemetry');
       return json(res,200,Object.fromEntries(['frame','time','speedMps','steer','throttle','brake','gear','indicator','odometerM','damage','disabled'].map(k=>[k,t[k]])));
@@ -79,8 +80,9 @@ const agentServer=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&url.pathname==='/v1/control'){
       const c=await body(req);
       if(!c||typeof c!=='object'||Array.isArray(c)||!['throttle','brake','steer'].every(k=>Number.isFinite(c[k])&&c[k]>=(k==='steer'?-1:0)&&c[k]<=1)
-        ||Object.keys(c).some(k=>!['throttle','brake','steer','gear','indicator','holdMs'].includes(k))
+        ||Object.keys(c).some(k=>!['throttle','brake','steer','gear','indicator','holdMs','sampleId'].includes(k))
         ||(c.gear!==undefined&&!['P','R','N','D'].includes(c.gear))||(c.indicator!==undefined&&!['off','left','right','hazard'].includes(c.indicator))
+        ||(c.sampleId!==undefined&&(typeof c.sampleId!=='string'||c.sampleId.length!==36))
         ||(c.holdMs!==undefined&&(!Number.isFinite(c.holdMs)||c.holdMs<100||c.holdMs>2000)))return json(res,400,{error:'Invalid vehicle controls'});
       const r=await requestHost('control',c);return json(res,200,{accepted:r.accepted,frame:r.frame});
     }

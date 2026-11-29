@@ -52,7 +52,7 @@ function agentDialog(){
   const connected=!!bridge.state.connected;
   const http=connected?'<p>Use this endpoint to read vehicle camera frames from an external driver.</p><pre id="agent-url"></pre><button class="tool-btn" id="copy-key">Copy driver token</button>':'<p class="muted">To connect a Python or HTTP driver, run <code>npm start</code> in the repository. You can also load a JavaScript policy in this browser.</p>';
   const policyPicker='<button class="tool-btn" id="choose-policy" type="button">Choose policy file (.js)</button> <a href="/brake-policy.js" download="brake-policy.js" style="color:var(--orange)">Download example braking policy</a><input hidden id="policy-file" type="file" accept=".js,text/javascript"><p id="peer-name" class="muted" role="status"></p>';
-  show('AI driver',select('Driving mode','driver-mode',[['manual','Manual · keyboard'],['agent','AI · cameras only']],sim.mode)+http+'<p style="margin-top:16px">The policy receives eight JPEG images from the vehicle cameras and returns steering, throttle, and brake commands.</p>'+policyPicker+'<button class="primary" id="agent-apply">Apply</button>','agent');
+  show('AI driver',select('Driving mode','driver-mode',[['manual','Manual · keyboard'],['agent','AI · cameras only'],['instrumented','AI · cameras + instruments']],sim.mode==='agent'&&bridge.state.instruments?'instrumented':sim.mode)+http+'<p style="margin-top:16px">Browser policies receive eight camera images. For the local model and vehicle instruments, select cameras + instruments and run the external driver.</p>'+policyPicker+'<button class="primary" id="agent-apply">Apply</button>','agent');
   const picker=$('policy-file');
   const currentPolicy=bridge.state.peer?'Loaded: '+bridge.state.peer:'No policy loaded.';
   $('peer-name').textContent=currentPolicy;
@@ -65,7 +65,9 @@ function agentDialog(){
   $('agent-apply').onclick=async()=>{
     const file=$('policy-file').files[0];
     if(file){const source=await file.text();bridge.load(source,file.name);$('driver-mode').value='agent';}
-    const mode=$('driver-mode').value;sim.setMode(mode);if(mode==='manual')bridge.unload();close();refresh();
+    const mode=$('driver-mode').value;
+    if(mode!=='agent')bridge.unload();
+    bridge.setInstruments(mode==='instrumented');sim.setMode(mode==='instrumented'?'agent':mode);close();refresh();
   };
 }
 function help(){

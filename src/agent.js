@@ -1,15 +1,28 @@
+import {instruments} from './driver-instruments.js';
 import {CAMERAS} from './rig.js';
 export function agentBridge(sim,gfx,onMode){
   const telemetry=()=>{
     const e=sim.ego;
     return {frame:sim.frame,time:sim.elapsed,speedMps:e.speed,steer:e.steer,throttle:e.throttle,brake:e.brake,gear:e.gear,indicator:e.indicator,odometerM:e.odometer,damage:e.damage,disabled:sim.disabled};
   };
-  function observe(ids){
+  function observe(ids,compact=false){
     const cameras={};
-    for(const id of ids)cameras[id]=gfx.capture(id,640,360).toDataURL('image/jpeg',.83);
+    for(const id of ids){
+      const small=compact && id!=='front-main';
+      cameras[id]=gfx.capture(id,small?320:640,small?180:360).toDataURL('image/jpeg',.83);
+    }
     return {frame:sim.frame,time:sim.elapsed,cameras};
   }
-  const state={local:null,peer:null,connected:false};
+  const state={local:null,peer:null,connected:false,instruments:false};
+  let lastSample=null;
+  function setInstruments(enabled){state.instruments=enabled;lastSample=null;}
+  function sensorFrame(compact){
+    if(!state.instruments || sim.mode!=='agent')throw Error('Select AI · cameras + instruments in the operator console');
+    if(sim.paused)throw Error('Simulation paused');
+    const started=performance.now(),frame=observe(CAMERAS.map(c=>c.id),compact);
+    lastSample={id:crypto.randomUUID(),started,generation:sim.generation};
+    return {...frame,...instruments(sim,telemetry()),sampleId:lastSample.id,session:sim.generation};
+  }
   // This endpoint exists only on the authenticated operator listener.
   const local=/^(127\.0\.0\.1|localhost)$/.test(location.hostname);
   let socket,retry,closed=false;
@@ -25,10 +38,16 @@ export function agentBridge(sim,gfx,onMode){
         const msg=JSON.parse(data);let value;
         try{
           if(msg.type==='observe')value=observe(msg.value);
+          else if(msg.type==='sensors')value=sensorFrame(msg.value===true);
           else if(msg.type==='telemetry')value=telemetry();
           else if(msg.type==='control'){
             if(sim.mode!=='agent')throw Error('Select AI driving in the operator console');
             if(sim.paused)throw Error('Simulation paused');
+            if(state.instruments || msg.value.sampleId!==undefined){
+              if(!state.instruments || !lastSample || lastSample.id!==msg.value.sampleId || lastSample.generation!==sim.generation ||
+                performance.now()-lastSample.started>800)throw Error('Stale sensor frame');
+              lastSample=null;
+            }
             sim.command(msg.value);value={accepted:true,frame:sim.frame};
           }else if(msg.type==='npc:list')value=sim.actors.map(a=>sim.actorState(a));
           else if(msg.type==='npc:intent'){
@@ -44,7 +63,7 @@ export function agentBridge(sim,gfx,onMode){
   // A script policy lives inside an opaque-origin frame with a dedicated worker. Only
   // mounted camera images cross the message port. The host never evaluates policy code.
   let frame,port,waiting=false,timer,instance=0;
-  function unload(){instance++;clearInterval(timer);frame?.remove();port?.close();frame=null;port=null;waiting=false;state.peer=null;}
+  function unload(){setInstruments(false);instance++;clearInterval(timer);frame?.remove();port?.close();frame=null;port=null;waiting=false;state.peer=null;}
   function load(source,name){
     unload();const epoch=instance;frame=document.createElement('iframe');frame.hidden=true;frame.sandbox='allow-scripts';
     const html=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:; connect-src 'none'"><script>
@@ -71,5 +90,5 @@ export function agentBridge(sim,gfx,onMode){
     document.body.appendChild(frame);
   }
   window.addEventListener('pagehide',()=>{closed=true;clearTimeout(retry);socket?.close();unload();},{once:true});
-  return {state,load,unload};
+  return {state,load,unload,setInstruments};
 }
