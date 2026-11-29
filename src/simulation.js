@@ -14,7 +14,7 @@ export class Simulation {
   constructor(data,city,net,walking,{ephemeral=false}={}){
     this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
     this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
-    this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
+    this.signalOffset=0;this.population=null;this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
     this.safety=new SafetyLog(ephemeral);
     this.surfaces=new DrivingSurfaces(data,city,net);
     this.reset('burnside','beaverton');
@@ -62,6 +62,7 @@ export class Simulation {
     this.routeIndex=Math.max(0,at);this.routeAt=this.elapsed;this.offRouteSince=null;
     this.routeRevision=(this.routeRevision||0)+1;
   }
+  get signalTime(){return this.elapsed+this.signalOffset;}
   get disabled(){return this.ego.motion==='sinking'||this.ego.motion==='wrecked';}
   setGear(gear){
     const e=this.ego;
@@ -226,7 +227,7 @@ export class Simulation {
   neighbors(x,z,radius){return this.grid.near(x,z,radius);}
   // Policies can be async. Slow or disconnected policies fall back to lane following.
   setActorPolicy(id,policy){if(typeof policy==='function')this.policies.set(id,policy);else this.policies.delete(id);}
-  actorState(a){return {id:a.id,kind:a.kind,condition:a.kind==='pedestrian'?(a.injury?.outcome??'walking'):undefined,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.elapsed):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
+  actorState(a){return {id:a.id,kind:a.kind,condition:a.kind==='pedestrian'?(a.injury?.outcome??'walking'):undefined,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.signalTime):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
   applyIntent(a,intent){
     if(!a||!intent||a.injury)return;
     if(a.plan && intent.turn && intent.turn!==a.intent?.turn){a.plan.length=0;a.decisionAt=0;}

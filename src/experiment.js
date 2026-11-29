@@ -3,9 +3,8 @@ import {CAMERAS} from './rig.js';
 import {locations} from './road-utils.js';
 import {routeChoices} from './navigation.js';
 
-export const DT=1/60;
-export const DEFAULT_SCENARIO=Object.freeze({seed:8421,origin:'burnside',destination:'nike',routeIndex:0,
-  weather:'clear',density:'city',quality:'atlas',maxTicks:36000,width:320,cameras:['front-main']});
+import {DT,DEFAULT_SCENARIO,spec} from './experiment-spec.js';
+export {DT,DEFAULT_SCENARIO};
 const ids=CAMERAS.map(c=>c.id);
 const places=locations.map(l=>l.id);
 const ownKeys=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>keys.includes(k));
@@ -22,6 +21,11 @@ export function scenario(input){
   member('origin',c.origin,places);member('destination',c.destination,places);
   if(c.origin===c.destination)throw Error('Choose a different destination.');
   member('weather',c.weather,['clear','rain','dusk']);member('traffic',c.density,['empty','quiet','city','rush']);
+  integer('Signal offset',c.signalOffset,0,3600);
+  if(c.population!==null){
+    if(!ownKeys(c.population,['vehicles','pedestrians','bicycles']))throw Error('Invalid population targets');
+    integer('Vehicles',c.population.vehicles,0,180);integer('Pedestrians',c.population.pedestrians,0,60);integer('Bicycles',c.population.bicycles,0,24);
+  }
   member('graphics',c.quality,['atlas','studio']);member('camera width',c.width,[160,320,640]);
   if(!Array.isArray(c.cameras)||!c.cameras.length||c.cameras.length>8||new Set(c.cameras).size!==c.cameras.length||
     !c.cameras.every(id=>ids.includes(id)))throw Error('Choose one to eight distinct mounted cameras.');
@@ -78,20 +82,33 @@ export class Experiment{
     const choices=routeChoices(s.net,start,goal);
     if(!choices[c.routeIndex])throw Error('This trip has '+choices.length+' available routes');
     this.onReset();
-    s.weather=c.weather;s.density=c.density;
+    s.weather=c.weather;s.density=c.density;s.population=c.population;s.signalOffset=c.signalOffset;
     s.reset(c.origin,c.destination,c.seed,{start,goal,choices,index:c.routeIndex});
     s.lockstep=true;s.paused=false;s.setMode('agent');this.config=c;this.finished=false;
     this.gfx.configure(c.quality,c.weather);
     return this.result(0,0,0);
   }
   async advance(input){
-    if(!ownKeys(input,['episodeId','expectedFrame','ticks','action']))throw Error('Unknown step field');
+    if(!ownKeys(input,['episodeId','expectedFrame','ticks','action','intents']))throw Error('Unknown step field');
     const s=this.sim;
     if(!this.config||s.safety.current.episodeId!==input.episodeId||input.expectedFrame!==s.frame)throw Error('Stale episode or frame');
     if(this.finished)throw Error('Episode finished. Reset to start another.');
     const ticks=input.ticks??1;
     integer('Ticks',ticks,1,600);
-    s.command(readAction(input.action));
+    const action=readAction(input.action);
+    const intents=input.intents??[];
+    if(!Array.isArray(intents)||intents.length>64)throw Error('Supply at most 64 NPC intents per step');
+    const targets=intents.map(intent=>{
+      if(!ownKeys(intent,['id','pace','turn','seconds'])||typeof intent.id!=='string')throw Error('Invalid NPC intent');
+      const target=s.actors.find(a=>a.id===intent.id);
+      if(!target||target.injury)throw Error('Actor unavailable in this frame');
+      if(intent.turn!==undefined)member('turn',intent.turn,['straight','left','right']);
+      if(intent.pace!==undefined&&(!Number.isFinite(intent.pace)||intent.pace<0||intent.pace>1.35))throw Error('Invalid NPC pace');
+      if(intent.seconds!==undefined&&(!Number.isFinite(intent.seconds)||intent.seconds<.2||intent.seconds>15))throw Error('Invalid intent duration');
+      return target;
+    });
+    intents.forEach((intent,i)=>s.applyIntent(targets[i],intent));
+    s.command(action);
     let progress=0,i=0,deadline=performance.now()+10;
     const beforeCollisions=s.ego.collisions,beforePeople=s.safety.current.counts.contacts;
     for(;i<ticks;){
@@ -113,8 +130,8 @@ export class Experiment{
     this.finished=terminated||truncated;
     const reason=s.arrived?'arrived':s.disabled?'disabled':truncated?'time_limit':null;
     return {episodeId:s.safety.current.episodeId,frame:s.frame,time:s.elapsed,reward,terminated,truncated,
-      info:{ticks,reason,seed:c.seed,progressM,collisions:s.ego.collisions,peopleHit:s.safety.current.counts.peopleHit,odometerM:s.ego.odometer,
-        remainingM:s.remaining(),scenario:c,dt:DT}};
+      info:{ticks,reason,apiVersion:spec.version,simulatorVersion:spec.simulatorVersion,mapTimestamp:s.data.timestamp,seed:c.seed,progressM,collisions:s.ego.collisions,peopleHit:s.safety.current.counts.peopleHit,odometerM:s.ego.odometer,
+        remainingM:s.remaining(),actorCount:s.actors.length,scenario:c,dt:DT}};
   }
   async observeLast(){
     if(this.snapshot)return this.snapshot;

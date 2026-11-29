@@ -42,7 +42,7 @@ const places=locations.map(l=>[l.id,l.label]);
 function clockLocked(){return sim.lockstep||experiment.busy;}
 function labPanel(){
   const config={...DEFAULT_SCENARIO,...liveScenario,seed:sim.initialSeed,origin:sim.origin.id,
-    destination:locations.some(l=>l.id===sim.destination.id)?sim.destination.id:'nike',quality:gfx.quality,weather:sim.weather,density:sim.density};
+    destination:liveScenario&&locations.some(l=>l.id===sim.destination.id)?sim.destination.id:'nike',quality:gfx.quality,weather:sim.weather,density:sim.density};
   showExperiment({show,select,config,locked:clockLocked(),release:()=>{
     if(experiment.busy){toast('Finishing the current step.');return;}
     experiment.release();sim.setMode('manual');liveScenario=null;close();refresh();
@@ -58,7 +58,7 @@ function clearInputs(){
 function settings(){
   if(clockLocked()){labPanel();return;}
   show('Driving settings',select('Graphics','quality',[['studio','Studio · detailed textures and shadows'],['atlas','Atlas · lightweight 3D']],gfx.quality)+select('Weather and lighting','weather',[['clear','Clear afternoon'],['rain','Rain · reduced visibility'],['dusk','Dusk']],sim.weather)+select('Traffic density','density',[['empty','Empty roads'],['quiet','Light traffic'],['city','City traffic'],['rush','Rush hour']],sim.density)+'<button class="primary" id="apply">Apply</button>','settings');
-  $('apply').onclick=()=>{sim.weather=$('weather').value;sim.density=$('density').value;gfx.configure($('quality').value,sim.weather);sim.trafficUpdate();$('weather-text').textContent=weatherNames[sim.weather];document.querySelector('.weather-chip').innerHTML=icon({clear:'sun',rain:'cloud-rain',dusk:'sunset'}[sim.weather])+'<span id="weather-text">'+weatherNames[sim.weather]+'</span>';iconize();close();};
+  $('apply').onclick=()=>{sim.weather=$('weather').value;if(sim.density!==$('density').value)sim.population=null;sim.density=$('density').value;gfx.configure($('quality').value,sim.weather);sim.trafficUpdate();$('weather-text').textContent=weatherNames[sim.weather];document.querySelector('.weather-chip').innerHTML=icon({clear:'sun',rain:'cloud-rain',dusk:'sunset'}[sim.weather])+'<span id="weather-text">'+weatherNames[sim.weather]+'</span>';iconize();close();};
 }
 const miles=m=>(m/MILES).toFixed(1)+' mi';
 const minutes=s=>Math.max(1,Math.round(s/60))+' min';
@@ -85,6 +85,7 @@ function renderRouteChoices(){
   }
   const details=$('road-legs'),selected=sim.choices[sim.selectedRoute];
   details.hidden=!selected;
+  details.querySelector('.corridor-files').hidden=sim.origin.id!=='burnside'||sim.destination.id!=='nike';
   const items=details.querySelector('ol');items.replaceChildren();
   if(selected){
     const roads=routeRoadLegs(selected);
@@ -112,7 +113,7 @@ function mapDialog(replan=true){
   if(clockLocked()){labPanel();return;}
   if(replan&&!sim.arrived&&sim.ego.motion==='road')sim.planRoutes(true);
   mapMode='overview';customView=null;mapChoices=null;
-  show('Route map','<div class="map-toolbar"><button data-map-mode="overview">Overview</button><button data-map-mode="follow">My location</button><button data-map-mode="pick">Set map destination</button></div><div class="map-frame"><canvas class="wide-map" id="wide-map" aria-label="Street map and route alternatives"></canvas><div class="map-zoom"><button id="map-in" aria-label="Zoom map in">+</button><button id="map-out" aria-label="Zoom map out">−</button></div></div><p id="map-message"></p><div id="route-list"></div><details id="road-legs"><summary>Road itinerary</summary><ol></ol></details><div class="map-actions"><button class="tool-btn" id="change-route">Edit trip</button><button class="primary" id="resume-map">Return to drive</button></div>','map');
+  show('Route map','<div class="map-toolbar"><button data-map-mode="overview">Overview</button><button data-map-mode="follow">My location</button><button data-map-mode="pick">Set map destination</button></div><div class="map-frame"><canvas class="wide-map" id="wide-map" aria-label="Street map and route alternatives"></canvas><div class="map-zoom"><button id="map-in" aria-label="Zoom map in">+</button><button id="map-out" aria-label="Zoom map out">−</button></div></div><p id="map-message"></p><div id="route-list"></div><details id="road-legs"><summary>Road itinerary</summary><ol></ol><p class="corridor-files"><a href="/data/nike-corridor.md" download>Corridor report (.md)</a> · <a href="/data/nike-routes.json" download>OSM route manifest (.json)</a></p></details><div class="map-actions"><button class="tool-btn" id="change-route">Edit trip</button><button class="primary" id="resume-map">Return to drive</button></div>','map');
   const canvas=$('wide-map');let drag=null;
   function zoom(factor,dx=0,dz=0){
     const scale=Math.min(5,Math.max(.014,drawnView.scale*factor));

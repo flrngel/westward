@@ -18,6 +18,8 @@ Keep the launcher running. In a second terminal, run a hand-written controller w
 uv run training/handwritten.py /tmp/westward-workers.json --seed 17 --ticks 600
 ```
 
+Add `--record /tmp/westward-rollout-01` to write one episode into a new directory. The recorder streams JPEGs and a JSONL row for the reset and each accepted action. Each row identifies its previous frame, resulting frame, image paths, reward, end flags and scenario metadata. A trainer can reuse `Recording` for any single-episode policy.
+
 Edit `policy(cameras)` to change its behavior. This example estimates a lane center from bright paint and slows when both boundaries disappear. It illustrates the camera-to-action interface. A navigation or traffic-compliance policy needs additional logic.
 
 ## Train model weights
@@ -58,11 +60,19 @@ A six-tick action interval is 0.1 simulated seconds. Capture fewer cameras or ch
 | --- | --- |
 | Episode | Unsigned 32-bit seed, named origin and destination, available route index 0–2, horizon 1–216000 ticks |
 | Traffic and weather | Empty, quiet, city or rush traffic. Clear, rain or dusk lighting and weather |
+| Population override | Optional `population` object with target counts for `vehicles` (0–180), `pedestrians` (0–60), and `bicycles` (0–24). Spawning uses eligible nearby lanes and crossings. |
+| Signal clock | `signalOffset` from 0 to 3600 seconds sets the phase at episode start |
 | Render budget | Atlas or Studio. Choose 1–8 mounted cameras at width 160, 320 or 640, each with a 16:9 aspect ratio |
 | Action | Steer from −1 to 1, throttle and brake from 0 to 1, optional gear and indicator, 1–600 physics ticks |
 | End of episode | Arrival or vehicle disablement terminates the episode. Reaching its tick budget truncates it |
 
 The default step reward starts with signed on-route progress in metres, bounded by actual travel during each tick. A new vehicle collision subtracts 10 and a new pedestrian contact subtracts 50. Arrival adds 100 and disablement subtracts 100. The trainer can build alternative rewards from transition feedback and the existing operator safety export. Use `info["ticks"]` for the actual action duration and `info["scenario"]` to record the resolved configuration. Preserve each transition's episode ID, frame and time if writing a training dataset.
+
+### Raw HTTP and scripted actors
+
+Read `GET /operator/experiment/spec` on the local operator listener for the protocol version, simulator version, camera names, scenario limits, controls and default reward coefficients. Send the operator bearer token with each request. `POST /operator/experiment/reset` accepts a scenario plus a UUID `requestId`. `POST /operator/experiment/step` accepts a new UUID, the current `episodeId` and `expectedFrame`, an action and the number of ticks. A repeated identical latest request returns its original result. A stale frame is rejected. Each response includes the accepted frame, simulation time, mounted-camera JPEGs and trainer feedback including the source map timestamp.
+
+For controlled encounters, the trainer can read `GET /operator/actors` and pass `intents=[{"id": actor_id, "turn": "left", "pace": 0.7, "seconds": 5}]` to `env.step(...)`. Set up to 64 intents per action. Pace accepts 0–1.35 and duration accepts 0.2–15 simulated seconds. A turn requests an available legal direction. Targets are validated before physics advances. Keep actor lists, navigation and rewards within the trusted trainer. The driving policy receives its selected mounted-camera images.
 
 ### Gymnasium
 

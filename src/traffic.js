@@ -98,12 +98,14 @@ function newVehicle(sim,source,bike,initial){
   const offset=bike?bikeOffset(e):laneOffset(e,lane),[x,z]=pointAt(e,t,offset);
   const posted=speedLimit(e.road)/MPH;
   const desired=bike?3.6+sim.random()*2.2:posted*(.78+sim.random()*.24);
-  const speed=Math.min(desired,initial && signalState(e,sim.elapsed)==='red'?Math.max(0,(toLine-.7)*.55):desired);
+  const speed=Math.min(desired,initial && signalState(e,sim.signalTime)==='red'?Math.max(0,(toLine-.7)*.55):desired);
   return {kind,edge:e,t,x,z,y:sim.city.roadElevation(e.road,x,z),yaw:e.yaw,lane,offset,speed,desired,plan:[],deadEnd:false,decisionAt:0,mergeAt:sim.elapsed+sim.random()*.8,cruise:desired,cruiseRatio:desired/posted};
 }
 export function populate(sim){
-  if(sim.density==='empty'){sim.actors=[];sim.sources=null;sim.policies.clear();return;}
-  const {x,z}=sim.ego,preset=presets[sim.density],initial=!sim.sources;
+  const {x,z}=sim.ego,base=presets[sim.density],targets=sim.population,initial=!sim.sources;
+  const preset=targets?{...base,motors:targets.vehicles,near:Math.min(base.near,targets.vehicles),
+    peds:targets.pedestrians,bikes:targets.bicycles}:base;
+  if(!preset.motors&&!preset.peds&&!preset.bikes){sim.actors=[];sim.sources=null;sim.policies.clear();return;}
   if(initial||Math.hypot(sim.sources.x-x,sim.sources.z-z)>38)sim.sources=new Sources(sim);
   const src=sim.sources;
   sim.actors=sim.actors.filter(a=>Math.hypot(a.x-x,a.z-z)<248 && !(a.deadEnd&&Math.hypot(a.x-x,a.z-z)>92));
@@ -204,12 +206,12 @@ function decide(sim,a){
     const node=segment.b,line=segment.light;
     if(line){
       const distance=gap-(1-line.t)*segment.length-body;
-      const state=signalState(segment,sim.elapsed);
+      const state=signalState(segment,sim.signalTime);
       let choice=a.yellowChoices?.get(line);
       if(choice&&sim.elapsed>=choice.until){a.yellowChoices.delete(line);choice=null;}
       if(state==='amber'&&!choice){
         // Decide once per cycle using reaction and comfortable braking distance.
-        choice={go:a.speed>.3&&distance<a.speed*.6+a.speed*a.speed/7+.7,until:clearanceEnds(line,sim.elapsed)};
+        choice={go:a.speed>.3&&distance<a.speed*.6+a.speed*a.speed/7+.7,until:clearanceEnds(line,sim.signalTime)-sim.signalOffset};
         (a.yellowChoices??=new Map()).set(line,choice);
       }
       // A queue can force a committed driver to stop before the bar.

@@ -63,14 +63,16 @@ class Experiment:
             raise ValueError("Choose distinct camera names")
         return self._begin("reset", dict(scenario, seed=seed, cameras=cameras))
 
-    def step(self, action, ticks=6):
+    def step(self, action, ticks=6, *, intents=None):
         """Hold one action for the requested number of 1/60 s ticks and collect the result."""
         if self._outcome_unknown:
             raise RuntimeError("Recover the outstanding request with retry_pending()")
         if self.done:
             raise RuntimeError("Call reset() before stepping a new or finished episode")
-        return self._begin("step", dict(episodeId=self.episode_id, expectedFrame=self.frame,
-                                        ticks=ticks, action=action))
+        payload = dict(episodeId=self.episode_id, expectedFrame=self.frame, ticks=ticks, action=action)
+        if intents is not None:
+            payload["intents"] = intents
+        return self._begin("step", payload)
 
     def _begin(self, method, payload):
         payload["requestId"] = str(uuid.uuid4())

@@ -42,7 +42,9 @@ export class Graphics {
     this.quality='studio';this.weather='clear';this.selected=CAMERAS[0];this.sensorCache=new Map();
     this.generation=-1;
     const rain=new Float32Array(480*6);
-    for(let i=0;i<rain.length;i+=6){const x=Math.random()*64-32,y=Math.random()*39,z=Math.random()*64-32;rain.set([x,y,z,x-.12,y-.9,z+.1],i);}
+    let weatherSeed=2039;
+    const weatherRandom=()=>{weatherSeed=(Math.imul(weatherSeed,1664525)+1013904223)>>>0;return weatherSeed/4294967296;};
+    for(let i=0;i<rain.length;i+=6){const x=weatherRandom()*64-32,y=weatherRandom()*39,z=weatherRandom()*64-32;rain.set([x,y,z,x-.12,y-.9,z+.1],i);}
     const rg=new T.BufferGeometry();rg.setAttribute('position',new T.BufferAttribute(rain,3));
     this.rain=new T.LineSegments(rg,new T.LineBasicMaterial({color:0xc2d5df,transparent:true,opacity:.42}));this.scene.add(this.rain);
     this.configure(initialQuality,'clear');

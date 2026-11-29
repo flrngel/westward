@@ -17,7 +17,10 @@ export function showExperiment({show,select,config,start,locked,release}){
     field('Route','routeIndex',[['0','Recommended'],['1','Alternative 1'],['2','Alternative 2']])+num('Traffic seed','seed',0,4294967295)+
     field('Traffic','density',[['empty','Empty roads'],['quiet','Light'],['city','City'],['rush','Rush hour']])+
     field('Weather','weather',[['clear','Clear'],['rain','Rain'],['dusk','Dusk']])+num('Episode limit (60 ticks/s)','maxTicks',1,216000)+
-    field('Graphics','quality',[['atlas','Atlas'],['studio','Studio']])+'</div></fieldset>'+
+    field('Graphics','quality',[['atlas','Atlas'],['studio','Studio']])+num('Signal clock offset (seconds)','signalOffset',0,3600)+'</div></fieldset>'+
+    '<details class="exp-pop"><summary>Custom traffic population</summary><label><input id="exp-custom" type="checkbox" '+(config.population?'checked':'')+'>Override preset targets</label><div class="exp-grid">'+
+    [['vehicles','Motor vehicles',180,106],['pedestrians','Pedestrians',60,19],['bicycles','Bicycles',24,7]].map(([key,label,max,initial])=>
+      '<label>'+label+'<input id="pop-'+key+'" type="number" min="0" max="'+max+'" value="'+(config.population?.[key]??initial)+'"></label>').join('')+'</div></details>'+
     '<fieldset><legend>Policy cameras</legend><div class="exp-cameras">'+checks+'</div>'+
     field('Image size','width',[['160','160 × 90'],['320','320 × 180'],['640','640 × 360']])+'</fieldset>'+
     '<p id="exp-error" role="alert"></p><div class="exp-files"><button type="button" id="exp-import">Load JSON</button><button type="button" id="exp-save">Save JSON</button><input hidden type="file" id="exp-file" accept=".json,application/json"></div>'+
@@ -25,7 +28,9 @@ export function showExperiment({show,select,config,start,locked,release}){
   function read(){
     const values={};
     for(const key of Object.keys(config)){
-      if(key==='cameras')values.cameras=[...document.querySelectorAll('.exp-cameras input:checked')].map(n=>n.value);
+      if(key==='population'){
+        values.population=$('exp-custom').checked?Object.fromEntries(['vehicles','pedestrians','bicycles'].map(k=>[k,$('pop-'+k).valueAsNumber])):null;
+      }else if(key==='cameras')values.cameras=[...document.querySelectorAll('.exp-cameras input:checked')].map(n=>n.value);
       else values[key]=typeof config[key]==='number'?$('exp-'+key).valueAsNumber??Number($('exp-'+key).value):$('exp-'+key).value;
     }
     return scenario(values);
@@ -43,7 +48,10 @@ export function showExperiment({show,select,config,start,locked,release}){
       if(file.size>8192)throw Error('Scenario file exceeds 8 KiB.');
       const c=scenario(JSON.parse(await file.text()));
       for(const [key,value] of Object.entries(c)){
-        if(key==='cameras'){for(const n of document.querySelectorAll('.exp-cameras input'))n.checked=value.includes(n.value);}
+        if(key==='population'){
+          $('exp-custom').checked=Boolean(value);
+          if(value)for(const [k,v] of Object.entries(value))$('pop-'+k).value=v;
+        }else if(key==='cameras'){for(const n of document.querySelectorAll('.exp-cameras input'))n.checked=value.includes(n.value);}
         else $('exp-'+key).value=value;
       }
       $('exp-error').textContent='';

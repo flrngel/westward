@@ -188,7 +188,7 @@ export class WalkingNetwork{
   }
   canEnter(link,sim){
     for(const m of link.marks){
-      if(m.signalized && pedestrianSignal(m,sim.elapsed)!=='walk')return false;
+      if(m.signalized && pedestrianSignal(m,sim.signalTime)!=='walk')return false;
       for(const other of sim.neighbors(...m.p)){
         if(other.kind==='pedestrian'||Math.abs(other.y-sim.city.roadElevation(m.road,...m.p))>2.6)continue;
         const ux=Math.sin(other.yaw),uz=Math.cos(other.yaw),dx=m.p[0]-other.x,dz=m.p[1]-other.z;

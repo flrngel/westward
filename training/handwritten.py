@@ -3,11 +3,13 @@
 # dependencies = ["Pillow>=10"]
 # ///
 """A camera-only lane-marking heuristic; edit policy() to try your own logic."""
+from contextlib import nullcontext
 import argparse
 import io
 from statistics import median
 
 from PIL import Image
+from recording import Recording
 from westward import Experiment, load_workers
 
 
@@ -37,11 +39,18 @@ if __name__ == "__main__":
     parser.add_argument("manifest")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--ticks", type=int, default=600, help="Episode time limit in physics ticks")
+    parser.add_argument("--record", help="New directory for camera JPEGs and accepted frame/action records")
     args = parser.parse_args()
     env = Experiment(load_workers(args.manifest)[0])
     row = env.reset(seed=args.seed, maxTicks=args.ticks, width=160, quality="atlas")
     total = 0.0
-    while not (row.terminated or row.truncated):
-        row = env.step(policy(row.observation), ticks=6)
-        total += row.reward
+    with Recording(args.record) if args.record else nullcontext() as recorder:
+        if recorder:
+            recorder.append(row)
+        while not (row.terminated or row.truncated):
+            action = policy(row.observation)
+            row = env.step(action, ticks=6)
+            if recorder:
+                recorder.append(row, action)
+            total += row.reward
     print(f"Episode {row.episode_id} | {row.frame} ticks | return {total:.3f} | {row.info.get('reason')}")

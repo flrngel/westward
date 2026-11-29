@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {WebSocketServer,WebSocket} from 'ws';
+import {spec} from '../src/experiment-spec.js';
 import {CAMERAS} from '../src/rig.js';
 const root=fileURLToPath(new URL('../dist/',import.meta.url));
 try{await stat(path.join(root,'index.html'));}catch{console.error('Build the simulator with npm run build first.');process.exit(1);}
@@ -45,10 +46,14 @@ const operatorServer=http.createServer(async(req,res)=>{
       res.writeHead(303,{'Set-Cookie':'ww_session='+session+'; Path=/; HttpOnly; SameSite=Strict','Location':'/','Referrer-Policy':'no-referrer','Cache-Control':'no-store'});return res.end();
     }
     if(!opAuth(req))return json(res,401,{error:'Use the operator link printed by npm start.'});
+    if(req.method==='GET'&&url.pathname==='/operator/experiment/spec')return json(res,200,spec);
     if(req.method==='POST'&&['/operator/experiment/reset','/operator/experiment/step'].includes(url.pathname)){
       const input=await body(req);
       try{return json(res,200,await requestHost('experiment:'+url.pathname.split('/').at(-1),input,60000));}
-      catch(error){return json(res,409,{error:error.message});}
+      catch(error){
+        const unavailable=/Renderer (timed out|disconnected|busy)|Open the operator simulator|Experiment busy/i.test(error.message);
+        return json(res,unavailable?503:409,{error:error.message});
+      }
     }
     if(url.pathname==='/operator/ready')return json(res,200,{ready:renderer?.readyState===WebSocket.OPEN});
     if(url.pathname==='/operator/connection')return json(res,200,{url:'http://'+agentHost+':'+agentPort,token:driver});

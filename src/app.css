@@ -41,3 +41,4 @@ dialog[data-panel=map]{width:min(680px,calc(100vw - 24px))}.map-toolbar{justify-
 #road-legs{margin-top:12px;font-size:14px}#road-legs summary{cursor:pointer;padding:6px 0;color:var(--ink)}
 #road-legs ol{max-height:190px;overflow:auto;padding-left:25px;line-height:1.6;margin:5px 0}#road-legs li{padding:2px 5px}#road-legs small{float:right;margin-left:12px;color:var(--muted);font:12px/1.8 var(--mono)}
 .clock-stack{display:grid;gap:2px}.clock-stack small{font:12px var(--mono);color:var(--muted);white-space:nowrap}
+.exp-pop{margin:0 0 18px}.exp-pop summary{font-size:15px;cursor:pointer}.exp-pop>label{display:flex;align-items:center;gap:6px;padding:10px 0}.exp-pop .exp-grid{grid-template-columns:repeat(3,1fr)}

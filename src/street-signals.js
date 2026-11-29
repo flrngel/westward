@@ -116,13 +116,13 @@ export class StreetSignals{
     if(reset||!this.center||Math.hypot(this.center[0]-sim.ego.x,this.center[1]-sim.ego.z)>65)this.rebuild(sim);
     const {lens,walk,hand}=this.batches;
     for(const h of this.heads){
-      const state=signalState(h.edge,sim.elapsed);
+      const state=signalState(h.edge,sim.signalTime);
       if(state===h.state)continue;h.state=state;
       colors.forEach((c,i)=>lens.setColorAt(h.index+i,this.color.setHex(c===state?lit[i]:dark[i])));
       lens.instanceColor.needsUpdate=true;
     }
     for(const c of this.crossings){
-      const phase=pedestrianSignal(c.mark,sim.elapsed);
+      const phase=pedestrianSignal(c.mark,sim.signalTime);
       const visible=phase==='clear'?(sim.elapsed%1<.5?'stop':'dark'):phase;
       if(visible===c.state)continue;c.state=visible;
       for(let i=c.index;i<c.index+2;i++){
