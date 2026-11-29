@@ -46,6 +46,11 @@ const operatorServer=http.createServer(async(req,res)=>{
     }
     if(!opAuth(req))return json(res,401,{error:'Use the operator link printed by npm start.'});
     if(url.pathname==='/operator/connection')return json(res,200,{url:'http://'+agentHost+':'+agentPort,token:driver});
+    if(url.pathname==='/operator/training'&&req.method==='GET'){
+      const after=Number(url.searchParams.get('after')||0),episode=url.searchParams.get('episode');
+      if(!Number.isSafeInteger(after)||after<0||after>Number.MAX_SAFE_INTEGER-250)return json(res,400,{error:'Invalid event cursor'});
+      return json(res,200,await requestHost('training',{episode,after}));
+    }
     if(url.pathname==='/operator/actors'&&req.method==='GET')return json(res,200,await requestHost('npc:list'));
     if(url.pathname==='/operator/intent'&&req.method==='POST')return json(res,200,await requestHost('npc:intent',await body(req)));
     if(req.method!=='GET')return json(res,404,{error:'Unknown operator endpoint'});
@@ -70,12 +75,12 @@ const agentServer=http.createServer(async(req,res)=>{
       const wanted=url.searchParams.has('cameras')?url.searchParams.get('cameras').split(','):ids;
       if(!wanted.length||wanted.length>8||wanted.some(id=>!ids.includes(id))||new Set(wanted).size!==wanted.length)return json(res,400,{error:'Unknown or duplicate vehicle camera'});
       const result=await requestHost('observe',wanted);
-      return json(res,200,{frame:result.frame,time:result.time,cameras:Object.fromEntries(wanted.map(id=>[id,result.cameras[id]]))});
+      return json(res,200,{episodeId:result.episodeId,frame:result.frame,time:result.time,cameras:Object.fromEntries(wanted.map(id=>[id,result.cameras[id]]))});
     }
     if(req.method==='GET'&&url.pathname==='/v1/sensors')return json(res,200,await requestHost('sensors',url.searchParams.get('profile')==='compact'));
     if(req.method==='GET'&&url.pathname==='/v1/telemetry'){
       const t=await requestHost('telemetry');
-      return json(res,200,Object.fromEntries(['frame','time','speedMps','steer','throttle','brake','gear','indicator','odometerM','damage','disabled'].map(k=>[k,t[k]])));
+      return json(res,200,Object.fromEntries(['frame','time','speedMps','steer','steeringWheelDeg','frontWheelDeg','yawRateRadS','throttle','brake','gear','indicator','odometerM','damage','disabled'].map(k=>[k,t[k]])));
     }
     if(req.method==='POST'&&url.pathname==='/v1/control'){
       const c=await body(req);

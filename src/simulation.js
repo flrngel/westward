@@ -1,3 +1,6 @@
+import {SafetyLog} from './safety-log.js';
+import {rememberPose,pedestrianContacts,updateInjuredPedestrian} from './pedestrian-contact.js';
+import {updateRack,groundMotion} from './steering.js';
 import { DrivingSurfaces } from './driving-surfaces.js';
 import { signalState } from './network.js';
 import { halfLength, TrafficGrid, populate, drive } from './traffic.js';
@@ -11,6 +14,7 @@ export class Simulation {
     this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
     this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
     this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
+    this.safety=new SafetyLog();
     this.surfaces=new DrivingSurfaces(data,city,net);
     this.reset('burnside','beaverton');
   }
@@ -19,15 +23,17 @@ export class Simulation {
   reset(origin,destination){
     this.origin=locations.find(p=>p.id===origin);
     this.destination=locations.find(p=>p.id===destination);
+    this.safety.begin(this);
     const start=this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0,
-      motion:'road',vy:0,pitch:0,roll:0,rollRate:0,damage:0};
+      wheelDeg:0,roadWheel:0,yawRate:0,sideSpeed:0,motion:'road',vy:0,pitch:0,roll:0,rollRate:0,damage:0};
     this.splash=null;this.failure=null;this.fall=null;this.inContact=false;this.railGaps=[];this.commandUntil=0;
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.seed=8421;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
     this.sources=null;this.feedAt=0;this.trafficUpdate();this.setDestination(destination);this.event('Driving session started');
   }
   setDestination(id){
     this.destination=locations.find(p=>p.id===id);
+    this.safety.current.destination=id;
     const end=this.net.spawn(this.destination);
     const e=this.ego.edge;
     if(e===end.edge && this.ego.t<=end.t){
@@ -52,7 +58,7 @@ export class Simulation {
     if(this.failure)return;
     const e=this.ego;
     this.failure={reason,at:this.elapsed};
-    e.motion='wrecked';e.damage=1;e.speed=e.vy=e.throttle=e.steer=0;e.brake=1;
+    e.motion='wrecked';e.damage=1;e.speed=e.vy=e.throttle=e.yawRate=e.sideSpeed=0;e.brake=1;
     this.actions=neutral();this.event(reason);
   }
   impact(speed,reason){
@@ -61,7 +67,7 @@ export class Simulation {
       e.collisions++;e.damage=clamp(e.damage+(Math.max(0,speed-3)/15)**2,0,1);
       this.cooldown=.65;this.event('Vehicle impact');
     }
-    this.inContact=true;e.speed=0;
+    this.inContact=true;e.speed=e.yawRate=e.sideSpeed=0;
     if(e.damage>=1||speed>=18)this.finish(reason);
   }
   enterWater(surface){
@@ -87,7 +93,7 @@ export class Simulation {
   }
   airborne(dt){
     const e=this.ego,oldY=e.y;
-    e.x+=Math.sin(e.yaw)*e.speed*dt;e.z+=Math.cos(e.yaw)*e.speed*dt;
+    e.x+=e.flightVx*dt;e.z+=e.flightVz*dt;e.yaw-=e.yawRate*dt;
     e.odometer+=Math.abs(e.speed)*dt;e.vy-=9.81*dt;e.y+=e.vy*dt;
     e.roll+=e.rollRate*dt;e.pitch=Math.min(1.05,e.pitch+.32*dt);
     const surface=this.surfaces.support(e.x,e.z,oldY+.05,e.yaw,e.edge,true);
@@ -113,7 +119,7 @@ export class Simulation {
     if(e.motion==='airborne'){this.airborne(dt);return;}
     if(this.mode==='agent'&&performance.now()>(this.commandUntil||0))this.actions={...neutral(),brake:1};
     const c=this.actions,wet=this.weather==='rain',rough=e.motion==='offroad';
-    e.steer=move(e.steer,c.steer,dt*2.4);e.throttle=c.throttle;e.brake=c.brake;e.indicator=c.indicator;
+    updateRack(e,c,dt);e.throttle=c.throttle;e.brake=c.brake;e.indicator=c.indicator;
     const ux=Math.sin(e.yaw),uz=Math.cos(e.yaw);
     const height=(x,z)=>rough?this.city.elevation(x,z):this.city.roadElevation(e.edge.road,x,z);
     const slope=(height(e.x+ux*1.4,e.z+uz*1.4)-height(e.x-ux*1.4,e.z-uz*1.4))/2.8;
@@ -125,9 +131,9 @@ export class Simulation {
     const drag=(e.gear==='N'?.08:.92*(1-e.throttle))+.0024*e.speed**2+e.brake*(wet?6.1:8.5)*grip+(rough?.55+Math.abs(e.speed)*.13:0);
     e.speed=e.gear==='P'?0:clamp(move(e.speed,0,drag*dt)+dir*drive*(1-e.brake)*dt,-8,52);
     if(Math.abs(e.speed)>.1&&c.brake<.9)e.speed-=9.81*Math.sin(Math.atan(clamp(slope,-.6,.6)))*dt;
-    if(Math.abs(e.speed)<.005)return;
-    const yaw=e.yaw-e.speed/2.875*Math.tan(e.steer*grip*(.57/(1+.022*Math.abs(e.speed))))*dt;
-    const x=e.x+Math.sin(yaw)*e.speed*dt,z=e.z+Math.cos(yaw)*e.speed*dt;
+    if(Math.abs(e.speed)<.005){e.yawRate=e.sideSpeed=0;return;}
+    const next=groundMotion(e,dt,grip*(wet?.68:.96));
+    const {x,z,yaw}=next;
     if(!this.surfaces.inBounds(x,z)){e.speed=0;return;}
     const nose=Math.sign(e.speed)*2.1,nx=x+Math.sin(yaw)*nose,nz=z+Math.cos(yaw)*nose;
     const tunnel=e.motion==='road'&&e.edge.road.tunnel;
@@ -135,9 +141,9 @@ export class Simulation {
       this.impact(Math.abs(e.speed),'Vehicle wrecked on impact');return;
     }
     const traffic=this.actors.find(a=>{
-      if(Math.abs(a.y-e.y)>2.8)return false;
+      if(a.kind==='pedestrian'||Math.abs(a.y-e.y)>2.8)return false;
       const dx=a.x-x,dz=a.z-z,along=dx*Math.sin(yaw)+dz*Math.cos(yaw),across=dx*Math.cos(yaw)-dz*Math.sin(yaw);
-      return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='pedestrian'||a.kind==='bike'?1.1:1.8);
+      return along*Math.sign(e.speed)>-.3 && Math.abs(along)<2.1+halfLength[a.kind]*Math.abs(Math.cos(a.yaw-yaw))+.45 && Math.abs(across)<(a.kind==='bike'?1.1:1.8);
     });
     if(traffic){
       const closing=Math.abs(e.speed-traffic.speed*Math.cos(traffic.yaw-yaw));
@@ -151,9 +157,10 @@ export class Simulation {
     }
     const surface=this.surfaces.support(x,z,e.y+1,yaw,e.edge);
     const oldY=e.y;this.inContact=false;
-    e.x=x;e.z=z;e.yaw=yaw;e.odometer+=Math.abs(e.speed)*dt;
+    e.odometer+=Math.hypot(x-e.x,z-e.z);e.x=x;e.z=z;e.yaw=yaw;e.yawRate=next.yawRate;e.sideSpeed=next.sideSpeed;
     if(oldY-surface.y>.55){
-      this.fall={from:oldY};e.motion='airborne';e.vy=clamp(e.speed*slope,-4,4);e.throttle=e.brake=0;
+      this.fall={from:oldY};e.flightVx=Math.sin(yaw)*e.speed-Math.cos(yaw)*e.sideSpeed;
+      e.flightVz=Math.cos(yaw)*e.speed+Math.sin(yaw)*e.sideSpeed;e.motion='airborne';e.vy=clamp(e.speed*slope,-4,4);e.throttle=e.brake=0;
       const lateral=Math.sin(yaw)*e.edge.uz-Math.cos(yaw)*e.edge.ux;
       e.rollRate=clamp(lateral*e.speed*.085,-.85,.85);this.event('Vehicle airborne');return;
     }
@@ -162,6 +169,8 @@ export class Simulation {
   }
   step(dt){
     if(this.paused)return;
+    rememberPose(this.ego);
+    for(const actor of this.actors)rememberPose(actor);
     this.elapsed+=dt;this.frame++;this.cooldown=Math.max(0,this.cooldown-dt);
     this.driveVehicle(dt);
     if(this.frame%24===1)this.trafficUpdate();
@@ -175,6 +184,7 @@ export class Simulation {
       }
     }
     for(const actor of this.actors)this.advanceActor(actor,dt);
+    pedestrianContacts(this,dt);
   }
   remaining(){
     if(this.arrived)return 0;
@@ -197,13 +207,14 @@ export class Simulation {
   neighbors(x,z){return this.grid.near(x,z);}
   // Policies can be async. Slow or disconnected policies fall back to lane following.
   setActorPolicy(id,policy){if(typeof policy==='function')this.policies.set(id,policy);else this.policies.delete(id);}
-  actorState(a){return {id:a.id,kind:a.kind,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.elapsed):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
+  actorState(a){return {id:a.id,kind:a.kind,condition:a.kind==='pedestrian'?(a.injury?.outcome??'walking'):undefined,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.elapsed):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
   applyIntent(a,intent){
-    if(!a||!intent)return;
+    if(!a||!intent||a.injury)return;
     if(a.plan && intent.turn && intent.turn!==a.intent?.turn){a.plan.length=0;a.decisionAt=0;}
     a.intent={pace:clamp(Number.isFinite(intent.pace)?intent.pace:1,0,1.35),turn:['left','right','straight'].includes(intent.turn)?intent.turn:null,until:this.elapsed+clamp(Number.isFinite(intent.seconds)?intent.seconds:4,.2,15)};
   }
   advanceActor(a,dt){
+    if(a.injury){updateInjuredPedestrian(a,this,dt);return;}
     if(a.intent && a.intent.until<this.elapsed)a.intent=null;
     const policy=this.policies.get(a.id);
     if(policy&&!a.pending && this.elapsed>=(a.askAt||0)){

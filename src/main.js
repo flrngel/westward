@@ -1,5 +1,6 @@
 import './app.css';
 import {createIcons,Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map as MapIcon,X} from 'lucide';
+import {WHEEL_LOCK} from './steering.js';
 import {CAMERAS} from './rig.js';
 import {splashAudio} from './splash.js';
 import {Graphics} from './graphics.js';
@@ -11,7 +12,7 @@ import {agentBridge} from './agent.js';
 import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
 
 const playSplash=splashAudio();
-let lastSplash=null;
+let lastSplash=null,lastSafetyEvent=null,wheelGrip=null;
 const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map:MapIcon,X};
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
 const iconize=()=>createIcons({icons});
@@ -23,7 +24,7 @@ const weatherNames={clear:'Clear',rain:'Rain',dusk:'Dusk'};
 const time=value=>[Math.floor(value/3600),Math.floor(value/60)%60,Math.floor(value)%60].map(n=>String(n).padStart(2,'0')).join(':');
 function toast(text){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').classList.add('show');toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2200);}
 function show(title,content,type){
-  keys.clear();modal=type;$('modal-title').textContent=title;$('modal-body').innerHTML=content;
+  keys.clear();wheelGrip=null;modal=type;$('modal-title').textContent=title;$('modal-body').innerHTML=content;
   if(!dialog.open)dialog.showModal();iconize();
 }
 function close(){dialog.close();}
@@ -52,7 +53,7 @@ function agentDialog(){
   const connected=!!bridge.state.connected;
   const http=connected?'<p>Use this endpoint to read vehicle camera frames from an external driver.</p><pre id="agent-url"></pre><button class="tool-btn" id="copy-key">Copy driver token</button>':'<p class="muted">To connect a Python or HTTP driver, run <code>npm start</code> in the repository. You can also load a JavaScript policy in this browser.</p>';
   const policyPicker='<button class="tool-btn" id="choose-policy" type="button">Choose policy file (.js)</button> <a href="/brake-policy.js" download="brake-policy.js" style="color:var(--orange)">Download example braking policy</a><input hidden id="policy-file" type="file" accept=".js,text/javascript"><p id="peer-name" class="muted" role="status"></p>';
-  show('AI driver',select('Driving mode','driver-mode',[['manual','Manual · keyboard'],['agent','AI · cameras only'],['instrumented','AI · cameras + instruments']],sim.mode==='agent'&&bridge.state.instruments?'instrumented':sim.mode)+http+'<p style="margin-top:16px">Browser policies receive eight camera images. For the local model and vehicle instruments, select cameras + instruments and run the external driver.</p>'+policyPicker+'<button class="primary" id="agent-apply">Apply</button>','agent');
+  show('AI driver',select('Driving mode','driver-mode',[['manual','Manual · wheel or keyboard'],['agent','AI · cameras only'],['instrumented','AI · cameras + instruments']],sim.mode==='agent'&&bridge.state.instruments?'instrumented':sim.mode)+http+'<p style="margin-top:16px">Browser policies receive eight camera images. For the local model and vehicle instruments, select cameras + instruments and run the external driver.</p>'+policyPicker+'<button class="primary" id="agent-apply">Apply</button>','agent');
   const picker=$('policy-file');
   const currentPolicy=bridge.state.peer?'Loaded: '+bridge.state.peer:'No policy loaded.';
   $('peer-name').textContent=currentPolicy;
@@ -71,7 +72,7 @@ function agentDialog(){
   };
 }
 function help(){
-  const controls=[['Accelerate','W / ↑'],['Steer','A · D / ← · →'],['Brake','S / ↓ / Space'],['Shift gear when stopped','P · R · N · 1 (D)'],['Turn signals','Q / E'],['Switch between overhead and vehicle views','V'],['Overhead view','B'],['Select a camera','Click a camera feed'],['Orbit / zoom','Drag / scroll']];
+  const controls=[['Accelerate','W / ↑'],['Turn the steering wheel','Hold A / D or ← / →'],['Analog steering','Drag the steering wheel'],['Brake','S / ↓ / Space'],['Shift gear when stopped','P · R · N · 1 (D)'],['Turn signals','Q / E'],['Switch between overhead and vehicle views','V'],['Overhead view','B'],['Select a camera','Click a camera feed'],['Orbit / zoom','Drag / scroll']];
   show('Driving controls','<dl class="control-list">'+controls.map(([k,v])=>'<div><dt>'+k+'</dt><dd><kbd>'+v+'</kbd></dd></div>').join('')+'</dl>','help');
 }
 function feeds(){
@@ -87,7 +88,7 @@ function feeds(){
 function toggleView(){gfx.mode=gfx.mode==='sensor'?'top':'sensor';refresh();}
 function topView(){gfx.mode='top';refresh();}
 function reset(origin=sim.origin.id,destination=sim.destination.id){
-  keys.clear();indicator='off';sim.reset(origin,destination);sim.setMode('manual');bridge.unload();gfx.mode='top';lastMap=null;sim.paused=false;refresh();
+  keys.clear();wheelGrip=null;contactCount=0;lastSafetyEvent=null;indicator='off';sim.reset(origin,destination);sim.setMode('manual');bridge.unload();gfx.mode='top';lastMap=null;sim.paused=false;refresh();
 }
 function turnInstruction(turn){
   if(!turn)return '';
@@ -97,7 +98,13 @@ function turnInstruction(turn){
 }
 function refresh(){
   if(!sim)return;
-  const e=sim.ego,deg=Math.round(e.steer*(.57/(1+.022*Math.abs(e.speed)))*180/Math.PI);
+  const e=sim.ego,deg=Math.round(e.roadWheel*180/Math.PI);
+  const wheel=Math.round(e.wheelDeg),counts=sim.safety.current.counts,incident=sim.safety.lastEgoEvent;
+  $('wheel-degrees').textContent=wheel+'°';$('wheel-input').setAttribute('aria-valuenow',wheel);
+  $('wheel-input').setAttribute('aria-disabled',String(sim.mode!=='manual'||sim.disabled||sim.paused));
+  $('people-hit').textContent=counts.peopleHit;$('knockdowns').textContent=counts.knockdowns;$('fatalities').textContent=counts.fatalities;
+  const outcomes={stumble:'Stumbled',fallen:'Knocked down',fatal:'Fatality'};
+  $('contact-status').textContent=incident?outcomes[incident.outcome]+' · '+incident.pedestrianId+' · '+time(incident.time):'No pedestrian contacts this drive.';
   $('clock').textContent=time(sim.elapsed);$('speed').textContent=Math.round(Math.abs(e.speed)*MPH);
   $('limit').textContent=e.motion==='road'?speedLimit(e.edge.road):'—';$('steer').textContent=deg+'°';$('throttle').textContent=Math.round(e.throttle*100)+'%';$('brake').textContent=Math.round(e.brake*100)+'%';
   $('throttle-bar').style.width=e.throttle*100+'%';$('brake-bar').style.width=e.brake*100+'%';$('steer-bar').style.left=(e.steer<0?50+e.steer*50:50)+'%';$('steer-bar').style.width=Math.abs(e.steer)*50+'%';
@@ -126,6 +133,16 @@ function refresh(){
   const pauseLabel=sim.paused?'Resume':'Pause';if($('pause').textContent!==pauseLabel){$('pause').innerHTML=icon(sim.paused?'play':'pause')+'<span>'+pauseLabel+'</span>';iconize();}
 }
 function attach(){
+  attachWheel();
+  $('export-safety').onclick=async()=>{
+    const button=$('export-safety');button.disabled=true;
+    try{
+      sim.safety.checkpoint(sim.frame,sim.elapsed);
+      const report=await sim.safety.export(),file=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='westward-pedestrian-incidents.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch{toast('Incident export failed. Try again.');}finally{button.disabled=false;}
+  };
   $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();topView();};$('nav-settings').onclick=settings;$('nav-agent').onclick=agentDialog;
   $('restart-drive').onclick=()=>reset();
   $('reset').onclick=()=>{reset();toast('Session restarted at the starting point.');};
@@ -152,21 +169,44 @@ function attach(){
     if(['KeyQ','KeyE'].includes(ev.code)){const side=ev.code==='KeyQ'?'left':'right';indicator=indicator===side?'off':side;toast(indicator==='off'?'Turn signals off':side==='left'?'Left turn signal':'Right turn signal');}
     if(ev.code==='Digit1')sim.setGear('D');if(['KeyP','KeyR','KeyN'].includes(ev.code))sim.setGear(ev.code[3]);
   });
-  document.addEventListener('keyup',ev=>keys.delete(ev.code));window.addEventListener('blur',()=>keys.clear());
+  document.addEventListener('keyup',ev=>keys.delete(ev.code));window.addEventListener('blur',()=>{keys.clear();wheelGrip=null;});
   for(const b of document.querySelectorAll('[data-key]')){
     b.onpointerdown=ev=>{ev.preventDefault();b.setPointerCapture(ev.pointerId);keys.add(b.dataset.key);};b.onlostpointercapture=()=>keys.delete(b.dataset.key);
   }
   gfx.attachOrbit($('scene'));new ResizeObserver(()=>{gfx.resize();lastMap=null;}).observe($('scene'));
 }
+function attachWheel(){
+  const el=$('wheel-input');
+  const angle=ev=>{
+    const r=el.getBoundingClientRect();
+    return Math.atan2(ev.clientY-r.top-r.height/2,ev.clientX-r.left-r.width/2);
+  };
+  const active=()=>sim.mode==='manual'&&!sim.disabled&&!sim.paused;
+  el.onpointerdown=ev=>{
+    if(!active()||wheelGrip||ev.button!==0)return;
+    ev.preventDefault();el.focus({preventScroll:true});el.setPointerCapture(ev.pointerId);
+    wheelGrip={id:ev.pointerId,last:angle(ev),target:sim.ego.wheelDeg};
+  };
+  el.onpointermove=ev=>{
+    if(!wheelGrip||wheelGrip.id!==ev.pointerId)return;
+    const current=angle(ev),delta=current-wheelGrip.last;
+    wheelGrip.target=Math.max(-WHEEL_LOCK,Math.min(WHEEL_LOCK,wheelGrip.target+Math.atan2(Math.sin(delta),Math.cos(delta))*180/Math.PI));
+    wheelGrip.last=current;
+  };
+  el.onlostpointercapture=()=>{wheelGrip=null;};
+  el.onkeydown=ev=>{if(active()&&ev.code==='Home'){ev.preventDefault();keys.add('Home');}};
+}
 function controls(){
   const has=(...codes)=>codes.some(k=>keys.has(k));
-  sim.actions={steer:+has('KeyD','ArrowRight')-+has('KeyA','ArrowLeft'),throttle:+has('KeyW','ArrowUp'),brake:+has('KeyS','ArrowDown','Space'),indicator};
+  const steering=wheelGrip?{steer:wheelGrip.target/WHEEL_LOCK}:has('Home')?{steer:0}:{steerKeys:+has('KeyD','ArrowRight')-+has('KeyA','ArrowLeft')};
+  sim.actions={...steering,throttle:+has('KeyW','ArrowUp'),brake:+has('KeyS','ArrowDown','Space'),indicator};
 }
 function loop(now){
   const elapsed=prevTime?Math.min(.20,(now-prevTime)/1000):0;prevTime=now;
   if(sim.mode==='manual'&&!sim.disabled)controls();accumulator+=elapsed;
   while(accumulator>=1/60){sim.step(1/60);accumulator-=1/60;}
   if(sim.splash!==lastSplash){lastSplash=sim.splash;if(lastSplash)playSplash(lastSplash.strength);}
+  $('wheel-input').firstElementChild.style.transform='rotate('+sim.ego.wheelDeg+'deg)';
   gfx.update(sim);const [u,v]=gfx.draw(sim);
   const north=gfx.mode==='orbit'?gfx.azimuth:sim.ego.yaw-Math.PI-(gfx.mode==='sensor'?gfx.selected.yaw*Math.PI/180:0);
   compass.style.transform='rotate('+north+'rad)';
@@ -177,7 +217,10 @@ function loop(now){
     thumb++;lastPulse=now;
   }
   if(now-uiAt>160){
-    if(!sim.failure&&sim.ego.collisions>contactCount)toast('Collision detected. Vehicle stopped.');
+    const incident=sim.safety.lastEgoEvent;
+    if(incident&&incident!==lastSafetyEvent){toast('Pedestrian contact · '+({stumble:'stumbled',fallen:'knocked down',fatal:'fatality'}[incident.outcome]));}
+    else if(!sim.failure&&sim.ego.collisions>contactCount)toast('Vehicle impact.');
+    lastSafetyEvent=incident;
     contactCount=sim.ego.collisions;refresh();uiAt=now;
   }
   requestAnimationFrame(loop);
