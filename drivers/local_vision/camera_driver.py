@@ -8,6 +8,7 @@ from statistics import median
 import argparse
 import io
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -16,11 +17,13 @@ from mlx_vlm import load
 from PIL import Image, ImageDraw
 
 if __package__:
-    from .road_perception import RoadPerception, FOCAL, HORIZON, CAMERA_HEIGHT
+    from .road_perception import RoadPerception, FOCAL, HORIZON, CAMERA_HEIGHT, FORWARD_RANGE_M, CAMERA_TO_BUMPER_M
+    from .cruise import DEFAULT_MAX_MPH, MPS_PER_MPH, VisualLead, following_target, mph_setting, stopping_speed
     from .drive import MODEL, REVISION
     from .recovery import ReverseRecovery
 else:
-    from road_perception import RoadPerception, FOCAL, HORIZON, CAMERA_HEIGHT
+    from road_perception import RoadPerception, FOCAL, HORIZON, CAMERA_HEIGHT, FORWARD_RANGE_M, CAMERA_TO_BUMPER_M
+    from cruise import DEFAULT_MAX_MPH, MPS_PER_MPH, VisualLead, following_target, mph_setting, stopping_speed
     from drive import MODEL, REVISION
     from recovery import ReverseRecovery
 
@@ -61,9 +64,19 @@ def people_view(front):
     return view
 
 
+# A separate centre crop lets D1 distinguish open pavement from a nearby
+# vehicle without the opposite lanes and the three smaller images dominating.
+LANE_SCENE = {"pace": {"type": "choice", "instructions": "What is in the middle of this photograph?",
+    "criteria": {"proceed": "Empty road surface with lane markings.",
+                 "follow": "The rear window, tires and bumper of a car.",
+                 "stop": "A person walking or riding a bicycle."}}}
+
+
 class CameraDriver:
-    def __init__(self, model):
+    def __init__(self, model, max_mph=DEFAULT_MAX_MPH):
         self.model = model
+        self.cruise = min(mph_setting(max_mph) * MPS_PER_MPH, stopping_speed(FORWARD_RANGE_M - CAMERA_TO_BUMPER_M))
+        self.lead = VisualLead()
         self.recovery = ReverseRecovery()
         self.road = RoadPerception()
         self.speed = 0.
@@ -78,10 +91,15 @@ class CameraDriver:
             with Image.open(io.BytesIO(cameras[name])) as image:
                 if index == 0:
                     forward_view = people_view(image)
+                    w, h = image.size
+                    lane_view = image.crop((w*.297, h*.431, w*.703, h*.819)).resize((448, 236), Image.Resampling.BILINEAR)
                 size = (480, 270) if index == 0 else (160, 90)
                 xy = (0, 0) if index == 0 else ((index - 1) * 160, 270)
                 sheet.paste(image.resize(size, Image.Resampling.BILINEAR), xy)
         answers = self.model.system_one(PROMPT, QUESTIONS, media=[sheet])["answers"]
+        wide_pace = answers["pace"]
+        answers["pace"] = self.model.system_one("Identify the contents of this cropped forward road image.",
+                                                 LANE_SCENE, media=[lane_view])["answers"]["pace"]
         pace, steer = answers["pace"]["choice"], answers["steering"]["choice"]
         person = self.model.system_one("Forward vehicle camera. Cyan marks show the two edges of the car's straight-ahead path.",
                                        PEOPLE, media=[forward_view])["answers"]["path"]
@@ -99,36 +117,45 @@ class CameraDriver:
         if valid:
             estimate = max(0., median(valid))
             self.speed += max(-.7, min(1.5, .65 * (estimate - self.speed)))
-        gap = cues["obstacleM"]
-        target = {"proceed": 5., "follow": 3.4, "stop": 0.}[pace]
-        reason = "clear"
-        stop_gap = 6. + self.speed*.55 + self.speed**2/8
-        if person["choice"] == "occupied" and (person["confidence"] >= .55 or (gap is not None and gap < 18)):
-            target, reason = 0., "person in path"
-        elif gap is not None and gap < stop_gap:
-            target, reason = 0., "occupied stopping distance"
-        elif pace == "stop":
-            reason = "model stop"
+        # Camera depth is measured from the windshield; the bumper is 1.67 m ahead.
+        distance = cues["obstacleM"]
+        gap, lead_speed = self.lead.update(time, max(0., distance-CAMERA_TO_BUMPER_M) if distance is not None else None, self.speed)
+        visual_steer = cues["steer"]
+        target, reason = self.cruise, "open lane"
+        if visual_steer is None:
+            visual_steer = {"straight": 0., "left": -.085, "right": .085}[steer]
+            target, reason = min(target, 12*MPS_PER_MPH), "lane markings uncertain"
         else:
-            if person["choice"] == "nearby":
-                target = min(target, 3.5)
-            if gap is not None:
-                target = min(target, max(0., (gap-6.)/2.))
-        if target == 0:
+            curvature = abs(math.tan(math.radians(visual_steer*450/14.5))/2.8)
+            target = min(target, math.sqrt(2.2/max(.001,curvature)))
+        if gap is not None:
+            following = following_target(target, self.speed, lead_speed, gap)
+            if following < target:
+                target, reason = following, "follow visual gap"
+        elif pace == "follow" or wide_pace["choice"] == "follow":
+            target, reason = min(target, self.cruise*.70), "lead visible; range uncertain"
+        if person["choice"] == "nearby":
+            target = min(target, 12*MPS_PER_MPH)
+        occupied = person["choice"] == "occupied" and (person["confidence"] >= .55 or (gap is not None and gap < 18))
+        if occupied or (pace == "stop" and answers["pace"]["confidence"] >= .65) or wide_pace["choice"] == "stop":
+            target, reason = 0., "person in path" if occupied else "model stop"
+        elif gap is not None and (gap < 2.7 + .45*self.speed + max(0., self.speed**2-lead_speed**2)/10.
+                                  or (lead_speed < .75 and gap < 3.8)):
+            target, reason = 0., "braking clearance"
+        if target <= .05:
+            target = 0.
             self.hold_until = time + .65
         elif time < self.hold_until:
             target, reason = 0., "confirm clearance"
-        visual_steer = cues["steer"]
-        if visual_steer is None:
-            target = min(target, 2.3)
-            visual_steer = {"straight": 0., "left": -.085, "right": .085}[steer]
-        demand = 1.2*(target-self.speed) + .85
+        demand = 1.15*(target-self.speed) + .72 + .0024*self.speed**2
         forward = dict(gear="D", steer=round(visual_steer, 4),
-                       throttle=round(min(.58, max(0., demand/5.6)), 4) if target else 0.,
-                       brake=round(min(.85, max(0., -demand/7.)), 4) if target else .85)
+                       throttle=round(min(.74, max(0., demand/5.6)), 4) if target else 0.,
+                       brake=round(min(.95, max(0., -demand/7.)), 4) if target else .85)
         action, recovery = self.recovery.command(time, cameras, forward, self.model)
         self.last_action = action
         return action, {"answers": answers, "person": person, "camera": cues, "estimatedSpeedMps": self.speed, "targetMps": target,
+                        "widePace": wide_pace, "leadGapM": gap, "leadSpeedMps": lead_speed,
+                        "targetMph": target/MPS_PER_MPH, "estimatedSpeedMph": self.speed/MPS_PER_MPH,
                         "reason": reason, "recovery": recovery}
 
 
@@ -137,9 +164,10 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--seed", type=int, default=8421)
     parser.add_argument("--ticks", type=int, default=2400)
+    parser.add_argument("--max-mph", type=mph_setting, default=DEFAULT_MAX_MPH, help="Scenario cruise ceiling in mph (default 30)")
     args = parser.parse_args()
     path = snapshot_download(MODEL, revision=REVISION, allow_patterns=["*.safetensors", "*.json", "*.jinja"])
-    policy = CameraDriver(load(path)[0])
+    policy = CameraDriver(load(path)[0], args.max_mph)
     env = Experiment(load_workers(args.manifest)[0])
     row = env.reset(seed=args.seed, origin="burnside", destination="nike", density="city",
                     cameras=CAMERAS, quality="studio", width=640, maxTicks=args.ticks)

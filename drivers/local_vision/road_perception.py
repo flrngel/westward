@@ -9,6 +9,8 @@ WIDTH, HEIGHT = 320, 180
 FOCAL = WIDTH / (2 * math.tan(math.radians(50 / 2)))
 HORIZON = HEIGHT / 2 - FOCAL * math.tan(math.radians(1.5))
 CAMERA_HEIGHT = 1.36
+FORWARD_RANGE_M = 50.
+CAMERA_TO_BUMPER_M = 1.67
 ROWS = np.arange(HEIGHT)
 DEPTH = FOCAL * CAMERA_HEIGHT / np.maximum(1., ROWS - HORIZON)
 # X grows toward the driver's right. Geometry is approximate on grades.
@@ -74,7 +76,7 @@ def visible_obstacle(lab, reference):
     foreign = (color > 7) | (dl < -21) | (dl > 31)
     # Separate thin paint from vertical objects; legs and wheels may be thin
     # at distance, so test the component's size in projected metres below.
-    near = (DEPTH > 2.4) & (DEPTH < 32)
+    near = (DEPTH > 2.4) & (DEPTH < FORWARD_RANGE_M)
     paint = longitudinal_paint(dl, near)
     mask = foreign & ~(paint & (dl > 5)) & near[:, None] & (np.abs(GROUND_X) < 2.15)
     n, labels, boxes, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)

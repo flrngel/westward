@@ -12,6 +12,11 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+if __package__:
+    from .cruise import MPS_PER_MPH
+else:
+    from cruise import MPS_PER_MPH
+
 BG, PANEL, INK, MUTED, LINE = "#111820", "#1a252e", "#f3f5f2", "#adbac4", "#354551"
 GREEN, AMBER, RED = "#65dbb0", "#f9c771", "#ff8a80"
 OTHER_VIEWS = ["front-wide", "front-narrow", "left-pillar", "right-pillar", "left-repeater", "right-repeater", "rear"]
@@ -75,7 +80,7 @@ def panel(root, row, overhead):
     label(1302,397,maneuver,23)
     label(1302,427,"Brake override" if row["guard"] else "Recovery" if phase!="drive" else "Within lane",15,RED if row["guard"] else MUTED)
     draw.line((1057,457,1546,457),fill=LINE)
-    for x, name, value in [(1057,"SPEED",f'{ego["speedMps"]*3.6:.1f} km/h'),
+    for x, name, value in [(1057,"SPEED",f'{ego["speedMps"]/MPS_PER_MPH:.1f} mph'),
                             (1230,"ODOMETER",f'{ego["odometerM"]:.1f} m'),
                             (1399,"LEAD GAP",f'{lead["gapM"]:.1f} m' if lead else ">35 m")]:
         label(x,477,name,15,MUTED,True)

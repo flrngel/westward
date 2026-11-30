@@ -19,8 +19,10 @@ from mlx_vlm import load
 from PIL import Image
 
 if __package__:
+    from .cruise import DEFAULT_MAX_MPH, MPS_PER_MPH, following_target, mph_setting
     from .recovery import ReverseRecovery
 else:
+    from cruise import DEFAULT_MAX_MPH, MPS_PER_MPH, following_target, mph_setting
     from recovery import ReverseRecovery
 
 MODEL = "LiquidAI/d1-2B-MLX-4bit"
@@ -97,7 +99,7 @@ def model_input(sample, rig, prior_telemetry):
             f'Frame {sample["frame"]} at {sample["time"]:.1f}s, {vehicle["motion"]}, gear {vehicle["gear"]}. '
             f'Steer {vehicle["steer"]:.2f}, wheel {vehicle["steeringWheelDeg"]:.1f} deg, tires {vehicle["frontWheelDeg"]:.1f} deg, '
             f'yaw {vehicle["yawRateRadS"]:.2f} rad/s; pitch/roll {vehicle["pitchDeg"]:.1f}/{vehicle["rollDeg"]:.1f} deg, '
-            f'roll rate {vehicle["rollRateRadS"]:.2f}, lateral/vertical {vehicle["lateralMps"]:.2f}/{vehicle["verticalMps"]:.2f} m/s. '
+            f'roll rate {vehicle["rollRateRadS"]:.2f}, lateral/vertical {vehicle["lateralMps"]/MPS_PER_MPH:.2f}/{vehicle["verticalMps"]/MPS_PER_MPH:.2f} mph. '
             f'Acceleration {accel:.1f} m/s2. Gas/brake {vehicle["throttle"]:.2f}/{vehicle["brake"]:.2f}, indicator {vehicle["indicator"]}. '
             f'Odometer {vehicle["odometerM"]:.1f} m; damage {vehicle["damage"]:.2f}, disabled {vehicle["disabled"]}, collisions {vehicle["collisions"]}. '
             f'GPS {vehicle["latitude"]:.5f},{vehicle["longitude"]:.5f} at {vehicle["altitudeM"]:.1f} m, heading {vehicle["headingDeg"]:.1f}. '
@@ -110,24 +112,24 @@ def model_input(sample, rig, prior_telemetry):
     lead = sample["surroundings"]["lead"]
     speed = vehicle["speedMps"]
     if lead:
-        motion = "stationary" if abs(lead["speedMps"]) < .35 else f'moving at {lead["speedMps"]*3.6:.0f} km/h'
+        motion = "stationary" if abs(lead["speedMps"]) < .35 else f'moving at {lead["speedMps"]/MPS_PER_MPH:.0f} mph'
         distance = f'The front bumper measures a {lead["kind"]} {lead["gapM"]:.1f} metres directly ahead in our lane. It is {motion}.'
     else:
         distance = "The front bumper detects no lane obstacle within 35 metres."
-    text += f"\nCurrent ego speed: {speed*3.6:.1f} km/h. {distance}"
+    text += f"\nCurrent ego speed: {speed/MPS_PER_MPH:.1f} mph. {distance}"
     return text, images, jpegs
 
 
-def controls(sample, answers, max_kph):
+def controls(sample, answers, max_mph):
     ego, nav, env = sample["telemetry"], sample["navigation"], sample["surroundings"]
     pace, line = answers["pace"]["choice"], answers["line"]["choice"]
     speed = max(0, ego["speedMps"])
-    target = min(max_kph / 3.6, (nav["speedLimitMph"] or 0) * .44704)
+    target = min(max_mph, nav["speedLimitMph"] or 0)*MPS_PER_MPH
     lead = env["lead"]
-    if pace == "follow":
-        target *= .65
-        if lead:
-            target = min(target, max(0, lead["speedMps"] + .45 * (lead["gapM"] - 4)))
+    if lead:
+        target = following_target(target, speed, max(0., lead["speedMps"]), lead["gapM"])
+    elif pace == "follow":
+        target *= .70
     if pace == "stop":
         target = 0
 
@@ -204,7 +206,7 @@ def run(args):
             before = time.monotonic()
             result = model.system_one(state, QUESTIONS, media=images)
             infer_ms = 1000 * (time.monotonic() - before)
-            command, target, guard = controls(sample, result["answers"], args.max_kph)
+            command, target, guard = controls(sample, result["answers"], args.max_mph)
             recovery_info = {"phase": "drive"}
             if sample["telemetry"]["motion"] == "road" and not sample["navigation"]["arrived"] and (
                     sample["telemetry"]["gear"] == "D" or recovery.phase != "drive"):
@@ -228,7 +230,7 @@ def run(args):
             now = time.monotonic()
             choices = {key: result["answers"][key]["choice"] for key in QUESTIONS}
             ego = sample["telemetry"]
-            print(f'{sample["frame"]:6} {ego["odometerM"]:6.1f}m  {ego["speedMps"]*3.6:4.1f}km/h  '
+            print(f'{sample["frame"]:6} {ego["odometerM"]:6.1f}m  {ego["speedMps"]/MPS_PER_MPH:4.1f} mph  '
                   f'{choices["pace"]}/{choices["line"]}  brake={command["brake"]:.2f}  '
                   f'{(now-begin)*1000:.0f}ms  {guard or ""}', flush=True)
             if log:
@@ -260,13 +262,16 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:4174")
-    parser.add_argument("--max-kph", type=float, default=15, help="Simulator speed ceiling (default 15 km/h)")
+    speed = parser.add_mutually_exclusive_group()
+    speed.add_argument("--max-mph", type=mph_setting, default=DEFAULT_MAX_MPH, help="Cruise ceiling in mph (default 30); also obeys the simulator limit")
+    speed.add_argument("--max-kph", type=mph_setting, help=argparse.SUPPRESS)
     parser.add_argument("--seconds", type=float, help="Stop after this many wall seconds, excluding warmup")
     parser.add_argument("--record", type=Path, help="Create a new directory for JPEGs and accepted decisions")
     args = parser.parse_args()
-    if not math.isfinite(args.max_kph) or args.max_kph <= 0 or (args.seconds is not None and
-            (not math.isfinite(args.seconds) or args.seconds <= 0)):
-        parser.error("Speed and duration must be positive finite numbers")
+    if args.max_kph is not None:
+        args.max_mph = args.max_kph/1.609344
+    if args.seconds is not None and (not math.isfinite(args.seconds) or args.seconds <= 0):
+        parser.error("Duration must be positive and finite")
     try:
         run(args)
     except KeyboardInterrupt:

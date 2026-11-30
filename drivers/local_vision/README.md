@@ -7,12 +7,14 @@ This Apple Silicon driver uses the official 1.35 GB Liquid AI d1-2B MLX 4-bit ch
 Start a local browser worker using the [worker setup](../../training/README.md), then run:
 
 ```sh
-uv run --python 3.12 drivers/local_vision/camera_driver.py /tmp/westward-workers.json --seed 8421 --ticks 2400
+uv run --python 3.12 drivers/local_vision/camera_driver.py /tmp/westward-workers.json --seed 8421 --ticks 2400 --max-mph 30
 ```
 
-The policy makes a decision every 12 physics ticks (0.2 simulated seconds). D1-2B reads the four exterior cameras, then inspects a larger forward image for pedestrians and cyclists. Marks on that image project the width of the driving path from the camera mount geometry. A second check looks for objects within braking distance. The controller uses visible lane paint to steer and tracks movement of road texture across the cameras to regulate speed. When it yields, it waits for sustained clearance before accelerating. These checks use RGB pixels, known camera calibration, simulation time and previously issued controls.
+The policy makes a decision every 12 physics ticks (0.2 simulated seconds). D1-2B reads four exterior cameras, checks a crop of the ego lane for open pavement or a lead vehicle, and checks the larger forward image for pedestrians and cyclists. The wide view can request a stop independently. Marks on that image project the width of the driving path from the camera mount geometry. A second check looks for objects within braking distance. The controller uses visible lane paint to steer and tracks movement of road texture across the cameras to regulate speed. When it yields, it waits for sustained clearance before accelerating. These checks use RGB pixels, known camera calibration, simulation time and previously issued controls.
 
-The JSONL output includes the model choices, estimated speed, visual obstacle range, reason for braking, and accepted command interval. Range and speed estimates assume a locally flat road. Weak road texture, occlusion and missing markings can reduce their accuracy.
+Set `--max-mph` to the appropriate ceiling for the scenario (default 30 mph). The camera-only policy has no speed-sign reader. It estimates bumper clearance and relative speed from successive images, accelerates on clear straight lanes, and reduces its target in bends, near people, or when lane markings disappear. The detector looks up to 50 m ahead. The cruise target is bounded by the distance needed to stop within that range.
+
+The JSONL output includes the lane-crop decision, the wide-view decision (`widePace`), estimated speed and target in mph, estimated lead speed, visual gap, braking reason and accepted command interval. The machine-facing speed fields ending in `Mps` use metres per second. Range and speed estimates assume a locally flat road. Weak road texture, occlusion and missing markings can reduce their accuracy.
 
 If forward throttle produces stationary road features in both the front and rear views for three seconds, the controller can inspect the rear camera and briefly reverse. It checks for clearance before moving forward again. The instrumented driver also supports this reverse recovery.
 
@@ -23,6 +25,29 @@ uv run --python 3.12 scripts/check-camera-crossing.py
 ```
 
 On the 40-second Burnside-to-Nike city run (seed 8421, Studio, 640-pixel cameras), version 0.10.1 recorded three collisions and 97.2 m of route progress. Version 0.10.2 recorded zero collisions and 184.1 m. Both runs had zero pedestrian contacts. In the separate 12-second paused-crossing regression, 0.10.1 knocked down the pedestrian; 0.10.2 remained stopped while the person paused, then resumed with zero contacts. These are simulated encounters with a fixed seed.
+
+## Urban cruise benchmark
+
+The original camera controller capped open-road cruise at 11.2 mph and treated visual obstacle range as a single-frame measurement. The new controller uses a 2.2-second following target at urban speeds and four seconds for cruise targets over 30 mph. It also evaluates whether there is room to brake if the vehicle ahead stops. These choices draw on Oregon's following-distance guidance and car-following research that models both gap and closing speed. Openpilot users also describe late braking and slow queue departures as separate problems worth observing. [Oregon Driver Manual](https://www.oregon.gov/odot/dmv/pages/online_manual/study-section_2.aspx) · [Enhanced Intelligent Driver Model](https://arxiv.org/abs/0912.3613) · [openpilot field report](https://github.com/commaai/openpilot/issues/523)
+
+The 36-second Burnside Bridge recording starts from the same westbound lane, with seed 8421, 132 actors and a scenario ceiling of 30 mph. The table uses the simulator measurements at the end of each 0.2-second control interval.
+
+| Measurement | 0.11.1 | 0.12.0 |
+|---|---:|---:|
+| Peak vehicle speed | 12.9 mph | 29.9 mph |
+| Time to travel 100 m (328 ft) | 26.4 s | 15.6 s |
+| Total distance | 332 ft | 369 ft |
+| Collisions / pedestrians hit | 0 / 0 | 0 / 0 |
+| Model choices, proceed / follow | 180 / 0 | 35 / 145 |
+
+The car finished stopped behind traffic. This test covers the bridge approach and queue. To reproduce the recording, start `npm run dev` and run:
+
+```sh
+uv run --python 3.12 scripts/record-burnside-drive.py /tmp/westward-bridge-run
+uv run --python 3.12 drivers/local_vision/render_burnside.py /tmp/westward-bridge-run /tmp/westward-bridge-run.mp4
+```
+
+The video shows camera images, model decisions, applied controls and the operator's measured vehicle speed. Only the camera images and simulation clock are passed to the driving policy.
 
 ## Drive
 
@@ -41,7 +66,7 @@ npm start
 WESTWARD_AGENT_TOKEN="$(pbpaste)" uv run --python 3.12 drivers/local_vision/drive.py
 ```
 
-The first run downloads the pinned weights. Later runs can use the Hugging Face cache with `HF_HUB_OFFLINE=1`. Keep the simulator tab open. The first inference warms the model before control starts. Ctrl-C stops the driver and requests braking. The simulator also brakes when its 800 ms command expires. `--url` selects a different driver listener. `--max-kph` sets the target speed ceiling, default 15 km/h.
+The first run downloads the pinned weights. Later runs can use the Hugging Face cache with `HF_HUB_OFFLINE=1`. Keep the simulator tab open. The first inference warms the model before control starts. Ctrl-C stops the driver and requests braking. The simulator also brakes when its 800 ms command expires. `--url` selects a different driver listener. `--max-mph` sets the cruise ceiling, default 30 mph. This instrumented mode also applies the current street limit from navigation.
 
 ## Record and replay
 
