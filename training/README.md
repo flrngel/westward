@@ -89,6 +89,8 @@ images, reward, terminated, truncated, info = env.step([0.0, 0.2])
 env.close()
 ```
 
+For policies that shift gears, construct `WestwardEnv(..., gear_control=True)` and submit `{"control": [steer, demand], "gear": 1}` for Reverse or `0` for Drive. Positive demand applies the accelerator in the selected direction. The simulator brakes before changing direction. The trainer feedback includes engaged `gear` and signed `speedMps`.
+
 A larger training stack can wrap one `WestwardEnv` per manifest entry with Gymnasium's `AsyncVectorEnv`. Construct vector environments under `if __name__ == "__main__"` when the platform uses spawn. Each action maps to the same worker that produced its input image. Store its final camera observation before resetting. A time limit can bootstrap from the final observation, while a genuine terminal state ends the return. The bundled CPU trainer implements that distinction. [Gymnasium environment API](https://gymnasium.farama.org/api/env/) · [Gymnasium vector environments](https://gymnasium.farama.org/api/vector/)
 
 ### Research basis

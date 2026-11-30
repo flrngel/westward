@@ -18,6 +18,11 @@ from huggingface_hub import snapshot_download
 from mlx_vlm import load
 from PIL import Image
 
+if __package__:
+    from .recovery import ReverseRecovery
+else:
+    from recovery import ReverseRecovery
+
 MODEL = "LiquidAI/d1-2B-MLX-4bit"
 REVISION = "afeb4a3141bf4040cbc312d0ccc14eac719024c5"
 QUESTIONS = {
@@ -181,6 +186,7 @@ def run(args):
     model.system_one(state, QUESTIONS, media=images)
     print(f"Ready · {MODEL} · {len(rig)} cameras", flush=True)
     start, session, last_frame, stale = time.monotonic(), warm["episodeId"], -1, 0
+    recovery = ReverseRecovery()
     prior_telemetry = warm["telemetry"]
     log = (directory / "drive.jsonl").open("x") if directory else None
     try:
@@ -199,6 +205,14 @@ def run(args):
             result = model.system_one(state, QUESTIONS, media=images)
             infer_ms = 1000 * (time.monotonic() - before)
             command, target, guard = controls(sample, result["answers"], args.max_kph)
+            recovery_info = {"phase": "drive"}
+            if sample["telemetry"]["motion"] == "road" and not sample["navigation"]["arrived"] and (
+                    sample["telemetry"]["gear"] == "D" or recovery.phase != "drive"):
+                command, recovery_info = recovery.command(sample["time"], jpegs, command, model)
+                if recovery_info["phase"] != "drive":
+                    target, guard = None, None
+            else:
+                recovery = ReverseRecovery()
             try:
                 receipt = api.request("/v1/control", command)
             except RuntimeError as error:
@@ -227,7 +241,7 @@ def run(args):
                 row.update(wall_s=begin-start, applied_s=now-start, model=MODEL, revision=REVISION,
                            cameras=list(jpegs), answers=result["answers"], usage=result["usage"],
                            command={k:v for k,v in command.items() if k!="sampleId"}, receipt=receipt,
-                           targetMps=target, guard=guard, inferenceMs=infer_ms, cycleMs=(now-begin)*1000)
+                           targetMps=target, guard=guard, recovery=recovery_info, inferenceMs=infer_ms, cycleMs=(now-begin)*1000)
                 log.write(json.dumps(row) + "\n")
                 log.flush()
             if sample["navigation"]["arrived"]:

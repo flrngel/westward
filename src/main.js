@@ -18,7 +18,7 @@ import {locations,ll,MPH,MILES,speedLimit} from './road-utils.js';
 const workerMode=new URLSearchParams(location.search).get('worker')==='1';
 const playSplash=workerMode?()=>{}:splashAudio();
 let experiment,liveScenario=null,clockRate=1,measuredRate=0,rateFrame=0,rateAt=0;
-let reversePressedAt=0;
+let reversePressedAt=0,displayGear=null,previousSensor=null;
 let lastSplash=null,lastSafetyEvent=null,wheelGrip=null;
 const icons={Activity,SlidersHorizontal,Cable,Keyboard,MapPin,Timer,RotateCcw,Pause,Play,Sun,CloudRain,Sunset,ScanEye,Plus,Minus,Maximize,MousePointer2,Aperture,ChevronLeft,ChevronRight,Gauge,Route,Settings2,Expand,TrafficCone,CarFront,Bike,PersonStanding,Map:MapIcon,X};
 const $=id=>document.getElementById(id), icon=name=>'<i data-lucide="'+name+'"></i>';
@@ -53,7 +53,7 @@ function labPanel(){
 }
 function clearInputs(){
   keys.clear();wheelGrip=null;contactCount=0;lastSafetyEvent=null;indicator='off';lastMap=null;accumulator=0;lastSplash=null;
-  bridge?.unload();rateAt=0;rateFrame=0;measuredRate=0;if(dialog.open)close();
+  previousSensor=null;displayGear=null;bridge?.unload();rateAt=0;rateFrame=0;measuredRate=0;if(dialog.open)close();
 }
 function settings(){
   if(clockLocked()){labPanel();return;}
@@ -171,7 +171,7 @@ function agentDialog(){
   };
 }
 function help(){
-  const controls=[['Accelerate','W / ↑'],['Turn the steering wheel','Hold A / D or ← / →'],['Analog steering','Drag the steering wheel'],['Brake','S / ↓ / Space'],['Back up, release to coast','Hold R'],['Select reverse, then accelerate','Tap R, then W / ↑'],['Select Drive','1'],['Park / Neutral when stopped','P / N'],['Turn signals','Q / E'],['Switch between overhead and vehicle views','V'],['Overhead view','B'],['Select a camera','Click a camera feed'],['Orbit / zoom','Drag / scroll']];
+  const controls=[['Accelerate','W / ↑'],['Turn the steering wheel','Hold A / D or ← / →'],['Analog steering','Drag the steering wheel'],['Brake','S / ↓ / Space'],['Back up (takes over live AI), release to coast','Hold R'],['Select reverse, then accelerate','Tap R, then W / ↑'],['Select Drive','1'],['Park / Neutral when stopped','P / N'],['Turn signals','Q / E'],['Switch between overhead and vehicle views','V'],['Overhead view','B'],['Select a camera','Click a camera feed'],['Orbit / zoom','Drag / scroll']];
   show('Driving controls','<dl class="control-list">'+controls.map(([k,v])=>'<div><dt>'+k+'</dt><dd><kbd>'+v+'</kbd></dd></div>').join('')+'</dl>','help');
 }
 function feeds(){
@@ -210,6 +210,15 @@ function refresh(){
   if(!sim)return;
   $('tick-number').textContent='Frame '+sim.frame.toLocaleString()+(clockRate!==1&&!sim.lockstep?' · '+measuredRate.toFixed(1)+'× actual':'');
   const e=sim.ego,deg=Math.round(e.roadWheel*180/Math.PI);
+  if(displayGear!==e.gear){
+    if(e.gear==='R'&&gfx.mode==='sensor'&&gfx.selected.id!=='rear'){
+      previousSensor=gfx.selected;gfx.selected=CAMERAS.find(c=>c.id==='rear');
+    }else if(e.gear!=='R'&&previousSensor){
+      if(gfx.mode==='sensor'&&gfx.selected.id==='rear')gfx.selected=previousSensor;
+      previousSensor=null;
+    }
+    displayGear=e.gear;
+  }
   const wheel=Math.round(e.wheelDeg),counts=sim.safety.current.counts,incident=sim.safety.lastEgoEvent;
   $('wheel-degrees').textContent=wheel+'°';$('wheel-input').setAttribute('aria-valuenow',wheel);
   $('wheel-input').setAttribute('aria-disabled',String(sim.mode!=='manual'||sim.disabled||sim.paused));
@@ -222,7 +231,11 @@ function refresh(){
   $('throttle-bar').style.width=e.throttle*100+'%';$('brake-bar').style.width=e.brake*100+'%';$('steer-bar').style.left=(e.steer<0?50+e.steer*50:50)+'%';$('steer-bar').style.width=Math.abs(e.steer)*50+'%';
   $('gear-label').textContent=sim.pendingGear?'Braking for '+sim.pendingGear:'Gear';
   for(const [id,gear] of [['drive-shortcut','D'],['reverse-shortcut','R']]){
-    const b=$(id);b.disabled=sim.mode!=='manual'||sim.disabled||sim.paused;
+    const b=$(id);b.disabled=clockLocked()||sim.disabled||sim.paused||(gear==='D'&&sim.mode!=='manual');
+    if(gear==='R'){
+      const label=sim.mode==='agent'&&!clockLocked()?'Take over & reverse':'Hold to reverse';
+      const span=b.querySelector('span');if(span.textContent!==label)span.textContent=label;
+    }
     b.setAttribute('aria-pressed',String(e.gear===gear));b.classList.toggle('shift-pending',sim.pendingGear===gear);
   }
   for(const b of $('gears').children){b.classList.toggle('on',e.gear===b.textContent);b.setAttribute('aria-pressed',e.gear===b.textContent);}
@@ -285,7 +298,11 @@ function attach(){
   $('minus').onclick=()=>{gfx.zoomView(1/.75);refresh();};
   $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.world').requestFullscreen();}catch{toast('Fullscreen is unavailable in this browser.');}};
   function shift(gear){
-    if(sim.mode!=='manual'||sim.disabled)return;
+    if(clockLocked()||sim.disabled||sim.paused)return;
+    if(gear==='R'&&sim.mode==='agent'){
+      bridge.unload();sim.setMode('manual');toast('Manual control. Reverse selected.');
+    }
+    if(sim.mode!=='manual')return;
     if(!sim.setGear(gear))toast('Stop the vehicle before shifting gear.');
     refresh();
   }
@@ -310,10 +327,12 @@ function attach(){
     if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','Space'].includes(ev.code))ev.preventDefault();
     if(ev.code==='KeyB'&&!ev.repeat){topView();return;}
     if(ev.code==='KeyV'&&!ev.repeat){toggleView();return;}
+    if(ev.code==='KeyR'&&!ev.repeat&&!clockLocked()&&!sim.paused){
+      ev.preventDefault();reversePressedAt=performance.now();keys.add(ev.code);shift('R');return;
+    }
     if(sim.mode!=='manual')return;
     keys.add(ev.code);if(ev.repeat)return;
     if(['KeyQ','KeyE'].includes(ev.code)){const side=ev.code==='KeyQ'?'left':'right';indicator=indicator===side?'off':side;toast(indicator==='off'?'Turn signals off':side==='left'?'Left turn signal':'Right turn signal');}
-    if(ev.code==='KeyR'){reversePressedAt=performance.now();shift('R');}
     if(ev.code==='Digit1')shift('D');
     if(['KeyP','KeyN'].includes(ev.code))shift(ev.code[3]);
   });

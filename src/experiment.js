@@ -130,7 +130,7 @@ export class Experiment{
     this.finished=terminated||truncated;
     const reason=s.arrived?'arrived':s.disabled?'disabled':truncated?'time_limit':null;
     return {episodeId:s.safety.current.episodeId,frame:s.frame,time:s.elapsed,reward,terminated,truncated,
-      info:{ticks,reason,apiVersion:spec.version,simulatorVersion:spec.simulatorVersion,mapTimestamp:s.data.timestamp,seed:c.seed,progressM,collisions:s.ego.collisions,peopleHit:s.safety.current.counts.peopleHit,odometerM:s.ego.odometer,
+      info:{ticks,reason,apiVersion:spec.version,simulatorVersion:spec.simulatorVersion,mapTimestamp:s.data.timestamp,seed:c.seed,progressM,gear:s.ego.gear,speedMps:s.ego.speed,collisions:s.ego.collisions,peopleHit:s.safety.current.counts.peopleHit,odometerM:s.ego.odometer,
         remainingM:s.remaining(),actorCount:s.actors.length,scenario:c,dt:DT}};
   }
   async observeLast(){

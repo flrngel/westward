@@ -14,7 +14,7 @@ class WestwardEnv(gym.Env):
 
     metadata = {"render_modes": []}
 
-    def __init__(self, worker, cameras=("front-main",), width=160, ticks=6, **scenario):
+    def __init__(self, worker, cameras=("front-main",), width=160, ticks=6, gear_control=False, **scenario):
         super().__init__()
         self.client = Experiment(worker)
         self.cameras = tuple(cameras)
@@ -28,7 +28,9 @@ class WestwardEnv(gym.Env):
             for name in self.cameras
         })
         # Signed longitudinal demand represents throttle with positive values and braking with negatives.
-        self.action_space = spaces.Box(-1.0, 1.0, (2,), dtype=np.float32)
+        self.gear_control = gear_control
+        self.pedals_and_steer = spaces.Box(-1.0, 1.0, (2,), dtype=np.float32)
+        self.action_space = spaces.Dict({"control": self.pedals_and_steer, "gear": spaces.Discrete(2)}) if gear_control else self.pedals_and_steer
 
     def _rgb(self, cameras):
         obs = {}
@@ -51,10 +53,16 @@ class WestwardEnv(gym.Env):
         return self._rgb(row.observation), dict(row.info, frame=row.frame)
 
     def step(self, action):
+        gear = {}
+        if self.gear_control:
+            if not self.action_space.contains(action):
+                raise ValueError("Expected control=[steer, demand] and gear=0 (Drive) or 1 (Reverse)")
+            gear = {"gear": ("D", "R")[int(action["gear"])]}
+            action = action["control"]
         action = np.asarray(action, dtype=np.float32)
-        if not self.action_space.contains(action):
+        if not self.pedals_and_steer.contains(action):
             raise ValueError("Expected finite [steer, longitudinal demand] values from -1 to 1")
         steer, demand = map(float, action)
-        row = self.client.step({"steer": steer, "throttle": max(0, demand), "brake": max(0, -demand)},
+        row = self.client.step({"steer": steer, "throttle": max(0, demand), "brake": max(0, -demand), **gear},
                                ticks=self.ticks)
         return self._rgb(row.observation), row.reward, row.terminated, row.truncated, dict(row.info, frame=row.frame)

@@ -2,6 +2,16 @@
 
 This Apple Silicon driver uses the official 1.35 GB Liquid AI d1-2B MLX 4-bit checkpoint. In each cycle it reads the simulator, asks the model for a pace and a path within the lane, and sends the resulting steering, throttle, brake and turn signal to the live vehicle.
 
+## Camera-only experiment driver
+
+Start a local browser worker using the [worker setup](../../training/README.md), then run:
+
+```sh
+uv run --python 3.12 drivers/local_vision/camera_driver.py /tmp/westward-workers.json --seed 8421 --ticks 2400
+```
+
+Each half-second the model sees front, left, rear and right cameras. The driver logs the forward decision, recovery checks, accepted frame interval and actual command. When sustained forward throttle produces stationary road features in both the front and rear cameras for three simulated seconds, it queries the front view about waiting for traffic and checks immediate space behind the car. A clear rear view can authorize a short straight reverse. The driver rechecks behind it during the maneuver, brakes and requests Drive at the end. It rechecks the way out before applying forward throttle. A side maneuver also requires clearance in the corresponding side camera. The same recovery controller is available to the instrumented driver. Vision classifications can be wrong.
+
 ## Drive
 
 Use an Apple Silicon Mac with uv, Node.js 22.12 or newer, and a WebGL 2 browser. From the repository root:
@@ -45,6 +55,6 @@ The renderer uses FFmpeg on the system path. Playback follows command acceptance
 
 `GET /v1/sensors` returns all full-size cameras and instruments from the same simulation tick. The local driver requests `?profile=compact`. The operator explicitly enables this endpoint with the instrumented mode. The existing camera-only HTTP observation and browser policy keep their existing inputs. Driver code uses only the driver listener. Operator training labels and overhead imagery are outside the inference path.
 
-The model chooses **drive, follow or stop**, plus **center, ease left or ease right**. The controller tracks the corresponding lane point with the steering geometry from the simulator, compensates for road slope, and limits speed through bends. Leaving the road, losing route guidance, arriving, selecting a gear other than Drive, or insufficient bumper clearance can trigger an independent brake override, recorded in `guard`. An instrumented command must include the latest unused `sampleId` and arrive within 800 ms of capture. Changing the route or driving mode, or restarting the session, invalidates outstanding samples. The log's `episodeId` and frame numbers can be joined to operator-side safety records.
+For forward driving the model chooses **drive, follow or stop**, plus **center, ease left or ease right**. The controller tracks the corresponding lane point with the steering geometry from the simulator, compensates for road slope, and limits speed through bends. Leaving the road, losing route guidance, arriving, an unexpected gear, or insufficient front clearance can trigger a brake override during forward driving, recorded in `guard`. An instrumented command must include the latest unused `sampleId` and arrive within 800 ms of capture. Changing the route or driving mode, or restarting the session, invalidates outstanding samples. The log's `episodeId` and frame numbers can be joined to operator-side safety records.
 
 The integration points are [the local model and controller](drive.py), [the simulator instruments](../../src/driver-instruments.js) and [the HTTP bridge](../../server/start.js). [Official checkpoint and model interface](https://huggingface.co/LiquidAI/d1-2B-MLX-4bit).

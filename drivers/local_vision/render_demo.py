@@ -67,9 +67,13 @@ def panel(root, row, overhead):
         draw.polygon([(1295,327),(1302,312),(1309,327)],fill=INK)
 
     label(1057,366,"MODEL DECISION",16,MUTED,True)
-    label(1056,390,pace.upper(),43,accent,True)
-    label(1302,397,{"center":"Track lane","ease_left":"Ease left","ease_right":"Ease right"}[line],23)
-    label(1302,427,"Brake override" if row["guard"] else "Within lane",15,RED if row["guard"] else MUTED)
+    phase = row.get("recovery", {}).get("phase", "drive")
+    decision = {"reverse": "REVERSE", "brake": "BRAKE", "rejoin": "REJOIN", "wait": "WAIT"}.get(phase, pace.upper())
+    label(1056,390,decision,43,AMBER if phase=="reverse" else accent,True)
+    maneuver = {"reverse": "Back straight", "brake": "Shift to Drive", "wait": "Check clearance",
+                "rejoin": "Turn " + cmd.get("indicator", "off")}.get(phase, {"center":"Track lane","ease_left":"Ease left","ease_right":"Ease right"}[line])
+    label(1302,397,maneuver,23)
+    label(1302,427,"Brake override" if row["guard"] else "Recovery" if phase!="drive" else "Within lane",15,RED if row["guard"] else MUTED)
     draw.line((1057,457,1546,457),fill=LINE)
     for x, name, value in [(1057,"SPEED",f'{ego["speedMps"]*3.6:.1f} km/h'),
                             (1230,"ODOMETER",f'{ego["odometerM"]:.1f} m'),
@@ -86,7 +90,7 @@ def panel(root, row, overhead):
         label(1430,y,f'{amount:.0%}',18,INK,True)
     label(32,665,"SURROUND CAMERAS",16,MUTED,True)
     wheel = f'   Wheel {ego["steeringWheelDeg"]:+.1f}°' if "steeringWheelDeg" in ego else ""
-    label(1057,665,f'Steer {cmd["steer"]:+.3f}{wheel}   Loop {row["cycleMs"]:.0f} ms',17,MUTED)
+    label(1057,665,f'Gear {ego.get("gear", "—")}  Steer {cmd["steer"]:+.3f}{wheel}   Loop {row["cycleMs"]:.0f} ms',17,MUTED)
     for i,name in enumerate(OTHER_VIEWS):
         x=32+i*221
         photo(name,x,694,210,118)
