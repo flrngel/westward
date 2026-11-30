@@ -11,4 +11,4 @@ export const spec={version:1,simulatorVersion:meta.version,dt:DT,defaults:DEFAUL
   weather:['clear','rain','dusk'],density:['empty','quiet','city','rush'],quality:['atlas','studio'],
   population:{vehicles:[0,180],pedestrians:[0,60],bicycles:[0,24]},
   action:{steer:[-1,1],throttle:[0,1],brake:[0,1],gear:['P','N','D','R'],indicator:['off','left','right','hazard']},
-  reward:{routeProgressPerMeter:1,vehicleCollision:-10,pedestrianContact:-50,arrival:100,disabled:-100}};
+  reward:{routeProgressPerMeter:1,vehicleCollision:-10,pedestrianContact:-50,cyclistContact:-50,arrival:100,disabled:-100}};

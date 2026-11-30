@@ -1,5 +1,5 @@
 import {routeChoices,itinerary,nextManeuver} from './navigation.js';
-import {SafetyLog} from './safety-log.js';
+import {SafetyLog,riderId} from './safety-log.js';
 import {rememberPose,pedestrianContacts,updateInjuredPedestrian} from './pedestrian-contact.js';
 import {updateRack,groundMotion} from './steering.js';
 import { DrivingSurfaces } from './driving-surfaces.js';
@@ -207,6 +207,7 @@ export class Simulation {
     this.activeMarks.clear();
     for(const actor of this.actors){
       for(const m of actor.walk?.marks||[]){
+        if(actor.injury?.body)continue;
         if(actor.waiting)m.waiting++;else m.occupied++;
         this.activeMarks.add(m);
       }
@@ -227,14 +228,30 @@ export class Simulation {
   neighbors(x,z,radius){return this.grid.near(x,z,radius);}
   // Policies can be async. Slow or disconnected policies fall back to lane following.
   setActorPolicy(id,policy){if(typeof policy==='function')this.policies.set(id,policy);else this.policies.delete(id);}
-  actorState(a){return {id:a.id,kind:a.kind,condition:a.kind==='pedestrian'?(a.injury?.outcome??'walking'):undefined,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',signal:a.edge?signalState(a.edge,this.signalTime):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};}
+  actorState(a){
+    const injury=a.injury,cyclist=a.kind==='bike';
+    const condition=cyclist?(injury?.body?'dismounted':'riding'):a.kind==='pedestrian'?(injury?.outcome??'walking'):undefined;
+    const state={id:a.id,kind:a.kind,condition,speed:a.speed,street:a.edge?.road.name||a.walk?.road?.name||'',
+      signal:a.edge?signalState(a.edge,this.signalTime):a.waiting?'wait':'walk',intent:a.intent?.turn||'straight'};
+    if(injury?.body){
+      const {body,bicycle}=injury;
+      state.person={id:cyclist?riderId(a):a.id,outcome:injury.outcome,resting:body.sleeping,
+        joints:Object.fromEntries(Object.entries(body.points).map(([name,n])=>[name,n.p.toArray()]))};
+      if(bicycle)state.bicycle={id:a.id,resting:bicycle.sleeping,frontHub:bicycle.points.frontHub.p.toArray(),
+        rearHub:bicycle.points.rearHub.p.toArray(),rightGrip:bicycle.points.rightGrip.p.toArray()};
+    }
+    return state;
+  }
   applyIntent(a,intent){
     if(!a||!intent||a.injury)return;
     if(a.plan && intent.turn && intent.turn!==a.intent?.turn){a.plan.length=0;a.decisionAt=0;}
     a.intent={pace:clamp(Number.isFinite(intent.pace)?intent.pace:1,0,1.35),turn:['left','right','straight'].includes(intent.turn)?intent.turn:null,until:this.elapsed+clamp(Number.isFinite(intent.seconds)?intent.seconds:4,.2,15)};
   }
   advanceActor(a,dt){
-    if(a.injury){updateInjuredPedestrian(a,this,dt);return;}
+    if(a.injury){
+      if(a.kind!=='bike'||a.injury.body){updateInjuredPedestrian(a,this,dt);return;}
+      if(this.elapsed-a.injury.at>.95)a.injury=null;
+    }
     if(a.intent && a.intent.until<this.elapsed)a.intent=null;
     const policy=this.policies.get(a.id);
     if(policy&&!a.pending && this.elapsed>=(a.askAt||0)){

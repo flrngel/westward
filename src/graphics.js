@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { createCity } from './city.js';
-import { createVehicle, animateVehicle } from './vehicles.js';
+import { createVehicle, animateVehicle, showFall } from './vehicles.js';
 import {Splash} from './splash.js';
 import { CAMERAS } from './rig.js';
 import { radians, clamp } from './road-utils.js';
@@ -87,17 +87,16 @@ export class Graphics {
     for(const a of sim.actors){
       let m=this.models.get(a.id);
       if(!m){m=createVehicle(a.kind,a.color);this.models.set(a.id,m);this.scene.add(m);}
-      let tilt=a.edge?pitch(a):0,lift=.015;
+      ids.add(a.id);
+      if(a.injury?.body){showFall(m,a);continue;}
+      let pitchAngle=a.edge?pitch(a):0,roll=0;
       if(a.injury){
         const age=sim.elapsed-a.injury.at;
-        if(a.injury.outcome==='stumble')tilt=.37*Math.sin(Math.PI*Math.min(1,age/.95)*2)*Math.exp(-2*age);
-        else{
-          const fall=Math.min(1,age/.48);
-          tilt=1.53*fall*fall*(3-2*fall);lift+=.21*Math.sin(tilt);
-        }
+        const sway=.37*Math.sin(Math.PI*Math.min(1,age/.95)*2)*Math.exp(-2*age);
+        if(a.kind==='bike')roll=sway;else pitchAngle=sway;
       }
-      m.position.set(a.x,a.y+lift,a.z);m.rotation.set(tilt,a.yaw,0,'YXZ');
-      animateVehicle(m,{...a,time:sim.elapsed});ids.add(a.id);
+      m.position.set(a.x,a.y+.015,a.z);m.rotation.set(pitchAngle,a.yaw,roll,'YXZ');
+      animateVehicle(m,{...a,time:sim.elapsed});
     }
     for(const [id,m] of this.models) if(!ids.has(id)){this.scene.remove(m);this.models.delete(id);}
     this.streetSignals.update(sim,reset);

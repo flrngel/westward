@@ -41,7 +41,7 @@ function blocks(before,after,inward){
   return Math.abs(after-before)<=eps&&inward;
 }
 export function trafficImpactSpeed(previous,next,actor,dt){
-  if(actor.kind==='pedestrian'||Math.abs(actor.y-previous.y)>2.8)return null;
+  if(actor.kind==='pedestrian'||actor.kind==='bike'||Math.abs(actor.y-previous.y)>2.8)return null;
   const body=vehicleFootprint(actor.kind);
   if(!body)return null;
   const reach=(ego.length+body.length+ego.width+body.width)/2;

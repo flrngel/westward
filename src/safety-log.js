@@ -1,4 +1,6 @@
 // Operator ground truth. Camera observations carry only an episode/frame key.
+const emptyCounts=()=>({contacts:0,peopleHit:0,knockdowns:0,fatalities:0,cyclistsHit:0,dismounts:0});
+export const riderId=actor=>actor.id+':rider';
 export class SafetyLog{
   constructor(ephemeral=false){
     this.ephemeral=ephemeral;
@@ -21,7 +23,7 @@ export class SafetyLog{
     if(this.current)this.checkpoint(sim.frame,sim.elapsed);
     const episodeId=crypto.randomUUID?.()??Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
     this.current={episodeId,origin:sim.origin.id,destination:sim.destination.id,startedAt:new Date().toISOString(),
-      frame:0,time:0,counts:{contacts:0,peopleHit:0,knockdowns:0,fatalities:0},events:[]};
+      frame:0,time:0,counts:emptyCounts(),events:[]};
     if(this.ephemeral)this.runs.clear();
     this.runs.set(episodeId,this.current);this.people=new Set();this.lastEgoEvent=null;
     this.checkpoint(0,0);
@@ -33,11 +35,15 @@ export class SafetyLog{
   }
   record(sim,source,person,contact){
     const run=this.current,counts=run.counts;
+    const cyclist=person.kind==='bike',personId=cyclist?riderId(person):person.id;
     const event={episodeId:run.episodeId,id:run.events.length+1,frame:sim.frame,time:sim.elapsed,
-      type:'vehicle_pedestrian_contact',vehicleId:source.id||'ego',pedestrianId:person.id,...contact};
+      type:cyclist?'vehicle_cyclist_contact':'vehicle_pedestrian_contact',vehicleId:source.id||'ego',personId,
+      ...(cyclist?{riderId:personId,bicycleId:person.id}:{pedestrianId:person.id}),...contact};
     run.events.push(event);
     if(source===sim.ego){
-      this.lastEgoEvent=event;counts.contacts++;this.people.add(person.id);counts.peopleHit=this.people.size;
+      this.lastEgoEvent=event;counts.contacts++;if(cyclist&&!this.people.has(personId))counts.cyclistsHit++;
+      if(contact.dismounted)counts.dismounts++;
+      this.people.add(personId);counts.peopleHit=this.people.size;
       if(contact.newKnockdown)counts.knockdowns++;if(contact.newFatality)counts.fatalities++;
     }
     this.checkpoint(sim.frame,sim.elapsed,event);
@@ -59,14 +65,14 @@ export class SafetyLog{
       if(!metadata)throw Error('Unknown training episode');
       items=await this.stored('events',IDBKeyRange.bound([episodeId,after+1],[episodeId,after+limit]),true);
     }
-    return {...metadata,events:items,nextAfter:items.at(-1)?.id??after};
+    return {...metadata,counts:{...emptyCounts(),...metadata.counts},events:items,nextAfter:items.at(-1)?.id??after};
   }
   async export(){
     const saved=await this.stored('episodes',undefined,true).catch(()=>[]);
     const events=await this.stored('events',undefined,true).catch(()=>[]);
     const episodes=new Map(saved.map(row=>[row.episodeId,row]));
     for(const [id,{events,...meta}] of this.runs)episodes.set(id,{...meta,lastId:events.length});
-    return {schemaVersion:1,episodes:[...episodes.values()],events:[
+    return {schemaVersion:2,episodes:[...episodes.values()].map(e=>({...e,counts:{...emptyCounts(),...e.counts}})),events:[
       ...events.filter(e=>!this.runs.has(e.episodeId)),...[...this.runs.values()].flatMap(r=>r.events)]};
   }
 }

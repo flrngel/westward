@@ -1,6 +1,7 @@
 import {vehicleProfiles as profiles} from './vehicle-contact.js';
 import * as T from 'three';
 import {frontWheelAngle} from './steering.js';
+import {createFallView} from './fall-view.js';
 import { Parts, mesh } from './vehicle-geometry.js';
 
 const rubber = '#20272d';
@@ -182,7 +183,7 @@ function pedestrianBody(p, color) {
   }
 }
 
-function cyclistBody(p, color) {
+function bicycleFrame(p) {
   for (const z of [-0.51,0.51]) {
     const c = [0,0.333,z];
     for (let i=0;i<22;i++) {
@@ -198,6 +199,10 @@ function cyclistBody(p, color) {
     p.rod('#ba6543',a,b,0.025);
   p.rod(lower,[-0.22,0.91,0.36],[0.22,0.91,0.36],0.023);
   p.oval(lower,0,0.81,-0.19,0.081,0.045,0.144);
+}
+
+function cyclistBody(p,color){
+  bicycleFrame(p);
   p.rod(color,[0,0.91,-0.20],[0,1.27,0.02],0.155);
   p.oval(skin,0,1.44,0.115,0.10,0.122,0.109);
   p.oval('#e0dfcd',0,1.53,0.115,0.13,0.086,0.164);
@@ -243,7 +248,22 @@ function lamp(kind, type, side = 0) {
   return item;
 }
 
-let legGeometry;
+let legGeometry,frameGeometry;
+export function showFall(group,actor){
+  const motion=group.userData.motion;
+  if(!motion.fall){
+    let frame=null;
+    if(actor.injury.bicycle){
+      if(!frameGeometry){const p=new Parts();bicycleFrame(p);frameGeometry=p.bake();}
+      frame=mesh(frameGeometry);
+    }
+    motion.fall=createFallView(actor.color,frame);
+    group.clear();group.add(motion.fall.group);
+    group.position.set(0,0,0);group.rotation.set(0,0,0);
+  }
+  motion.fall.update(actor.injury);
+}
+
 export function createVehicle(kind = 'car', color = '#719299') {
   if (!['ego','car','van','bus','bike','pedestrian'].includes(kind)) throw new RangeError('Unknown actor type '+kind);
   if (kind === 'ego') color = '#ff703e';

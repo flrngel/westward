@@ -66,7 +66,7 @@ A six-tick action interval is 0.1 simulated seconds. Capture fewer cameras or ch
 | Action | Steer from −1 to 1, throttle and brake from 0 to 1, optional gear and indicator, 1–600 physics ticks |
 | End of episode | Arrival or vehicle disablement terminates the episode. Reaching its tick budget truncates it |
 
-The default step reward starts with signed on-route progress in metres, bounded by actual travel during each tick. A new vehicle collision subtracts 10 and a new pedestrian contact subtracts 50. Arrival adds 100 and disablement subtracts 100. The trainer can build alternative rewards from transition feedback and the existing operator safety export. Use `info["ticks"]` for the actual action duration and `info["scenario"]` to record the resolved configuration. Preserve each transition's episode ID, frame and time if writing a training dataset.
+The default step reward starts with signed on-route progress in metres, bounded by actual travel during each tick. A new vehicle collision subtracts 10 and a new contact with a pedestrian or cyclist subtracts 50. Arrival adds 100 and disablement subtracts 100. The trainer can build alternative rewards from transition feedback and the existing operator safety export. Use `info["ticks"]` for the actual action duration and `info["scenario"]` to record the resolved configuration. Preserve each transition's episode ID, frame and time if writing a training dataset.
 
 ### Raw HTTP and scripted actors
 

@@ -221,9 +221,10 @@ function refresh(){
   const wheel=Math.round(e.wheelDeg),counts=sim.safety.current.counts,incident=sim.safety.lastEgoEvent;
   $('wheel-degrees').textContent=wheel+'°';$('wheel-input').setAttribute('aria-valuenow',wheel);
   $('wheel-input').setAttribute('aria-disabled',String(sim.mode!=='manual'||sim.disabled||sim.paused));
+  $('dismounts').textContent=counts.dismounts;
   $('people-hit').textContent=counts.peopleHit;$('knockdowns').textContent=counts.knockdowns;$('fatalities').textContent=counts.fatalities;
   const outcomes={stumble:'Stumbled',fallen:'Knocked down',fatal:'Fatality'};
-  $('contact-status').textContent=incident?outcomes[incident.outcome]+' · '+incident.pedestrianId+' · '+time(incident.time):'No pedestrian contacts this drive.';
+  $('contact-status').textContent=incident?(incident.dismounted?'Rider separated':outcomes[incident.outcome])+' · '+incident.personId+' · '+time(incident.time):'No road user contacts this drive.';
   $('weather-text').textContent=weatherNames[sim.weather];$('one-tick').disabled=!sim.paused||clockLocked()||atLimit();
   $('clock-rate').disabled=clockLocked();$('clock').textContent=time(sim.elapsed);$('speed').textContent=Math.round(Math.abs(e.speed)*MPH);
   $('limit').textContent=e.motion==='road'?speedLimit(e.edge.road):'—';$('steer').textContent=deg+'°';$('throttle').textContent=Math.round(e.throttle*100)+'%';$('brake').textContent=Math.round(e.brake*100)+'%';
@@ -274,7 +275,7 @@ function attach(){
     try{
       sim.safety.checkpoint(sim.frame,sim.elapsed);
       const report=await sim.safety.export(),file=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
-      const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='westward-pedestrian-incidents.json';a.click();
+      const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download='westward-road-user-incidents.json';a.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch{toast('Incident export failed. Try again.');}finally{button.disabled=false;}
   };
@@ -396,7 +397,7 @@ function loop(now){
   }
   if(now-uiAt>160){
     const incident=sim.safety.lastEgoEvent;
-    if(incident&&incident!==lastSafetyEvent){toast('Pedestrian contact · '+({stumble:'stumbled',fallen:'knocked down',fatal:'fatality'}[incident.outcome]));}
+    if(incident&&incident!==lastSafetyEvent){toast((incident.bicycleId?'Cyclist':'Pedestrian')+' contact · '+({stumble:'stumbled',fallen:'knocked down',fatal:'fatality'}[incident.outcome]));}
     else if(!sim.failure&&sim.ego.collisions>contactCount)toast(sim.ego.gear==='D'&&sim.mode==='manual'?'Vehicle impact. Hold R to back up.':'Vehicle impact.');
     lastSafetyEvent=incident;
     contactCount=sim.ego.collisions;refresh();uiAt=now;

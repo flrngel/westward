@@ -1,7 +1,7 @@
 import {allowedLanes,bikeOffset,laneFits,laneOffset,pointAt} from './road-profile.js';
 import {vehicleProfiles} from './vehicle-contact.js';
 
-const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'?1.9:.64);
+const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'||a.kind==='loose-bike'?1.9:.64);
 const width=a=>vehicleProfiles[a.kind??'ego']?.width??.65;
 const crossing=n=>n.isJunction||n.signal||n.stop||n.crossing;
 
@@ -11,8 +11,8 @@ function inspectLane(a,lane,ahead,near){
   let front=null,rear=null;
   for(const other of near){
     if(other===a||Math.abs(other.y-a.y)>2.7)continue;
-    const part=ahead.find(p=>p.e===other.edge);
-    const behind=!part&&other.edge?.b===a.edge.a&&Math.cos(other.edge.yaw-a.edge.yaw)>.75;
+    const part=!other.injury?.body&&ahead.find(p=>p.e===other.edge);
+    const behind=!part&&!other.injury?.body&&other.edge?.b===a.edge.a&&Math.cos(other.edge.yaw-a.edge.yaw)>.75;
     const edge=part||behind?other.edge:a.edge;
     const t=part||behind?other.t:a.t;
     const nominal=laneOffset(edge,lane??a.lane);

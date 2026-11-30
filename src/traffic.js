@@ -158,10 +158,16 @@ export class TrafficGrid{
   cells=new Map();
   update(sim){
     this.cells.clear();
-    for(const a of [sim.ego,...sim.actors]){
+    const insert=a=>{
       const k=cellKey(Math.floor(a.x/30),Math.floor(a.z/30));
       if(!this.cells.has(k))this.cells.set(k,[]);
       this.cells.get(k).push(a);
+    };
+    insert(sim.ego);
+    for(const actor of sim.actors){
+      insert(actor);
+      const frame=actor.injury?.bicycle?.obstacle;
+      if(frame)insert(frame);
     }
   }
   *near(x,z,radius=30){
