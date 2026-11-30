@@ -19,6 +19,56 @@ export function railGap(gaps,x,y,z){
   return gaps.some(g=>Math.abs(g.y-y)<2&&Math.hypot(g.x-x,g.z-z)<3.5);
 }
 
+const railCache=new WeakMap();
+function bridgeRails(segment){
+  if(railCache.has(segment))return railCache.get(segment);
+  const rails=[];
+  for(const side of [-1,1]){
+    const [low,high]=railRange(segment,side);
+    const offset=side*(segment.base.half+BRIDGE_RAIL_OFFSET);
+    for(let i=1;i<segment.cuts.length;i++){
+      const from=Math.max(segment.cuts[i-1],low/segment.length),to=Math.min(segment.cuts[i],high/segment.length);
+      if(to<=from)continue;
+      const [x,z]=sectionPoint(segment,from,offset),[endX,endZ]=sectionPoint(segment,to,offset);
+      const length=Math.hypot(endX-x,endZ-z);
+      if(!length)continue;
+      const tx=(endX-x)/length,tz=(endZ-z)/length;
+      // Select the outward face even on reversed ways and tapered deck ends.
+      const sign=Math.sign((tz*segment.nx-tx*segment.nz)*side)||1;
+      rails.push({x,z,length,tx,tz,nx:tz*sign,nz:-tx*sign});
+    }
+  }
+  railCache.set(segment,rails);return rails;
+}
+
+// Clip the car footprint to the finite railing span. This includes the doors
+// and trailing corners when the driver changes gear alongside the barrier.
+function railOverlap(pose,rail){
+  const {tx,tz,nx,nz,length}=rail;
+  const dx=pose.x-rail.x,dz=pose.z-rail.z;
+  const along=dx*tx+dz*tz,out=dx*nx+dz*nz;
+  const halfLength=vehicleProfiles.ego.length/2,halfWidth=vehicleProfiles.ego.width/2;
+  const reach=Math.hypot(halfLength,halfWidth)+.08;
+  if(along< -reach||along>length+reach||Math.abs(out)>reach)return null;
+  const ux=Math.sin(pose.yaw),uz=Math.cos(pose.yaw);
+  const fa=(ux*tx+uz*tz)*halfLength,fo=(ux*nx+uz*nz)*halfLength;
+  const sa=(uz*tx-ux*tz)*halfWidth,so=(uz*nx-ux*nz)*halfWidth;
+  const radius=Math.abs(fo)+Math.abs(so);
+  if(out+radius<-.08||out-radius>.08)return null;
+  const corners=[[along+fa+sa,out+fo+so],[along+fa-sa,out+fo-so],
+    [along-fa-sa,out-fo-so],[along-fa+sa,out-fo+so]];
+  let deepest=-Infinity,at=along;
+  function consider(a,n){if(n>deepest){deepest=n;at=a;}}
+  for(let i=0;i<4;i++){
+    const [a,n]=corners[i],[b,m]=corners[(i+1)%4];
+    if(a>=0&&a<=length)consider(a,n);
+    for(const end of [0,length]){
+      if((a<end&&b>end)||(b<end&&a>end))consider(end,n+(m-n)*(end-a)/(b-a));
+    }
+  }
+  return deepest>-.08?{depth:deepest+.08,at}:null;
+}
+
 export class DrivingSurfaces{
   constructor(data,city,net){
     this.city=city;this.net=net;this.buildings=new Map();this.localKey=null;
@@ -81,9 +131,10 @@ export class DrivingSurfaces{
         for(const b of this.buildings.get(i+','+j)||[]){
           if(x<b.left-reach||x>b.right+reach||z<b.top-reach||z>b.bottom+reach)continue;
           const base=this.city.elevation(x,z);
-          if(previous.y+1.4<=base||previous.y>=base+Math.max(2,b.shape.h||7))continue;
+          const y=previous?.y??next.y;
+          if(y+1.4<=base||y>=base+Math.max(2,b.shape.h||7))continue;
           const after=gap(next,b.shape);
-          if(after<0&&after<gap(previous,b.shape)-1e-8)return true;
+          if(after<0&&(!previous||after<gap(previous,b.shape)-1e-8))return true;
         }
       }
     }
@@ -91,7 +142,10 @@ export class DrivingSurfaces{
   }
   roadsNear(x,z){
     const key=Math.floor(x/120)+','+Math.floor(z/120);
-    if(key!==this.localKey){this.localKey=key;this.edges=this.net.nearby(x,z);}
+    if(key!==this.localKey){
+      this.localKey=key;this.edges=this.net.nearby(x,z);
+      this.bridgeEdges=this.edges.filter(e=>e.road.bridge&&(e.forward||e.road.oneway===-1));
+    }
     return this.edges;
   }
   // A bridge or tunnel is eligible only when the car can meet it from its
@@ -136,39 +190,25 @@ export class DrivingSurfaces{
     }
     return center;
   }
-  // Sweep the bumper across actual rail segments, including tapered ends.
-  railContact(e,x,z,yaw,gaps){
-    if(!e.edge.road.bridge)return null;
-    const sign=Math.sign(e.speed),ux=Math.sin(yaw),uz=Math.cos(yaw);
-    const dx=x-e.x,dz=z-e.z;
-    for(const edge of this.roadsNear(x,z)){
-      if(!edge.road.bridge||(!edge.forward && edge.road.oneway!==-1))continue;
-      const p=project(edge,x,z),s=edge.segment;
-      if(p.dist>s.base.half+5 || Math.abs(this.city.roadElevation(edge.road,x,z)-e.y)>1.5)continue;
-      const cuts=s.cuts;
-      for(const side of [-1,1]){
-        const [low,high]=railRange(s,side);
-        for(let i=1;i<cuts.length;i++){
-          const from=Math.max(cuts[i-1],low/s.length),to=Math.min(cuts[i],high/s.length);
-          if(to<=from)continue;
-          const offset=side*(s.base.half+BRIDGE_RAIL_OFFSET);
-          const a=sectionPoint(s,from,offset),b=sectionPoint(s,to,offset);
-          const rx=b[0]-a[0],rz=b[1]-a[1],length=Math.hypot(rx,rz);
-          if(!length)continue;
-          for(const lateral of [-.9,0,.9]){
-            const oldX=Math.sin(e.yaw),oldZ=Math.cos(e.yaw);
-            const px=e.x+oldX*2.2*sign-oldZ*lateral,pz=e.z+oldZ*2.2*sign+oldX*lateral;
-            const sx=dx+(ux-oldX)*2.2*sign-(uz-oldZ)*lateral;
-            const sz=dz+(uz-oldZ)*2.2*sign+(ux-oldX)*lateral;
-            const denom=sx*rz-sz*rx;if(Math.abs(denom)<1e-8)continue;
-            const ax=a[0]-px,az=a[1]-pz,t=(ax*rz-az*rx)/denom,u=(ax*sz-az*sx)/denom;
-            if(t<0||t>1||u<0||u>1)continue;
-            const cx=px+sx*t,cz=pz+sz*t;
-            if(!railGap(gaps,cx,e.y,cz))return {x:cx,y:e.y,z:cz,normalSpeed:Math.abs(e.speed*(ux*rz-uz*rx)/length)};
-          }
-        }
+  railContact(car,next,gaps,dt){
+    let best=null;
+    this.roadsNear(next.x,next.z);
+    for(const edge of this.bridgeEdges){
+      const s=edge.segment;
+      if(project(edge,next.x,next.z).dist>s.base.half+5)continue;
+      if(Math.abs(this.city.roadElevation(edge.road,next.x,next.z,s.index)-car.y)>1.5)continue;
+      for(const rail of bridgeRails(s)){
+        const hit=railOverlap(next,rail);
+        if(!hit||hit.depth<=(best?.depth??0))continue;
+        const x=rail.x+rail.tx*hit.at,z=rail.z+rail.tz*hit.at;
+        if(railGap(gaps,x,car.y,z))continue;
+        // Pre-existing penetration is position error, never impact velocity.
+        const old=railOverlap(car,rail);
+        const dx=next.x-car.x,dz=next.z-car.z;
+        const normalSpeed=old?Math.max(0,hit.depth-old.depth)/dt:Math.max(0,dx*rail.nx+dz*rail.nz)/dt;
+        best={x,y:car.y,z,nx:rail.nx,nz:rail.nz,depth:hit.depth,normalSpeed};
       }
     }
-    return null;
+    return best;
   }
 }

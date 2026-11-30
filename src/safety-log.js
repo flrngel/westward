@@ -33,6 +33,12 @@ export class SafetyLog{
     const {events,...meta}=this.current;
     this.save({...meta,counts:{...meta.counts},lastId:events.length},event).catch(()=>{});
   }
+  recovery(sim,from,to){
+    const run=this.current;
+    const event={episodeId:run.episodeId,id:run.events.length+1,type:'operator_recovery',vehicleId:'ego',
+      frame:sim.frame,time:sim.elapsed,from,to};
+    run.events.push(event);this.checkpoint(sim.frame,sim.elapsed,event);
+  }
   record(sim,source,person,contact){
     const run=this.current,counts=run.counts;
     const cyclist=person.kind==='bike',personId=cyclist?riderId(person):person.id;

@@ -15,8 +15,8 @@ dialog{color:var(--ink);background:#202521;border:1px solid #505950;border-radiu
 .wreck-band{text-align:center;padding:1.25rem 1rem;background:linear-gradient(90deg,#12131360,#121313d9 30%,#121313d9 70%,#12131360);color:#f4eee9}
 .wreck-band h2{display:block;text-align:center;margin:0;font:900 clamp(45px,7vw,88px)/1 "Arial Black",Impact,system-ui,sans-serif;letter-spacing:-.065em;color:#e65648;text-shadow:0 2px #471818}
 .wreck-band p{font-size:14px;margin:6px 0 16px}
-#restart-drive{border:1px solid #aaa69d;border-radius:5px;background:#292b2a;color:#fff9f2;padding:7px 13px;font-weight:600}
-#restart-drive:hover,#restart-drive:focus-visible{background:#414440}
+#wreck-screen button{border:1px solid #aaa69d;border-radius:5px;background:#292b2a;color:#fff9f2;padding:7px 13px;font-weight:600}
+#wreck-screen button:is(:hover,:focus-visible){background:#414440}
 #restart-drive kbd{margin-left:5px}
 @keyframes wreck-in{from{opacity:0}to{opacity:1}}
 @media(prefers-reduced-motion:reduce){#wreck-screen{animation:none}}

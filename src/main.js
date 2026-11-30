@@ -5,6 +5,7 @@ import {CAMERAS} from './rig.js';
 import {splashAudio} from './splash.js';
 import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
+import {readRoadAnchor,recoveryPose} from './road-recovery.js';
 import {loadMap} from './load-map.js';
 import {compassHeading,shortStreet,streetName} from './navigation.js';
 import {routeRoadLegs} from './route-legs.js';
@@ -229,6 +230,10 @@ function refresh(){
   $('clock-rate').disabled=clockLocked();$('clock').textContent=time(sim.elapsed);$('speed').textContent=Math.round(Math.abs(e.speed)*MPH);
   $('limit').textContent=e.motion==='road'?speedLimit(e.edge.road):'—';$('steer').textContent=deg+'°';$('throttle').textContent=Math.round(e.throttle*100)+'%';$('brake').textContent=Math.round(e.brake*100)+'%';
   $('throttle-bar').style.width=e.throttle*100+'%';$('brake-bar').style.width=e.brake*100+'%';$('steer-bar').style.left=(e.steer<0?50+e.steer*50:50)+'%';$('steer-bar').style.width=Math.abs(e.steer)*50+'%';
+  const manualRecovery=sim.mode==='manual'&&!clockLocked()&&!liveScenario;
+  $('recover').hidden=!manualRecovery||sim.disabled;
+  $('recover').disabled=e.motion==='airborne'||Math.abs(e.speed)>.3;
+  $('restart-nearby').hidden=!manualRecovery;
   $('gear-label').textContent=sim.pendingGear?'Braking for '+sim.pendingGear:'Gear';
   for(const [id,gear] of [['drive-shortcut','D'],['reverse-shortcut','R']]){
     const b=$(id);b.disabled=clockLocked()||sim.disabled||sim.paused||(gear==='D'&&sim.mode!=='manual');
@@ -280,6 +285,18 @@ function attach(){
     }catch{toast('Incident export failed. Try again.');}finally{button.disabled=false;}
   };
   $('help').onclick=help;$('nav-live').onclick=()=>{$('scene').focus();topView();};$('nav-settings').onclick=settings;$('nav-experiment').onclick=labPanel;$('nav-agent').onclick=agentDialog;
+  $('recover').onclick=()=>{
+    if(clockLocked()||liveScenario)return;
+    if(!sim.recoverVehicle()){toast('No clear lane nearby yet.');return;}
+    keys.clear();wheelGrip=null;indicator='off';lastMap=null;refresh();toast('Back in a clear lane.');
+  };
+  $('restart-nearby').onclick=()=>{
+    if(clockLocked()||liveScenario||sim.mode!=='manual'||!sim.disabled)return;
+    const spot=recoveryPose(sim,sim.ego);
+    if(!spot){toast('No clear lane nearby yet.');return;}
+    clearInputs();sim.reset(sim.origin.id,sim.destination,sim.initialSeed,{start:spot});
+    sim.paused=false;gfx.mode='top';refresh();
+  };
   $('restart-drive').onclick=()=>reset();
   $('reset').onclick=()=>{reset();toast('Session restarted at the starting point.');};
   $('clock-rate').onchange=()=>{clockRate=Number($('clock-rate').value);accumulator=0;};
@@ -407,7 +424,8 @@ function loop(now){
 async function start(){
   const {data,net,walking}=await loadMap();
   $('load-step').textContent='Preparing vehicle sensors and the 3D scene';await new Promise(r=>setTimeout(r,0));
-  gfx=new Graphics($('scene'),data,workerMode?'atlas':'studio');sim=new Simulation(data,gfx.city,net,walking,{ephemeral:workerMode});
+  gfx=new Graphics($('scene'),data,workerMode?'atlas':'studio');sim=new Simulation(data,gfx.city,net,walking,{
+    ephemeral:workerMode,roadAnchor:workerMode?null:readRoadAnchor(net,new URLSearchParams(location.search))});
   experiment=new Experiment(sim,gfx,()=>{clearInputs();liveScenario=null;});
   bridge=agentBridge(sim,gfx,toast,experiment);feeds();attach();refresh();
   $('loading').hidden=true;

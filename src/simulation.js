@@ -2,6 +2,7 @@ import {routeChoices,itinerary,nextManeuver} from './navigation.js';
 import {SafetyLog,riderId} from './safety-log.js';
 import {rememberPose,pedestrianContacts,updateInjuredPedestrian} from './pedestrian-contact.js';
 import {updateRack,groundMotion} from './steering.js';
+import {recoveryPose} from './road-recovery.js';
 import { DrivingSurfaces } from './driving-surfaces.js';
 import { signalState } from './traffic-signals.js';
 import {trafficImpactSpeed} from './vehicle-contact.js';
@@ -11,13 +12,14 @@ import { clamp, locations } from './road-utils.js';
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
 const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
 export class Simulation {
-  constructor(data,city,net,walking,{ephemeral=false}={}){
+  constructor(data,city,net,walking,{ephemeral=false,roadAnchor=null}={}){
     this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
     this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
     this.signalOffset=0;this.population=null;this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
     this.safety=new SafetyLog(ephemeral);
     this.surfaces=new DrivingSurfaces(data,city,net);
-    this.reset('burnside','beaverton');
+    const start=roadAnchor&&recoveryPose(this,roadAnchor);
+    this.reset('burnside','beaverton',8421,start?{start}:undefined);
   }
   random(){this.seed=(1664525*this.seed+1013904223)>>>0;return this.seed/4294967296;}
   event(message){this.events.unshift({time:this.elapsed,message});this.events.length=Math.min(12,this.events.length);}
@@ -32,7 +34,11 @@ export class Simulation {
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.initialSeed=seed;this.seed=seed;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
     this.sources=null;this.feedAt=0;for(const m of this.activeMarks){m.waiting=0;m.occupied=0;}this.activeMarks.clear();
     this.trafficUpdate();
-    if(trip){
+    if(trip?.start){
+      this.safety.current.startPosition={x:start.x,y:this.ego.y,z:start.z,wayId:start.edge.road.wayId};
+      this.safety.checkpoint(0,0);
+    }
+    if(trip?.choices){
       this.goal=trip.goal;this.choices=trip.choices;this.arrived=false;this.selectRoute(trip.index);
     }else this.setDestination(destination);
     this.event('Driving session started');
@@ -62,6 +68,19 @@ export class Simulation {
     this.routeIndex=Math.max(0,at);this.routeAt=this.elapsed;this.offRouteSince=null;
     this.routeRevision=(this.routeRevision||0)+1;
   }
+  recoverVehicle(){
+    const e=this.ego;
+    if(this.lockstep||this.mode!=='manual'||this.disabled||e.motion==='airborne'||Math.abs(e.speed)>.3)return false;
+    const spot=recoveryPose(this,e,3);
+    if(!spot)return false;
+    const from={x:e.x,y:e.y,z:e.z};
+    Object.assign(e,{x:spot.x,z:spot.z,yaw:spot.yaw,speed:0,gear:'D',wheelDeg:0,roadWheel:0,steer:0,
+      pitch:0,roll:0,yawRate:0,sideSpeed:0,throttle:0,brake:0,indicator:'off'});
+    this.setSupport({kind:'road',edge:spot.edge,t:spot.t,y:spot.y});
+    this.pendingGear=null;this.inContact=false;this.actions=neutral();this.planRoutes();
+    this.safety.recovery(this,from,{x:e.x,y:e.y,z:e.z});this.event('Vehicle returned to road');
+    return true;
+  }
   get signalTime(){return this.elapsed+this.signalOffset;}
   get disabled(){return this.ego.motion==='sinking'||this.ego.motion==='wrecked';}
   setGear(gear){
@@ -88,13 +107,13 @@ export class Simulation {
     e.motion='wrecked';e.damage=1;e.speed=e.vy=e.throttle=e.yawRate=e.sideSpeed=0;e.brake=1;
     this.actions=neutral();this.event(reason);
   }
-  impact(speed,reason){
+  impact(speed,reason,stop=true){
     const e=this.ego;
     if(!this.inContact && this.cooldown===0){
       e.collisions++;e.damage=clamp(e.damage+(Math.max(0,speed-3)/15)**2,0,1);
       this.cooldown=.65;this.event('Vehicle impact');
     }
-    this.inContact=true;e.speed=e.yawRate=e.sideSpeed=0;
+    this.inContact=true;if(stop)e.speed=e.yawRate=e.sideSpeed=0;
     if(e.damage>=1||speed>=18)this.finish(reason);
   }
   enterWater(surface){
@@ -167,6 +186,16 @@ export class Simulation {
     if(Math.abs(e.speed)>.1&&c.brake<.9)e.speed-=9.81*Math.sin(Math.atan(clamp(slope,-.6,.6)))*dt;
     if(Math.abs(e.speed)<.005){e.yawRate=e.sideSpeed=0;return;}
     const next=groundMotion(e,dt,grip*(wet?.68:.96));
+    const rail=this.surfaces.railContact(e,next,this.railGaps,dt);
+    const sliding=rail&&rail.normalSpeed<3.8;
+    if(sliding){
+      // Keep the rolling component along the rail, even when the old pose
+      // already straddled it. Do not turn depenetration into speed or mileage.
+      next.x-=(rail.depth+.00001)*rail.nx;
+      next.z-=(rail.depth+.00001)*rail.nz;
+      const tangent=Math.abs(Math.sin(next.yaw)*rail.nz-Math.cos(next.yaw)*rail.nx);
+      if(rail.normalSpeed>.001)e.speed*=tangent;
+    }
     const {x,z,yaw}=next;
     if(!this.surfaces.inBounds(x,z)){e.speed=0;return;}
     const tunnel=e.motion==='road'&&e.edge.road.tunnel;
@@ -177,15 +206,16 @@ export class Simulation {
       const closing=trafficImpactSpeed(e,next,actor,dt);
       if(closing!==null){this.impact(closing,'Vehicle wrecked in a collision');return;}
     }
-    const rail=e.motion==='road'?this.surfaces.railContact(e,x,z,yaw,this.railGaps):null;
-    if(rail){
-      if(rail.normalSpeed<3.8){this.impact(rail.normalSpeed,'Vehicle wrecked on impact');return;}
+    if(sliding){
+      this.impact(rail.normalSpeed,'Vehicle wrecked on impact',false);
+      if(this.disabled)return;
+    }else if(rail){
       this.railGaps=[...this.railGaps,rail];e.speed*=.78;e.damage=Math.min(.9,e.damage+.12);
       this.event('Bridge railing gave way');
     }
     const surface=this.surfaces.groundSupport(e,next);
-    const oldY=e.y;this.inContact=false;
-    e.odometer+=Math.hypot(x-e.x,z-e.z);e.x=x;e.z=z;e.yaw=yaw;e.yawRate=next.yawRate;e.sideSpeed=next.sideSpeed;
+    const oldY=e.y;this.inContact=Boolean(sliding);
+    e.odometer+=sliding?Math.abs(e.speed)*dt:Math.hypot(x-e.x,z-e.z);e.x=x;e.z=z;e.yaw=yaw;e.yawRate=next.yawRate;e.sideSpeed=next.sideSpeed;
     if(oldY-surface.y>.55){
       this.fall={from:oldY};e.flightVx=Math.sin(yaw)*e.speed-Math.cos(yaw)*e.sideSpeed;
       e.flightVz=Math.cos(yaw)*e.speed+Math.sin(yaw)*e.sideSpeed;e.motion='airborne';e.vy=clamp(e.speed*slope,-4,4);e.throttle=e.brake=0;

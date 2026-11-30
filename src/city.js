@@ -253,7 +253,7 @@ export function createCity(scene,data) {
     return queue.length;
   }
   function treeContact(previous,next){
-    const {x,z}=next,y=previous.y;
+    const {x,z}=next,y=previous?.y??next.y;
     for(let i=Math.floor((x-3)/TILE);i<=Math.floor((x+3)/TILE);i++)for(let j=Math.floor((z-3)/TILE);j<=Math.floor((z+3)/TILE);j++){
       for(const [tx,tz,forest] of tiles.get(keyOf(i,j))?.trees||[]){
         const dx=tx-x,dz=tz-z;

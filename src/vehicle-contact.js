@@ -59,5 +59,5 @@ export function trunkBlocks(previous,next,x,z){
     return Math.hypot(Math.max(along,0),Math.max(side,0))+Math.min(Math.max(along,side),0)-.14;
   };
   const after=gap(next);
-  return after<0&&blocks(gap(previous),after,approaching(previous,next,x,z));
+  return after<0&&(!previous||blocks(gap(previous),after,approaching(previous,next,x,z)));
 }
