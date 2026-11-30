@@ -41,7 +41,7 @@ The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at 
 
 ## Local visual autopilot
 
-A local camera-only model can recover from a blocked forward maneuver, check the rear view and command Reverse. [Run the camera-only policy](drivers/local_vision/README.md#camera-only-experiment-driver).
+The local camera-only driver checks the forward path for pedestrians and cyclists, tracks visible lane paint and yields before resuming. It can also check the rear view and reverse out of a blockage. [Run the camera-only policy](drivers/local_vision/README.md#camera-only-experiment-driver).
 
 On an Apple Silicon Mac, select **AI · cameras + instruments** in the AI driver panel to use the local d1-2B driver. It reads all eight mounted cameras together with the vehicle instruments and navigation, then sends steering and pedal commands back to the live simulator. [Run the local driver and record a demo](drivers/local_vision/README.md).
 

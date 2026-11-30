@@ -5,8 +5,7 @@ import {CAMERAS} from './rig.js';
 import {splashAudio} from './splash.js';
 import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
-import {Network} from './network.js';
-import {WalkingNetwork} from './walking.js';
+import {loadMap} from './load-map.js';
 import {compassHeading,shortStreet,streetName} from './navigation.js';
 import {routeRoadLegs} from './route-legs.js';
 import {renderMap} from './route-map.js';
@@ -404,16 +403,8 @@ function loop(now){
   }
   requestAnimationFrame(loop);
 }
-async function readMap(name){
-  const response=await fetch('/data/'+name+'.json.gz');
-  if(!response.ok)throw Error('Map download failed ('+response.status+')');
-  const raw=new Uint8Array(await response.arrayBuffer());
-  return raw[0]===31&&raw[1]===139?await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json():JSON.parse(new TextDecoder().decode(raw));
-}
 async function start(){
-  const [data,footways]=await Promise.all([readMap('portland'),readMap('crossings')]);
-  const net=new Network(data),walking=new WalkingNetwork(data,footways,net);
-  data.markedCrossings=walking.markings;data.walkableSegments=walking.pavement;
+  const {data,net,walking}=await loadMap();
   $('load-step').textContent='Preparing vehicle sensors and the 3D scene';await new Promise(r=>setTimeout(r,0));
   gfx=new Graphics($('scene'),data,workerMode?'atlas':'studio');sim=new Simulation(data,gfx.city,net,walking,{ephemeral:workerMode});
   experiment=new Experiment(sim,gfx,()=>{clearInputs();liveScenario=null;});

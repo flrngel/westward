@@ -10,7 +10,19 @@ Start a local browser worker using the [worker setup](../../training/README.md),
 uv run --python 3.12 drivers/local_vision/camera_driver.py /tmp/westward-workers.json --seed 8421 --ticks 2400
 ```
 
-Each half-second the model sees front, left, rear and right cameras. The driver logs the forward decision, recovery checks, accepted frame interval and actual command. When sustained forward throttle produces stationary road features in both the front and rear cameras for three simulated seconds, it queries the front view about waiting for traffic and checks immediate space behind the car. A clear rear view can authorize a short straight reverse. The driver rechecks behind it during the maneuver, brakes and requests Drive at the end. It rechecks the way out before applying forward throttle. A side maneuver also requires clearance in the corresponding side camera. The same recovery controller is available to the instrumented driver. Vision classifications can be wrong.
+The policy makes a decision every 12 physics ticks (0.2 simulated seconds). D1-2B reads the four exterior cameras, then inspects a larger forward image for pedestrians and cyclists. Marks on that image project the width of the driving path from the camera mount geometry. A second check looks for objects within braking distance. The controller uses visible lane paint to steer and tracks movement of road texture across the cameras to regulate speed. When it yields, it waits for sustained clearance before accelerating. These checks use RGB pixels, known camera calibration, simulation time and previously issued controls.
+
+The JSONL output includes the model choices, estimated speed, visual obstacle range, reason for braking, and accepted command interval. Range and speed estimates assume a locally flat road. Weak road texture, occlusion and missing markings can reduce their accuracy.
+
+If forward throttle produces stationary road features in both the front and rear views for three seconds, the controller can inspect the rear camera and briefly reverse. It checks for clearance before moving forward again. The instrumented driver also supports this reverse recovery.
+
+To reproduce the pedestrian regression, start `npm run dev` and run the command below from the repository root. The virtual pedestrian enters the lane, pauses in front of the car and then continues across. The check requires the car to stop, hold while the lane is occupied, and move again after clearance. It uses the simulator's pedestrian contact counter for evaluation.
+
+```sh
+uv run --python 3.12 scripts/check-camera-crossing.py
+```
+
+On the 40-second Burnside-to-Nike city run (seed 8421, Studio, 640-pixel cameras), version 0.10.1 recorded three collisions and 97.2 m of route progress. Version 0.10.2 recorded zero collisions and 184.1 m. Both runs had zero pedestrian contacts. In the separate 12-second paused-crossing regression, 0.10.1 knocked down the pedestrian; 0.10.2 remained stopped while the person paused, then resumed with zero contacts. These are simulated encounters with a fixed seed.
 
 ## Drive
 
