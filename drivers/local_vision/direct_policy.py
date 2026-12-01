@@ -94,6 +94,8 @@ class SensorPolicy:
                 for a in scene["actors"]
             ],
             "corridor": {
+                "description": "Active travel lane after any accepted lane change. Actor relations use this lane.",
+                "offsetFromItineraryM": scene["laneOffsetFromItineraryM"],
                 "columns": [
                     "centerRightM",
                     "forwardM",
@@ -134,7 +136,10 @@ class SensorPolicy:
                 "instructions": "Select the trajectory for the next interval. The planner has already checked each "
                 "offered path against predicted traffic and limited its speed for braking distance and signals. "
                 "On a visible lane choose proceed, or follow when speed is limited by a lead. Choose creep for "
-                "uncertain visibility. To pass a slow queue, choose an offered lane change when its gap is verified. Yield when entering the path would interfere with another road user or a stop control.",
+                "uncertain visibility. A queue alongside can be passed in your own clear lane. Approach a distant "
+                "red light at the proposed braking-limited speed and stop at its line. To pass a slow queue, "
+                "choose an offered lane change when its gap is verified. Yield when entering the path would "
+                "interfere with another road user or a stop control.",
                 "criteria": criteria,
             }
         }

@@ -288,13 +288,19 @@ def mark_crossings(grid, direction):
     return crosswalk
 
 
-def lane_corridor(grid, route, speed, boundaries=()):
+def lane_corridor(grid, route, speed, boundaries=(), offset=0.0):
     """Fuse the pre-trip lane path with measured paint or curb on each cross-section."""
     s0 = route.station
     lane = []
     for ahead in (0, 3, 6, 9, 12, 16, 20, 25, 30):
         station = min(route.path[-1, 0], s0 + ahead)
         dx, dz = route.point(station) - [route.x, route.z]
+        if offset:
+            tangent = route.point(station + 1) - route.point(station - 1)
+            length = np.linalg.norm(tangent)
+            if length > 0.05:
+                dx += offset * tangent[1] / length
+                dz -= offset * tangent[0] / length
         c, s = math.cos(route.heading), math.sin(route.heading)
         x, z = dx * c - dz * s, dx * s + dz * c
         row = grid[min(len(Z) - 1, max(0, round(111.5 - z / CELL)))]
@@ -433,6 +439,28 @@ def mapped_junction(route, grid):
                 visibleRoadFraction=round(support, 2),
             )
         )
+    # At the end of a bridge a two-way street often splits into two one-way
+    # carriageways. Its map node is not a crossing street or a stop line.
+    kind = "intersection"
+    if len(arms) == 3:
+        shared = [a for a in arms if a["inLanes"] and a["outLanes"]]
+        divided = [a for a in arms if not (a["inLanes"] and a["outLanes"])]
+        if (
+            len(shared) == 1
+            and len(divided) == 2
+            and bool(divided[0]["outLanes"]) != bool(divided[1]["outLanes"])
+        ):
+
+            def direction(arm):
+                vector = np.subtract(arm["end"], arm["start"])
+                return vector / max(0.01, np.linalg.norm(vector))
+
+            if all(direction(a) @ direction(shared[0]) < -0.65 for a in divided):
+                kind = "divided carriageway transition"
     return dict(
-        distanceM=round(delta, 1), streets=j["crossing"], arms=arms, source="pre-trip map and odometry"
+        kind=kind,
+        distanceM=round(delta, 1),
+        streets=j["crossing"],
+        arms=arms,
+        source="pre-trip map and odometry",
     )

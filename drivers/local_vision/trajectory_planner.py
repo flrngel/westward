@@ -140,10 +140,16 @@ class TrajectoryPlanner:
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
         lane = lane_corridor(grid, route, speed, vectors["boundaries"])
+        options = vectors.get("laneOptions", [])
+        bias = lane_offset(options, self.lane_side, 6)
+        if bias is None:
+            self.lane_side, bias = 0, 0.0
+        travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
         hazard = surround["cornerHazard"]
-        actors = relate_tracks(surround["tracks"], lane, crossing, vehicle, hazard, edges)
+        actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         junction = mapped_junction(route, grid)
+        intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
         line = nav["signalAheadM"]
         controlled = bool(light and line is not None and 0 <= line < 40)
@@ -173,7 +179,7 @@ class TrajectoryPlanner:
             and light
             and not controlled
             and light["aspect"] in ("red", "amber")
-            and (crossing or junction)
+            and (crossing or intersection)
         ):
             rule = "unassigned signal; approach with caution"
             safe = min(safe, 1.25)
@@ -202,12 +208,6 @@ class TrajectoryPlanner:
             and (self.last_retreat_station is None or nav["stationM"] > self.last_retreat_station + 3)
             and not (controlled and light["aspect"] in ("red", "amber"))
         )
-        options = vectors.get("laneOptions", [])
-        # The itinerary describes legal neighbouring lanes before departure.
-        # Use a short remaining section to return toward the navigation lane.
-        bias = lane_offset(options, self.lane_side, 6)
-        if bias is None:
-            self.lane_side, bias = 0, 0.0
         self.lane_changes.clear()
         choices = [("yield", 0.0, 0.0), ("proceed", cap, 0.0), ("creep", min(1.25, cap), 0.0)]
         if gap is not None:
@@ -220,7 +220,7 @@ class TrajectoryPlanner:
         room_to_change = (
             not crossing
             and (line is None or line > 18)
-            and (junction is None or not -6 < junction["distanceM"] < 18)
+            and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
         if (
             room_to_change
@@ -258,9 +258,11 @@ class TrajectoryPlanner:
                 target = min(target, safe)
 
             def lateral(z):
-                if shifting_lane or bias or abs(path_axes(lane, 0)[0]) > 0.8:
+                if change:
                     return approach_x(lane, z, aim + offset, speed)
-                return xy(path_axes(lane, z)[0], offset, z)[0]
+                if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
+                    return approach_x(travel_lane, z, offset, speed)
+                return xy(path_axes(travel_lane, z)[0], offset, z)[0]
 
             path = []
             d = 0.0
@@ -273,7 +275,7 @@ class TrajectoryPlanner:
                 d += (v + vnew) * dt / 2
                 v = vnew
                 z = -min(1.0, d) if reverse else d
-                center, left, right = path_axes(lane, z)
+                _, left, right = path_axes(travel_lane, z)
                 x = 0 if reverse else lateral(z)
                 heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
                 path.append([t, x, z, heading])
@@ -283,7 +285,7 @@ class TrajectoryPlanner:
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
                     reason = reason or "boundary in swept path"
-                if offset and (x - 0.98 < left + aim or x + 0.98 > right + aim):
+                if offset and (x - 0.98 < left or x + 0.98 > right):
                     reason = reason or "outside estimated lane"
             if name != "yield":
                 relevant = (
@@ -361,7 +363,7 @@ class TrajectoryPlanner:
                 )
             )
         location = (
-            "intersection"
+            junction["kind"]
             if junction and abs(junction["distanceM"]) < 13
             else "crosswalk approach"
             if crossing
@@ -401,9 +403,13 @@ class TrajectoryPlanner:
         # Creep is a visibility maneuver. On a verified, unconstrained lane
         # ask whether to proceed or yield; do not bias the policy toward 2.8 mph
         # simply because a crawl candidate was generated for collision checking.
-        if not (junction or crossing or controlled or block) and forward["allowed"]:
-            visible = sum(cell_at(grid, path_axes(lane, z)[0], z) in GROUND for z in (4, 6, 8, 10, 12))
-            creep = next(p for p in proposals if p["name"] == "creep")
+        creep = next(p for p in proposals if p["name"] == "creep")
+        if forward["allowed"] and creep["allowed"] and creep["timed"] == forward["timed"]:
+            creep.update(allowed=False, reason="same trajectory as proceed")
+        if not (intersection or crossing or controlled or block) and forward["allowed"]:
+            visible = sum(
+                cell_at(grid, path_axes(travel_lane, z)[0], z) in GROUND for z in (4, 6, 8, 10, 12)
+            )
             if visible >= 4 and creep["allowed"]:
                 creep.update(allowed=False, reason="travel lane visible")
         return dict(
@@ -411,7 +417,8 @@ class TrajectoryPlanner:
             map=vectors,
             road=nav["street"],
             location=location,
-            lane=lane,
+            lane=travel_lane,
+            laneOffsetFromItineraryM=round(bias, 2),
             junction=junction,
             crosswalk=crossing,
             signal=dict(
