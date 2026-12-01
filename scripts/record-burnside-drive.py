@@ -30,9 +30,10 @@ def record(output, url):
             page.goto(url.rstrip("/") + "/drive-check")
             start = page.evaluate("""async ids => {
                 const {startBurnsideDrive} = await import('/scripts/record-burnside-drive.js');
-                const {start, observe, advance} = await startBurnsideDrive(document.querySelector('canvas'), ids);
+                const {start, observe, advance, operatorMap} = await startBurnsideDrive(document.querySelector('canvas'), ids);
                 window.observe = observe;
                 window.advance = advance;
+                window.operatorMap = operatorMap;
                 return start;
             }""", list(CAMERAS))
             (output / "start.json").write_text(json.dumps(start))
@@ -42,6 +43,7 @@ def record(output, url):
                     frame = state["frame"]
                     cameras = {name: base64.b64decode(data) for name, data in page.evaluate("window.observe()").items()}
                     action, decision = policy.decide(cameras, state["time"])
+                    (output / f"{frame:05d}-map.png").write_bytes(base64.b64decode(page.evaluate("window.operatorMap()")))
                     for name in CAMERAS[1:]:
                         (output / f"{frame:05d}-{name}.jpg").write_bytes(cameras[name])
                     for shot in page.evaluate("action => window.advance(action)", action):

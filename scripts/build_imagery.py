@@ -1,4 +1,5 @@
-"""Build the two georeferenced Oregon Statewide Imagery Program textures from the 2024 RGB mosaic."""
+"""Build georeferenced Oregon Statewide Imagery Program textures from the 2024 RGB mosaic."""
+import argparse
 import math
 import pathlib
 import subprocess
@@ -10,6 +11,7 @@ SERVER = "https://imagery.oregonexplorer.info/arcgis/rest/services/OSIP_2024/OSI
 LAYERS = [
     ("metro", -11920, -2960, 14320, 8560, 4096, 2448),
     ("center", -1850, -2180, 4200, 4200, 3072, 3072),
+    ("murray", -11800, -280, 2048, 2048, 2048, 2048),
 ]
 
 
@@ -44,6 +46,10 @@ def render(layer, scratch):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--layer", choices=[layer[0] for layer in LAYERS])
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         for layer in LAYERS:
-            render(layer, pathlib.Path(tmp))
+            if args.layer in (None, layer[0]):
+                render(layer, pathlib.Path(tmp))

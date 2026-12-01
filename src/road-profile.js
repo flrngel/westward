@@ -50,7 +50,7 @@ export function prepareRoadProfiles(roads){
       const a=r.p[i],b=r.p[i+1],dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
       if(length<.08){r.segments.push(null);continue;}
       const base=roadLayout(r),nx=-dz/length,nz=dx/length;
-      const s={a,b,index:i,length,nx,nz,base,join:[],next:[],trim:[0,0],phase:null};
+      const s={a,b,road:r,index:i,length,nx,nz,base,join:[],next:[],trim:[0,0],phase:null};
       r.segments.push(s);segments.push(s);
       add(canonical(r.ids[i]),{s,end:0,road:r});add(canonical(r.ids[i+1]),{s,end:1,road:r});
     }
@@ -84,16 +84,26 @@ export function prepareRoadProfiles(roads){
       const junction={arms,owner:arms[0]};
       for(const arm of arms)(arm.s.junctions??=[])[arm.end]=junction;
     }
-    // One shared OSM node can represent the entire mouth of a divided road.
-    // Give each branch its own half of the bridge's cross section.
-    const stem=arms.find(a=>a.road.bridge&&!a.road.oneway);
-    const branches=arms.filter(a=>a!==stem);
+    // A divided road's two carriageways often share one centerline node with
+    // an undivided stem, sometimes with a side street attached at the same node.
     const outbound=a=>(a.road.oneway===1)===(a.end===0);
-    const divided=stem&&branches.length===2&&branches.every(a=>
-      a.road.oneway && !a.road.tunnel && a.road.kind===stem.road.kind &&
-      (a.end===stem.end?-1:1)*(a.s.nx*stem.s.nx+a.s.nz*stem.s.nz)>.65
-    )&&outbound(branches[0])!==outbound(branches[1]);
-    if(divided)for(const arm of branches)forks.push({arm,stem,towardRight:outbound(arm)===(stem.end===1)});
+    const reserved=new Set();
+    for(const stem of arms){
+      if(stem.road.oneway||stem.road.tunnel)continue;
+      const branches=arms.filter(a=>a.road.oneway&&!a.road.tunnel&&a.road.kind===stem.road.kind&&
+        (stem.road.bridge || (a.road.layer===stem.road.layer && stem.road.name && a.road.name===stem.road.name))&&
+        (a.end===stem.end?-1:1)*(a.s.nx*stem.s.nx+a.s.nz*stem.s.nz)>.62);
+      if(branches.length!==2||outbound(branches[0])===outbound(branches[1]))continue;
+      if(!stem.road.bridge && branches.some(a=>{
+        const right=outbound(a)===(stem.end===1);
+        return a.s.base.left+a.s.base.right!==(right?stem.s.base.right:stem.s.base.left);
+      }))continue;
+      reserved.add(stem);
+      for(const arm of branches){
+        reserved.add(arm);forks.push({arm,stem,towardRight:outbound(arm)===(stem.end===1)});
+      }
+      break;
+    }
     // At a junction pair facing continuations, including independently mapped
     // ways and ways whose OSM direction flips. Each arm belongs to one pair.
     const candidates=[];
@@ -101,16 +111,18 @@ export function prepareRoadProfiles(roads){
       const a=arms[i],b=arms[j],sign=a.end===b.end?-1:1;
       const dot=sign*(a.s.nx*b.s.nx+a.s.nz*b.s.nz);
       const named=a.road===b.road||Boolean(a.road.name&&a.road.name===b.road.name)||Boolean(a.road.ref&&a.road.ref===b.road.ref);
-      if(!divided&&((named&&dot>.50)||(!named&&dot>.97&&a.road.kind===b.road.kind)))
+      if(!reserved.has(a)&&!reserved.has(b)&&((named&&dot>.50)||(!named&&dot>.97&&a.road.kind===b.road.kind)))
         candidates.push({a,b,rank:dot+(named?1:0)});
     }
     for(const {a,b} of candidates.sort((a,b)=>b.rank-a.rank)){
       if(!a.s.next[a.end]&&!b.s.next[b.end])join(a,b);
     }
     for(const arm of arms){
-      let clearance=2.5;
+      const openMedian=reserved.has(arm)&&!arm.road.bridge;
+      let clearance=openMedian?0:2.5;
       for(const other of arms){
         if(other===arm||arm.s.next[arm.end]?.s===other.s)continue;
+        if(openMedian&&reserved.has(other))continue;
         const sine=Math.abs(arm.s.nx*other.s.nz-arm.s.nz*other.s.nx);
         clearance=Math.max(clearance,Math.min(22,other.s.base.half/Math.max(.35,sine)+.6));
       }
@@ -154,14 +166,19 @@ export function prepareRoadProfiles(roads){
   }
   for(const {arm,stem,towardRight} of forks){
     const {s,end}=arm,parent=stem.s,l=parent.base;
-    const offsets=towardRight?[l.median,l.half]:[-l.half,l.median];
+    const branch=s.base,insideShoulder=arm.road.oneway===1?branch.shoulderL:branch.shoulderR;
+    const offsets=stem.road.bridge?(towardRight?[l.median,l.half]:[-l.half,l.median]):
+      towardRight?[Math.max(l.median,l.innerR-insideShoulder),l.innerR,l.hi,l.half]:
+        [-l.half,l.lo,l.innerL,Math.min(l.median,l.innerL+insideShoulder)];
     if(s.nx*parent.nx+s.nz*parent.nz<0)offsets.reverse();
-    const [left,right]=offsets.map(o=>sectionPoint(parent,stem.end,o));
+    const targets=offsets.map(o=>sectionPoint(parent,stem.end,o));
+    const stations=targets.length===2?[-branch.half,branch.half]:[-branch.half,branch.lo,branch.hi,branch.half];
     const reach=Math.min(s.length,35);
     s.forks??=[];
-    s.forks[end]={left,right,reach,inside:arm.road.oneway===1?-1:1};
+    s.forks[end]={targets,stations,reach,inside:arm.road.oneway===1?-1:1};
     s.cuts=[...new Set([...s.cuts,end===0?reach/s.length:1-reach/s.length])].sort((a,b)=>a-b);
   }
+  for(let i=0;i<forks.length;i+=2)separateCarriageways(forks[i].arm,forks[i+1].arm);
   function phase(s,entry){
     let distance=0;
     while(s&&s.phase===null){
@@ -173,6 +190,41 @@ export function prepareRoadProfiles(roads){
   for(const s of segments)if(!s.next[0]||!s.next[1])phase(s,s.next[0]?1:0);
   for(const s of segments)if(s.phase===null)phase(s,0);
   return new Map([...aliases].map(([id])=>[id,canonical(id)]));
+}
+
+// Closely traced OSM carriageway centers can be less than one road width
+// apart beyond the split. Move their inner pavement edges to a common median.
+function separateCarriageways(left,right){
+  function trace(arm){
+    const path=[],visited=new Set();
+    let s=arm.s,end=arm.end,distance=0;
+    while(s&&!visited.has(s)&&distance<240&&s.road.oneway&&s.road.kind===arm.road.kind){
+      path.push({s,end});visited.add(s);distance+=s.length;
+      const next=s.next[1-end];s=next?.s;end=next?.end;
+    }
+    return path;
+  }
+  function align(path,other){
+    for(let i=1;i<path.length;i++){
+      const {s,end}=path[i],p=end?s.b:s.a,j=s.join[end];
+      if(!j)continue;
+      const normal=Math.hypot(j.nx,j.nz),nx=s.road.oneway*j.nx/normal,nz=s.road.oneway*j.nz/normal;
+      let nearest=Infinity,move=0;
+      for(const {s:o} of other){
+        if((o.nx*nx+o.nz*nz)*o.road.oneway>-.65)continue;
+        const dx=o.b[0]-o.a[0],dz=o.b[1]-o.a[1];
+        const t=clamp(((p[0]-o.a[0])*dx+(p[1]-o.a[1])*dz)/(o.length*o.length),0,1);
+        const x=p[0]-o.a[0]-dx*t,z=p[1]-o.a[1]-dz*t,d=Math.hypot(x,z);
+        if(d>=nearest||d>j.shape.half+o.base.half)continue;
+        nearest=d;move=Math.max(0,(j.shape.half+o.base.half-x*nx-z*nz)/2);
+      }
+      if(move<.01)continue;
+      const prev=path[i-1],shift=[nx*move,nz*move];
+      if(Math.hypot(...(s.shift?.[end]||[0,0]))>=move)continue;
+      (s.shift??=[])[end]=shift;(prev.s.shift??=[])[1-prev.end]=shift;
+    }
+  }
+  const a=trace(left),b=trace(right);align(a,b);align(b,a);
 }
 function atJoin(offset,base,shape){
   // Preserve kerbs and paint outside the shoulder when its width changes.
@@ -212,25 +264,32 @@ export function sectionPoint(s,t,offset){
   const nx=(1-wa-wb)*s.nx+(a?wa*a.nx:0)+(b?wb*b.nx:0);
   const nz=(1-wa-wb)*s.nz+(a?wa*a.nz:0)+(b?wb*b.nz:0);
   let x=start[0]+(end[0]-start[0])*t+shift*nx,z=start[1]+(end[1]-start[1])*t+shift*nz;
+  if(s.shift){
+    const [a,b]=s.shift;
+    x+=(a?.[0]||0)*(1-t)+(b?.[0]||0)*t;z+=(a?.[1]||0)*(1-t)+(b?.[1]||0)*t;
+  }
   if(!s.forks)return [x,z];
   for(const [i,fork] of s.forks.entries()){
     if(!fork)continue;
     const weight=Math.max(0,1-(i===0?t:1-t)*s.length/fork.reach);
     if(!weight)continue;
-    const {left,right}=fork,half=s.base.half;
-    const width=Math.hypot(right[0]-left[0],right[1]-left[1]);
-    const u=clamp((offset+half)/(2*half),0,1)+(offset-clamp(offset,-half,half))/width;
+    const {targets,stations}=fork,half=s.base.half;
+    const band=Math.min(stations.length-2,Math.max(0,stations.findLastIndex(v=>v<=offset)));
+    const left=targets[band],right=targets[band+1];
+    const u=(clamp(offset,-half,half)-stations[band])/(stations[band+1]-stations[band]);
     const center=i===0?start:end;
-    x+=weight*(left[0]+(right[0]-left[0])*u-center[0]-s.nx*offset);
-    z+=weight*(left[1]+(right[1]-left[1])*u-center[1]-s.nz*offset);
+    const extra=offset-clamp(offset,-half,half);
+    const first=targets[0],last=targets.at(-1),span=Math.hypot(last[0]-first[0],last[1]-first[1]);
+    x+=weight*(left[0]+(right[0]-left[0])*u+extra*(last[0]-first[0])/span-center[0]-s.nx*offset);
+    z+=weight*(left[1]+(right[1]-left[1])*u+extra*(last[1]-first[1])/span-center[1]-s.nz*offset);
   }
   return [x,z];
 }
 
 // Do not run a median barrier across the shared mouth of a bridge fork.
 export function railRange(s,side){
-  const low=s.forks?.[0]?.inside===side?s.trim[0]:0;
-  const high=s.length-(s.forks?.[1]?.inside===side?s.trim[1]:0);
+  const low=s.forks?.[0]?.inside===side?Math.max(s.trim[0],s.forks[0].reach):0;
+  const high=s.length-(s.forks?.[1]?.inside===side?Math.max(s.trim[1],s.forks[1].reach):0);
   return [low,high];
 }
 const railSpanCache=new WeakMap();

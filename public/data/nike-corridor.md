@@ -28,7 +28,7 @@ The machine-readable manifest contains 77, 72 and 170 ordered OSM way runs respe
 
 ## Local navigation checks
 
-All **30 ordered origin–destination pairs** among the six preset places returned three alternatives. Across those 90 paths, the offline audit checked **363,459 lane-path stations**. Every sampled position had supporting pavement, all planned lane indices permitted car travel, no ordinary road sample exceeded the 3 cm burial tolerance, and adjoining path pieces met within 1 cm. The route endpoints matched the spawned lane positions to measurement precision. The three Nike alternatives contributed **19,616** of those samples.
+All **30 ordered origin–destination pairs** among the six preset places returned three alternatives. Across those 90 paths, the offline audit checked **363,126 lane-path stations**. Every sampled position had supporting pavement, all planned lane indices permitted car travel, no ordinary road sample exceeded the 3 cm burial tolerance, and adjoining path pieces met within 1 cm. The route endpoints matched the spawned lane positions to measurement precision. The three Nike alternatives contributed **19,577** of those samples.
 
 The combination matters at junctions. The initial wider sweep caught five positions outside the two adjoining road surfaces on other preset trips, even though the three Nike trips passed. The finalized intersection geometry supplies the shared pavement under those turns. This audit covers graph and geometric continuity in the dated simulator map. Driving policy performance requires its own closed-loop episodes.
 

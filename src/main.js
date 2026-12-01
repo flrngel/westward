@@ -268,7 +268,7 @@ function refresh(){
   $('turn-symbol').textContent=symbol;$('next-turn').textContent=instruction;$('hud-destination').textContent='To '+destination;
   $('compare-routes').textContent=sim.choices.length>1?'Compare routes ('+sim.choices.length+')':'View route';
   const size=$('map').getBoundingClientRect();
-  const mapKey=[sim.routeRevision,e.x.toFixed(1),e.z.toFixed(1),e.yaw.toFixed(2),sim.arrived,size.width,size.height].join('/');
+  const mapKey=[sim.routeRevision,e.x.toFixed(1),e.z.toFixed(1),e.yaw.toFixed(2),Math.floor(sim.elapsed*4),sim.arrived,size.width,size.height].join('/');
   if(lastMap!==mapKey){renderMap($('map'),sim);if(modal==='map')drawWideMap();lastMap=mapKey;}
   $('engine-status').textContent='WebGL 2  /  '+(gfx.quality==='studio'?'Studio':'Atlas');
   const pauseLabel=sim.paused?'Resume':'Pause';if($('pause').textContent!==pauseLabel){$('pause').innerHTML=icon(sim.paused?'play':'pause')+'<span>'+pauseLabel+'</span>';iconize();}

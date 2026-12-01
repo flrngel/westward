@@ -20,10 +20,17 @@ function inspectLane(a,lane,ahead,near){
     let offset=nominal;
     if(lane===null)offset=a.kind==='bike'?bikeOffset(edge):nominal+a.offset-laneOffset(a.edge,a.lane);
     const [x,z]=pointAt(edge,t,offset),dx=other.x-x,dz=other.z-z;
+    let ux=edge.ux,uz=edge.uz;
+    if(edge.segment.forks||edge.segment.shift){
+      const delta=Math.min(.5,1/edge.length);
+      const p=pointAt(edge,Math.max(0,t-delta),offset),q=pointAt(edge,Math.min(1,t+delta),offset);
+      const d=Math.hypot(q[0]-p[0],q[1]-p[1]);
+      if(d>.01){ux=(q[0]-p[0])/d;uz=(q[1]-p[1])/d;}
+    }
     const along=part?part.gap-(1-other.t)*edge.length:
-      behind?-a.t*a.edge.length-(1-other.t)*edge.length:dx*edge.ux+dz*edge.uz;
-    const side=Math.abs(dx*edge.uz-dz*edge.ux);
-    const cos=Math.cos(other.yaw-edge.yaw),sin=Math.abs(Math.sin(other.yaw-edge.yaw));
+      behind?-a.t*a.edge.length-(1-other.t)*edge.length:dx*ux+dz*uz;
+    const side=Math.abs(dx*uz-dz*ux);
+    const cos=Math.sin(other.yaw)*ux+Math.cos(other.yaw)*uz,sin=Math.abs(Math.sin(other.yaw)*uz-Math.cos(other.yaw)*ux);
     const reserved=lane!==null&&other.merge&&(part||behind)&&
       (other.lane===lane||other.merge.to===lane);
     if(!reserved&&side>(width(a)+width(other)*Math.abs(cos)+length(other)*sin)/2+.12)continue;

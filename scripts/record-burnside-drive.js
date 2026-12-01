@@ -4,6 +4,7 @@ import {loadMap} from '../src/load-map.js';
 import {readRoadAnchor} from '../src/road-recovery.js';
 import {ll} from '../src/road-utils.js';
 import {spec, DT} from '../src/experiment-spec.js';
+import {renderMap} from '../src/route-map.js';
 
 export async function startBurnsideDrive(canvas, cameraIds) {
   const {data, net, walking} = await loadMap();
@@ -26,11 +27,16 @@ export async function startBurnsideDrive(canvas, cameraIds) {
     return {frame: sim.frame, time: sim.elapsed, odo: car.odometer, speed: car.speed, gear: car.gear,
       motion: car.motion, collisions: car.collisions, ...sim.safety.current.counts, coords: ll(car.x, car.z),
       street: car.edge.road.name, remaining: sim.remaining(), disabled: sim.disabled, arrived: sim.arrived,
-      actors: sim.actors.length};
+      actors: sim.actors.length, vehicles: sim.actors.filter(a => ['car','bus','van'].includes(a.kind)).length};
   }
   update();
   const start = {version: spec.simulatorVersion, episode: sim.safety.current.episodeId,
-    seed: sim.initialSeed, start: telemetry()};
+    seed: sim.initialSeed, density: sim.density, population: sim.population ?? null, start: telemetry()};
+  const map = document.createElement('canvas');
+  function operatorMap() {
+    renderMap(map, sim, 'follow', null, {width:374,height:222});
+    return map.toDataURL('image/png').split(',')[1];
+  }
   const observe = () => Object.fromEntries(cameraIds.map(id => [id, capture(id, 640)]));
   function advance(action) {
     sim.command(action);
@@ -43,5 +49,5 @@ export async function startBurnsideDrive(canvas, cameraIds) {
     }
     return shots;
   }
-  return {start, observe, advance};
+  return {start, observe, advance, operatorMap};
 }

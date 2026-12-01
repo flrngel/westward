@@ -1,5 +1,5 @@
 // The indexed terrain mesh splits each raster cell from NE to SW.
-export function terrainElevation(grid) {
+function sampleGrid(grid) {
   const {x,z,w,h,step,values}=grid;
   function at(px,pz){
     const gx=Math.max(0,Math.min(w-1,(px-x)/step)),gz=Math.max(0,Math.min(h-1,(pz-z)/step));
@@ -9,6 +9,29 @@ export function terrainElevation(grid) {
   }
   at.grid=grid;
   return at;
+}
+
+export function terrainElevation(grid){
+  const coarse=sampleGrid(grid);
+  if(!grid.patches?.length)return coarse;
+  const patches=grid.patches.map(p=>{
+    const right=p.x+(p.w-1)*p.step,bottom=p.z+(p.h-1)*p.step;
+    const values=p.values.map((v,i)=>{
+      const x=p.x+(i%p.w)*p.step,z=p.z+Math.floor(i/p.w)*p.step;
+      const weight=Math.min(1,Math.min(x-p.x,right-x,z-p.z,bottom-z)/32);
+      return v*weight+coarse(x,z)*(1-weight);
+    });
+    return {...p,values,right,bottom};
+  });
+  const samplers=patches.map(sampleGrid);
+  function at(x,z){
+    for(let i=0;i<patches.length;i++){
+      const p=patches[i];
+      if(x>=p.x&&x<=p.right&&z>=p.z&&z<=p.bottom)return samplers[i](x,z);
+    }
+    return coarse(x,z);
+  }
+  at.grid={...grid,patches};return at;
 }
 
 function split(polygon,signed,intersection){
@@ -32,6 +55,12 @@ const interpolate=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
 // An elevated deck preserves its grade where that clears the coarse DEM.
 export function drapeFace(batch,verts,grid,height,lift,color,surface,elevated=false){
   if(!grid){batch.face(verts,color,surface);return;}
+  for(const p of grid.patches||[]){
+    if(verts.every(v=>v[0]<p.x)||verts.every(v=>v[0]>p.right)||
+       verts.every(v=>v[2]<p.z)||verts.every(v=>v[2]>p.bottom))continue;
+    // The finer grid subdivides whole parent cells with the same diagonal.
+    grid=p;break;
+  }
   const cuts=[];
   const axes=[p=>p[0],p=>p[2],p=>p[0]+p[2]],offsets=[grid.x,grid.z,grid.x+grid.z];
   for(let axis=0;axis<3;axis++){

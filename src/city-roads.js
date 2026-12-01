@@ -1,7 +1,7 @@
 import {drapeFace,deckRibbon} from './terrain-profile.js';
 import { SURFACE } from './city-surfaces.js';
 import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
-import { junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railSpans, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
+import { junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railRange, railSpans, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -56,14 +56,18 @@ export function createRoadHeights(roads,elevation) {
   // level across the channel. Model its 64 ft navigational clearance at the
   // local river datum, plus a deck allowance, and grade the two approaches.
   const burnside=roads.filter(r=>r.bridge && r.name==='Burnside Bridge');
+  const spanNodes=new Set(burnside.flatMap(r=>r.ids));
+  // The two divided approach decks carry West Burnside Street over NW 1st.
+  // Anchor the grade on their embankment, beyond the low sidewalk underneath.
+  burnside.push(...roads.filter(r=>r.bridge&&r.name==='West Burnside Street'&&r.ids.some(id=>spanNodes.has(id))));
   const span=burnside.flatMap(r=>r.p).sort((a,b)=>a[0]-b[0]);
   if(span.length){
     const west=span[0],east=span.at(-1),deck=RIVER_LEVEL+64*.3048+2;
-    for(const road of burnside)road.p.forEach(([x],i)=>{
+    for(const road of burnside)road.p.forEach(([x,z],i)=>{
       const t=clamp(x<930?(x-west[0])/(930-west[0]):(east[0]-x)/(east[0]-1038),0,1);
       const abut=x<930?west:east;
       const base=elevation(...abut);
-      nodes.get(road.ids[i]).height=base+(deck-base)*t*t*(3-2*t);
+      nodes.get(road.ids[i]).height=ordinary.has(road.ids[i])?elevation(x,z):base+(deck-base)*t*t*(3-2*t);
     });
   }
   for(const [road,heights] of special) for(const id of road.ids) heights.push(nodes.get(id).height);
@@ -172,10 +176,11 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   if(urban || road.bridge) {
     const sidewalk=road.bridge?BRIDGE_WALKWAY:1.85;
     for(const side of [-1,1]){
+      const [low,high]=railRange(segment,side),begin=Math.max(marginA,low),finish=Math.min(len-marginB,high);
       const offsets=[side*hw,side*(hw+sidewalk)].sort((a,b)=>a-b);
-      strip(marginA,len-marginB,...offsets,.095,0xc9c4b4,SURFACE.concrete);
+      strip(begin,finish,...offsets,.095,0xc9c4b4,SURFACE.concrete);
       const kerb=[side*(hw-.08),side*(hw+.2)].sort((a,b)=>a-b);
-      strip(marginA,len-marginB,...kerb,.105,0xe0d8c4);
+      strip(begin,finish,...kerb,.105,0xe0d8c4);
     }
   }
   if(!detail) return;

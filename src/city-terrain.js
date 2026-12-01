@@ -148,8 +148,27 @@ export function createTerrain(data,imagery) {
   };
   const mesh = new THREE.Mesh(geo,mat);
   mesh.receiveShadow=true;
+  for(const patch of elevation.grid.patches||[]){
+    const retained=[],index=geo.index.array;
+    for(let i=0;i<index.length;i+=3){
+      const a=index[i],b=index[i+1],c=index[i+2];
+      const x=(pos.getX(a)+pos.getX(b)+pos.getX(c))/3,z=(pos.getZ(a)+pos.getZ(b)+pos.getZ(c))/3;
+      if(x<patch.x||x>patch.right||z<patch.z||z>patch.bottom)retained.push(a,b,c);
+    }
+    geo.setIndex(retained);
+    const fine=new THREE.PlaneGeometry(patch.right-patch.x,patch.bottom-patch.z,patch.w-1,patch.h-1);
+    fine.rotateX(-Math.PI/2);
+    for(let j=0;j<patch.h;j++)for(let i=0;i<patch.w;i++){
+      const k=j*patch.w+i,x=patch.x+i*patch.step,z=patch.z+j*patch.step;
+      fine.attributes.position.setXYZ(k,x,patch.values[k],z);
+      fine.attributes.uv.setXY(k,(x-x0)/sizeX,1-(z-z0)/sizeZ);
+    }
+    fine.computeVertexNormals();fine.computeBoundingSphere();
+    const insert=new THREE.Mesh(fine,mat);insert.receiveShadow=true;mesh.add(insert);
+  }
   if(riverMesh)mesh.add(riverMesh,bankMesh);
   return {mesh, elevation, dispose(){
+    for(const child of mesh.children)if(child.material===mat)child.geometry.dispose();
     geo.dispose();mat.dispose();tex.dispose();riverTexture?.dispose();
     if(riverMesh){riverMesh.material.dispose();riverMesh.geometry.dispose();bankMesh.material.dispose();bankMesh.geometry.dispose();}
   }};

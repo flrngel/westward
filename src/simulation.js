@@ -19,7 +19,7 @@ export class Simulation {
     this.safety=new SafetyLog(ephemeral);
     this.surfaces=new DrivingSurfaces(data,city,net);
     const start=roadAnchor&&recoveryPose(this,roadAnchor);
-    this.reset('burnside','beaverton',8421,start?{start}:undefined);
+    this.reset('burnside','nike',8421,start?{start}:undefined);
   }
   random(){this.seed=(1664525*this.seed+1013904223)>>>0;return this.seed/4294967296;}
   event(message){this.events.unshift({time:this.elapsed,message});this.events.length=Math.min(12,this.events.length);}

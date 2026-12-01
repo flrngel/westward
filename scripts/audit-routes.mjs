@@ -11,7 +11,7 @@ import {locations,ll} from '../src/road-utils.js';
 import {routeChoices} from '../src/navigation.js';
 import {routeRoadLegs} from '../src/route-legs.js';
 import {routeStations,routePoint} from '../src/route-geometry.js';
-import {allowedLanes,pavementHeight} from '../src/road-profile.js';
+import {allowedLanes,laneOffset,pointAt,pavementHeight} from '../src/road-profile.js';
 import {createRoadHeights} from '../src/city-roads.js';
 import {terrainElevation} from '../src/terrain-profile.js';
 
@@ -23,6 +23,23 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const data=parse(mapFile),net=new Network(data);
 new WalkingNetwork(data,parse(walkingFile),net);
 const terrain=terrainElevation(data.terrain),height=createRoadHeights(data.roads,terrain);
+// Pavement coverage alone cannot detect a lane that runs through opposing traffic.
+function innerLane(wayId){
+  const samples=[];
+  for(const edge of net.edges)if(edge.road.wayId===wayId){
+    const n=Math.ceil(edge.length/.25);
+    for(let i=0;i<=n;i++)samples.push(pointAt(edge,i/n,laneOffset(edge,0)));
+  }
+  assert.ok(samples.length,'Missing divided carriageway '+wayId);return samples;
+}
+for(const [a,b] of [[1186134761,1186134762],[58690325,58690361],[58690286,58690378]]){
+  const opposing=innerLane(b);
+  for(const [x,z] of innerLane(a))assert.ok(opposing.every(p=>(p[0]-x)**2+(p[1]-z)**2>2.6**2),
+    'Opposing through lanes overlap on OSM ways '+a+' and '+b);
+}
+const deck=net.edges.find(e=>e.road.wayId===425464044);
+const overFirst=pavementHeight(deck,671.5,-350.3,height);
+assert.ok(overFirst-terrain(671.5,-350.3)>3,'Burnside deck must clear the NW 1st Avenue sidewalk');
 const startPoints=new Map(locations.map(place=>[place.id,net.spawn(place)]));
 const gate=net.nodes.get(333990124),goal=startPoints.get('nike');
 assert.equal(goal.edge.road.name,'Southwest Murray Boulevard');

@@ -47,7 +47,7 @@ uv run --python 3.12 scripts/record-burnside-drive.py /tmp/westward-bridge-run
 uv run --python 3.12 drivers/local_vision/render_burnside.py /tmp/westward-bridge-run /tmp/westward-bridge-run.mp4
 ```
 
-The video shows camera images, model decisions, applied controls and the operator's measured vehicle speed. Only the camera images and simulation clock are passed to the driving policy.
+The current recorder uses the City preset and saves the actual vehicle count with each frame. Its operator panel uses the simulator’s street map, local traffic positions and destination bearing. The driving policy receives mounted camera images and the simulation clock.
 
 ## Drive
 

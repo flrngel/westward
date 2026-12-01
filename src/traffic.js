@@ -47,8 +47,13 @@ class Sources{
         const lo=Math.max(0,span[0]),hi=Math.min(e.length,span[1]);
         if(hi>lo)addWeight(list,{e,lo,hi},(hi-lo)*weight);
       }
-      const circle=clipCircle(e,x,z,143);
-      if(circle&&circle[0]>=0&&circle[0]<e.length)addWeight(this.inlets,{e,lo:circle[0],hi:circle[0],same},weight);
+      // Sample inbound lane length in a band. A single circle can intersect
+      // only a junction or a stop bar and starve that approach indefinitely.
+      const outer=clipCircle(e,x,z,183),inner=clipCircle(e,x,z,133);
+      if(outer){
+        const lo=Math.max(0,outer[0]),hi=Math.min(e.length,inner?inner[0]:(outer[0]+outer[1])/2);
+        if(hi>lo)addWeight(this.inlets,{e,lo,hi,same},(hi-lo)*weight);
+      }
     }
     this.walks=sim.walking.nearby(x,z).filter(l=>Math.hypot((l.a.p[0]+l.b.p[0])/2-x,(l.a.p[1]+l.b.p[1])/2-z)<210);
   }

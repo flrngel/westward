@@ -221,7 +221,7 @@ export function createCity(scene,data) {
       const first=prev==='';
       prev=state;qualityNow=quality;
       surface.setDetail(quality==='studio'?1:.17);
-      imagery.setStudio(quality==='studio');
+      imagery.setStudio(quality==='studio',x,z);
       const fullRadius=quality==='studio'?395:260,viewRadius=quality==='studio'?1000:690;
       const need=new Set();queue=[];
       for(let i=Math.floor((x-viewRadius)/TILE);i<=Math.floor((x+viewRadius)/TILE);i++)

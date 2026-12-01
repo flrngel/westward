@@ -16,6 +16,12 @@ The geometry represents a map snapshot. Building heights use tagged height, then
 
 ## Aerial textures
 
+Four undivided sections of SW Murray Boulevard have no total lane count in the source extract. OSIP imagery shows two through lanes in each direction, bicycle lanes and central turn space. The simulator represents that central space as a turn lane on ways 58690317, 58690329, 159429993 and 159429994. Individual driveway pockets and ongoing intersection construction can differ. [OSIP 2024 aerial imagery](https://imagery.oregonexplorer.info/arcgis/rest/services/OSIP_2024/OSIP_2024_SL/ImageServer) · [Washington County intersection project](https://www.washingtoncountyor.gov/lut/projects/walker-road-and-murray-boulevard)
+
+Studio streams a 2,048 m square aerial image at 1 m per pixel near Murray Boulevard and the Nike entrance. It unloads this image when the car leaves the area. Regenerate it with `python3 scripts/build_imagery.py --layer murray`.
+
+At the west end of Burnside Bridge, NW 1st Avenue passes below the approach deck. A 320 m by 240 m patch of USGS bare-earth elevation supplies the embankment and underpass. The simulator samples the original 1 m data on a 4 m grid and blends the outer 32 m into the regional terrain. To reproduce the bundled samples, run `uv run scripts/build_burnside_ground.py <source.tif>` before rebuilding the map. [USGS source GeoTIFF](https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/1m/Projects/OR_PortlandMetro_B24/TIFF/USGS_1M_10_x52y505_OR_PortlandMetro_B24.tif) · [County and city bridge study](https://www.portland.gov/transportation/pedestrian-committee/documents/eqrb-bridge-cross-section-study/download)
+
 Studio rendering uses Oregon Statewide Imagery Program (OSIP) 2024 summer aerial photography on the terrain and footprint roofs. The bundled metro and downtown WebP mosaics are downsampled RGB exports, reproduced with `python3 scripts/build_imagery.py` (Python, curl and ImageMagick). The 2024 imagery and the 2026 OSM extract have different capture dates. Building walls and moving objects are modeled. [Oregon 2024 orthophotography service](https://imagery.oregonexplorer.info/arcgis/rest/services/OSIP_2024/OSIP_2024_SL/ImageServer) · [State imagery program](https://www.oregon.gov/eis/geo/Pages/imagery_data.aspx)
 
 The Burnside Bridge profile uses the county's published closed-span clearance of 64 ft. The rendered water datum, deck thickness and approach curves are approximations. [Multnomah County bridge clearances](https://multco.us/services/request-bridge-opening)

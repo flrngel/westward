@@ -29,7 +29,7 @@ def photo(path, width, height):
         return image.resize((width, height), Image.Resampling.BILINEAR)
 
 
-def panel(front, sides, row, state, version):
+def panel(front, sides, row, state, version, map_image=None):
     image = Image.new("RGB", (1440, 864), BG)
     draw = ImageDraw.Draw(image)
 
@@ -51,6 +51,8 @@ def panel(front, sides, row, state, version):
     badge(42, 92, "FRONT MAIN")
     for i, (name, side) in enumerate(zip(VIEWS, sides)):
         x = 28 + 322*i
+        if i == 1 and map_image is not None:
+            continue
         image.paste(side, (x, 632))
         badge(x + 8, 640, name.replace("-", " ").upper())
 
@@ -70,17 +72,24 @@ def panel(front, sides, row, state, version):
     label(1032, 425, f"Steering    {decision['answers']['steering']['choice'].capitalize()}", 21)
     label(1032, 466, f"Pedestrian path    {decision['person']['choice'].capitalize()}", 21)
     rule(516)
-    label(1032, 541, "APPLIED CONTROL", 17, MUTED, True)
-    label(1032, 578, decision["reason"].replace(";", ",").capitalize(), 22, bold=True)
-    label(1032, 618, f"Target   {decision['targetMph']:.1f} mph", 20)
+    if map_image is not None:
+        label(1022, 539, f"OPERATOR MAP    /    {state['vehicles']} VEHICLES", 16, MUTED, True)
+        image.paste(map_image, (1022, 574))
+        draw.rectangle((350, 632, 666, 810), fill=PANEL)
+        label(365, 648, decision["reason"].replace(";", ",").capitalize(), 19, bold=True)
+        label(365, 680, f"Target   {decision['targetMph']:.1f} mph", 18)
+    else:
+        label(1032, 541, "APPLIED CONTROL", 17, MUTED, True)
+        label(1032, 578, decision["reason"].replace(";", ",").capitalize(), 22, bold=True)
+        label(1032, 618, f"Target   {decision['targetMph']:.1f} mph", 20)
     for i, (key, color) in enumerate((("throttle", GREEN), ("brake", RED))):
-        y = 678 + 46*i
+        x,y,span=(365,721+40*i,140) if map_image is not None else (1032,678+46*i,182)
         value = action[key]
-        label(1032, y, key.capitalize(), 20)
-        draw.rectangle((1132, y + 7, 1314, y + 16), fill=LINE)
+        label(x, y, key.capitalize(), 20)
+        draw.rectangle((x+88, y+7, x+88+span, y+16), fill=LINE)
         if value:
-            draw.rectangle((1132, y + 7, 1132 + 182*value, y + 16), fill=color)
-        label(1330, y, f"{value:.0%}", 20)
+            draw.rectangle((x+88, y+7, x+88+span*value, y+16), fill=color)
+        label(x+99+span, y, f"{value:.0%}", 20)
     label(28, 831, f"SIM  {state['time']:05.2f} s", 18, bold=True)
     label(230, 831, f"Distance  {state['odo']/0.3048:.0f} ft", 18, MUTED)
     label(480, 831, f"Collisions  {state['collisions']}     Pedestrians hit  {state['peopleHit']}", 18, MUTED)
@@ -105,9 +114,11 @@ def render(root, output):
                 key = state["decisionFrame"]
                 if previous != key:
                     sides = [photo(root / f"{key:05d}-{name}.jpg", 316, 178) for name in VIEWS]
+                    path = root / f"{key:05d}-map.png"
+                    map_image = photo(path, 374, 222) if path.exists() else None
                     previous = key
                 front = photo(root / f"{state['frame']:05d}.jpg", 960, 540)
-                encoder.stdin.write(panel(front, sides, decisions[key], state, version).tobytes())
+                encoder.stdin.write(panel(front, sides, decisions[key], state, version, map_image).tobytes())
             encoder.stdin.close()
             if encoder.wait():
                 raise RuntimeError("Video encoding failed")

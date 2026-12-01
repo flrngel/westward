@@ -29,6 +29,20 @@ BBOX = -122.832, 45.470, -122.650, 45.546
 BOUNDS = box(*BBOX)
 ROAD_CLASSES = set("motorway trunk primary secondary tertiary motorway_link trunk_link primary_link secondary_link tertiary_link unclassified residential living_street service".split())
 FALLBACK_LANES = {"motorway": 3, "trunk": 3, "service": 1}
+
+# These undivided Murray ways have no OSM lane count. OSIP 2024 imagery
+# shows two through lanes each way, bike lanes and a central turn pocket.
+# Never replace a subsequently mapped count or apply this to the frontage roads.
+MURRAY_PROFILES = {58690317, 58690329, 159429993, 159429994}
+
+
+def apply_corridor_profile(road, tags):
+    if (road["wayId"] in MURRAY_PROFILES and not road["oneway"]
+            and road["kind"] == "primary" and "lanes" not in tags
+            and not any(k in road for k in ("forwardLanes", "backwardLanes", "centerLanes"))):
+        road.update(lanes=5, forwardLanes=2, backwardLanes=2, centerLanes=1)
+        if tags.get("cycleway") == "lane":
+            road.update(leftBikeLane=True, rightBikeLane=True)
 LANDMARK_NAMES = {"portlandia", "white stag sign", "portland oregon sign", "union station", "pioneer courthouse square", "pioneer courthouse", "powell's city of books", "us bancorp tower", "pittock mansion", "jamison square", "the fields park", "lovejoy fountain", "keller fountain", "mill ends park", "portland building", "westside commons", "patricia reser center for the arts"}
 
 
@@ -200,6 +214,7 @@ class Extract:
                     "layer": int(number(t.get("layer"), 0)), "bridge": t.get("bridge", "no") != "no",
                     "tunnel": t.get("tunnel", "no") != "no"}
             road.update(lane_metadata(t, oneway))
+            apply_corridor_profile(road, t)
             if "lanes" not in t and "forwardLanes" in road and "backwardLanes" in road:
                 road["lanes"] = max(1, road["forwardLanes"] + road["backwardLanes"] + road.get("centerLanes", 0))
             if mph:
@@ -358,6 +373,7 @@ def main():
     add_willamette(ext.areas, args.pbf)
     result = {"origin": ORIGIN, "bbox": BBOX, "timestamp": data_timestamp, "roads": ext.roads, "turnRestrictions": turn_restrictions(args.pbf, ext.roads), "buildings": ext.buildings, "areas": ext.areas, "signals": ext.signals, "stops": ext.stops,
               "landmarks": ext.landmarks, "rails": ext.rails, "trees": ext.trees, "terrain": terrain()}
+    result["terrain"]["patches"] = [json.loads(Path(__file__).with_name("burnside-ground.json").read_text())]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=8, mtime=0) as writer:
         writer.write(json.dumps(result, separators=(",", ":"), ensure_ascii=False).encode())
