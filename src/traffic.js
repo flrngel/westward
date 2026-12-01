@@ -2,6 +2,7 @@ import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-uti
 import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {clearanceEnds,signalState} from './traffic-signals.js';
 import {laneDecision,moveInLane} from './traffic-lanes.js';
+import {entersEgoClearance} from './vehicle-contact.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const move=(a,b,d)=>a+clamp(b-a,-d,d);
@@ -339,9 +340,25 @@ export function drive(sim,a,dt){
   if(a.speed<previousSpeed-1e-6||target<=.05)a.brakeUntil=sim.elapsed+.35;
   else if(a.speed>previousSpeed+1e-6)a.brakeUntil=sim.elapsed;
   a.brake=sim.elapsed<(a.brakeUntil??0)?1:0;
+  if(travel<=0)return;
+  const ego=sim.ego;
+  if(a!==ego&&a.kind!=='bike'&&Math.abs(a.y-ego.y)<2.7&&Math.hypot(a.x-ego.x,a.z-ego.z)<12){
+    // Preview the lane transition too. A rejected pose must not consume a
+    // route edge or advance a merge the vehicle did not physically make.
+    const nearEnd=a.t*a.edge.length+travel>=a.edge.length;
+    const next={...a,merge:a.merge&&{...a.merge},plan:nearEnd?[...a.plan]:a.plan,
+      yellowChoices:nearEnd&&a.yellowChoices?new Map(a.yellowChoices):a.yellowChoices};
+    advanceInLane(sim,next,travel,dt);
+    if(entersEgoClearance(a,next,ego)){
+      a.speed=0;a.brake=1;a.brakeUntil=sim.elapsed+.35;
+    }else Object.assign(a,next);
+    return;
+  }
+  advanceInLane(sim,a,travel,dt);
+}
+function advanceInLane(sim,a,travel,dt){
   a.stopDistance-=travel;
   if(Number.isFinite(a.laneEnd))a.laneEnd-=travel;
-  if(travel<=0)return;
   let progress=a.t*a.edge.length+travel;
   while(progress>=a.edge.length){
     progress-=a.edge.length;

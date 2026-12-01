@@ -13,10 +13,10 @@ const ego=vehicleProfiles.ego;
 const eps=1e-8;
 
 // Signed separation along the four rectangle axes. Negative means overlap.
-function bodyGap(p,actor,body,normal){
+function bodyGap(p,actor,body,normal,moving=ego){
   const ux=Math.sin(p.yaw),uz=Math.cos(p.yaw),vx=Math.sin(actor.yaw),vz=Math.cos(actor.yaw);
   const dx=actor.x-p.x,dz=actor.z-p.z,cos=Math.abs(ux*vx+uz*vz),sin=Math.abs(ux*vz-uz*vx);
-  const l=ego.length/2,w=ego.width/2,h=body.length/2,b=body.width/2;
+  const l=moving.length/2,w=moving.width/2,h=body.length/2,b=body.width/2;
   const along=dx*ux+dz*uz,side=dx*uz-dz*ux,otherAlong=dx*vx+dz*vz,otherSide=dx*vz-dz*vx;
   const frontGap=Math.abs(along)-l-h*cos-b*sin,sideGap=Math.abs(side)-w-h*sin-b*cos;
   const otherFrontGap=Math.abs(otherAlong)-h-l*cos-w*sin,otherSideGap=Math.abs(otherSide)-b-l*sin-w*cos;
@@ -39,6 +39,13 @@ function blocks(before,after,inward){
   if(after>=0)return false;
   if(before>=0||after<before-eps)return true;
   return Math.abs(after-before)<=eps&&inward;
+}
+export function entersEgoClearance(previous,next,player){
+  const moving=vehicleFootprint(previous.kind);
+  // NPC lanes can bend or merge beside a stopped player. Check the actual
+  // oriented bodies including rotation, and allow motion away from an overlap.
+  const separation=p=>bodyGap(p,player,ego,null,moving)-.18;
+  return blocks(separation(previous),separation(next),approaching(previous,next,player.x,player.z));
 }
 export function trafficImpactSpeed(previous,next,actor,dt){
   if(actor.kind==='pedestrian'||actor.kind==='bike'||Math.abs(actor.y-previous.y)>2.8)return null;
