@@ -76,7 +76,11 @@ class FrontObjects:
             if labels[k] in (2, 5, 7) and frontal and x > 1 and x + w < 639:
                 depth = min(depth, focal * (2.3 if labels[k] != 2 else 2.0) / w)
             offset = (center - 320) * depth / focal if frontal else ground_offset
+            crosses_axis = x + 0.08 * w < 320 < x + 0.92 * w
+            clipped_side = (x < 2 or x + w > 638) and not crosses_axis
             in_path = abs(offset) < 1.05 + min(0.95, w * depth / focal * 0.4)
+            if clipped_side and abs(offset) > 1.0:
+                in_path = False
             if wide:
                 in_path = (
                     in_path
@@ -90,6 +94,7 @@ class FrontObjects:
                         gapM=round(max(0.0, depth - 1.67), 2),
                         rightM=round(offset, 2),
                         inPath=bool(in_path),
+                        clippedSide=bool(clipped_side),
                         confidence=round(float(scores[k]), 3),
                     )
                 )

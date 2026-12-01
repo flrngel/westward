@@ -224,6 +224,7 @@ class SensorHarness:
                 rangeObserved=raw is not None,
                 rangeSources=sources,
                 wideLead=wide_lead,
+                mainLead=lead,
                 occludedGapM=rounded(coast_gap),
                 signal=signal,
                 crosswalkPaint=crosswalk,
