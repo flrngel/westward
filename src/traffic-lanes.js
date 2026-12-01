@@ -31,8 +31,10 @@ function inspectLane(a,lane,ahead,near){
       behind?-a.t*a.edge.length-(1-other.t)*edge.length:dx*ux+dz*uz;
     const side=Math.abs(dx*uz-dz*ux);
     const cos=Math.sin(other.yaw)*ux+Math.cos(other.yaw)*uz,sin=Math.abs(Math.sin(other.yaw)*uz-Math.cos(other.yaw)*ux);
-    const reserved=lane!==null&&other.merge&&(part||behind)&&
-      (other.lane===lane||other.merge.to===lane);
+    const zipper=part&&lane===a.lane&&other.requestedLane===lane&&
+      along>(length(a)+length(other))/2+Math.max(2,a.speed*.6+a.speed*a.speed/7);
+    const reserved=zipper||(lane!==null&&other.merge&&(part||behind)&&
+      (other.lane===lane||other.merge.to===lane));
     if(!reserved&&side>(width(a)+width(other)*Math.abs(cos)+length(other)*sin)/2+.12)continue;
     const gap=Math.abs(along)-(length(a)+length(other)*Math.abs(cos)+width(other)*sin)/2;
     const current=along>=0?front:rear;
@@ -104,20 +106,31 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
     const justEntered=crossing(a.edge.a)&&a.t*a.edge.length<length(a)/2+2;
     const canPass=lead&&lead.actor.kind!=='pedestrian'&&free-pace>1.2&&a.indicator==='off';
     const canPullOut=!lead||lead.speed>1||lead.gap>length(a)*.85;
-    if(free>.1&&canPullOut&&!justEntered&&approach>distance+a.speed*.65&&(ending||canPass)){
+    // A queue can leave the last car at a taper's stop bar. When the
+    // intersection releases, let it zipper into a continuing through lane.
+    const exit=junction&&ahead[ahead.indexOf(junction)+1]?.e;
+    const lateMerge=ending&&room<distance&&a.speed<1.5&&controlGap>distance+length(a)/2&&
+      exit&&Math.cos(exit.yaw-junction.e.yaw)>.97;
+    a.requestedLane=null;
+    if(free>.1&&canPullOut&&((!justEntered&&approach>distance+a.speed*.65)||lateMerge)&&(ending||canPass)){
       let best=null,bestScore=ending?-Infinity:pace+1.2;
       const legal=allowedLanes(a.edge,a.kind);
       for(const lane of [a.lane-1,a.lane+1]){
         if(!legal.includes(lane))continue;
+        if(lateMerge&&(!allowedLanes(exit,a.kind).includes(lane)||!laneFits(exit,0,lane,width(a)+.3)))continue;
         const available=laneRoom(a,lane,ahead,horizon);
         if(available<(ending?Math.max(distance,room+length(a)):horizon))continue;
+        if(ending&&a.requestedLane===null)a.requestedLane=lane;
         const target=inspectLane(a,lane,ahead,near);
         if(!safeGap(target,a.speed))continue;
         const cost=target.rear?Math.max(0,target.rear.speed-a.speed)*.3:0;
         const score=followingSpeed(free,target.front,headway,2.3)-cost;
         if(score>bestScore){best=lane;bestScore=score;targetView=target;}
       }
-      if(best!==null)a.merge={to:best,progress:0,start:sim.elapsed+.6,distance};
+      if(best!==null){
+        a.merge={to:best,progress:0,start:sim.elapsed+.6,distance};
+        a.requestedLane=null;
+      }
     }
     a.laneEnd=room;
   }
@@ -130,6 +143,7 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
     if(targetView.front)gap=Math.min(gap,targetView.front.gap-.65);
     a.indicator=a.merge.to>a.lane?'right':'left';
   }else if(motor){
+    if(a.requestedLane!=null)a.indicator=a.requestedLane>a.lane?'right':'left';
     gap=Math.min(gap,(a.laneEnd??Infinity)-length(a)/2);
   }
   return {speed,gap};

@@ -349,6 +349,7 @@ export function drive(sim,a,dt){
     if(!next){a.t=1;a.speed=0;a.brake=1;a.deadEnd=true;return;}
     if(a.edge.light)a.yellowChoices?.delete(a.edge.light);
     a.edge=next;
+    a.requestedLane=null;
     const legal=allowedLanes(next,a.kind);
     const open=legal.filter(lane=>laneFits(next,0,lane));
     const lanes=open.length?open:legal;
