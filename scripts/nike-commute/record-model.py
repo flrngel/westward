@@ -77,13 +77,20 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             playback = 2 if branch is not None else 8
             capture_ticks = 12 if branch is not None else 24
             fps = playback * 60 // capture_ticks
+            traffic_density = None
+            source = branch or (history[0] if history else None)
+            if source:
+                with source.with_suffix(".jsonl").open() as previous:
+                    first = json.loads(next(previous))
+                    # Recordings predating explicit density all used the city preset.
+                    traffic_density = first["operator"].get("trafficDensity", "city")
             itinerary = page.evaluate(
-                """async captureTicks => {
+                """async options => {
                 const {run} = await import('/scripts/nike-commute/film.js');
-                window.rec = await run({modelDrive:true,captureTicks});
+                window.rec = await run({modelDrive:true,...options});
                 return window.rec.itinerary;
             }""",
-                capture_ticks,
+                {"captureTicks": capture_ticks, "trafficDensity": traffic_density},
             )
             harness = SensorHarness(itinerary)
             first_frame, hold, recent, planner_state = restore(page, harness, history, check_memory)
@@ -217,6 +224,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                     json.dumps(
                         dict(
                             simulatorVersion=version,
+                            trafficDensity=state["trafficDensity"],
                             startFrame=start_frame,
                             branchedFrom=branch.name if branch else None,
                             seed=8421,

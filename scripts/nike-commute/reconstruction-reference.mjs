@@ -18,11 +18,14 @@ const walking=new WalkingNetwork(data,dataFile('crossings'),net);
 data.markedCrossings=walking.markings;data.walkableSegments=walking.pavement;
 const elevation=terrainElevation(data.terrain),roadElevation=createRoadHeights(data.roads,elevation);
 const sim=new Simulation(data,{elevation,roadElevation},net,walking,{ephemeral:true});
-sim.reset('burnside','nike',8421);sim.selectRoute(2);sim.lockstep=true;sim.setMode('agent');
 
 let pending;
 for await(const line of readline.createInterface({input:fs.createReadStream(log)})){
   const row=JSON.parse(line);
+  if(sim.frame===0){
+    sim.density=row.operator.trafficDensity??'city';
+    sim.reset('burnside','nike',8421);sim.selectRoute(2);sim.lockstep=true;sim.setMode('agent');
+  }
   if(row.observationFrame!==sim.frame)throw Error('Noncontinuous input at '+sim.frame);
   if(frames.has(sim.frame))pending=referenceGeometry(sim);
   sim.command(row.command);

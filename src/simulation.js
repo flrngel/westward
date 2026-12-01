@@ -7,6 +7,7 @@ import { DrivingSurfaces } from './driving-surfaces.js';
 import { signalState } from './traffic-signals.js';
 import {trafficImpactSpeed} from './vehicle-contact.js';
 import { TrafficGrid, populate, drive } from './traffic.js';
+import { DEFAULT_DENSITY } from './traffic-presets.js';
 import { clamp, locations } from './road-utils.js';
 
 const move = (a,b,d)=>a+clamp(b-a,-d,d);
@@ -14,7 +15,7 @@ const neutral = ()=>({steer:0,throttle:0,brake:0,indicator:'off'});
 export class Simulation {
   constructor(data,city,net,walking,{ephemeral=false,roadAnchor=null}={}){
     this.data=data; this.city=city; this.net=net; this.walking=walking; this.grid=new TrafficGrid(); this.activeMarks=new Set(); this.elapsed=0; this.frame=0;
-    this.paused=false; this.density='city';this.weather='clear'; this.mode='manual';this.actors=[];
+    this.paused=false; this.density=DEFAULT_DENSITY;this.weather='clear'; this.mode='manual';this.actors=[];
     this.signalOffset=0;this.population=null;this.seed=8421;this.nextId=1;this.events=[];this.policies=new Map();this.generation=0;
     this.safety=new SafetyLog(ephemeral);
     this.surfaces=new DrivingSurfaces(data,city,net);

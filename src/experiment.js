@@ -23,7 +23,7 @@ export function scenario(input){
   if(typeof c.onboard!=='boolean')throw Error('onboard must be a boolean');
   member('origin',c.origin,places);member('destination',c.destination,places);
   if(c.origin===c.destination)throw Error('Choose a different destination.');
-  member('weather',c.weather,['clear','rain','dusk']);member('traffic',c.density,['empty','quiet','city','rush']);
+  member('weather',c.weather,['clear','rain','dusk']);member('traffic',c.density,spec.density);
   integer('Signal offset',c.signalOffset,0,3600);
   if(c.population!==null){
     if(!ownKeys(c.population,['vehicles','pedestrians','bicycles']))throw Error('Invalid population targets');

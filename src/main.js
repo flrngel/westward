@@ -5,6 +5,7 @@ import {CAMERAS} from './rig.js';
 import {splashAudio} from './splash.js';
 import {Graphics} from './graphics.js';
 import {Simulation} from './simulation.js';
+import {densityOptions} from './traffic-presets.js';
 import {readRoadAnchor,recoveryPose} from './road-recovery.js';
 import {loadMap} from './load-map.js';
 import {compassHeading,shortStreet,streetName} from './navigation.js';
@@ -57,7 +58,7 @@ function clearInputs(){
 }
 function settings(){
   if(clockLocked()){labPanel();return;}
-  show('Driving settings',select('Graphics','quality',[['studio','Studio · detailed textures and shadows'],['atlas','Atlas · lightweight 3D']],gfx.quality)+select('Weather and lighting','weather',[['clear','Clear afternoon'],['rain','Rain · reduced visibility'],['dusk','Dusk']],sim.weather)+select('Traffic density','density',[['empty','Empty roads'],['quiet','Light traffic'],['city','City traffic'],['rush','Rush hour']],sim.density)+'<button class="primary" id="apply">Apply</button>','settings');
+  show('Driving settings',select('Graphics','quality',[['studio','Studio · detailed textures and shadows'],['atlas','Atlas · lightweight 3D']],gfx.quality)+select('Weather and lighting','weather',[['clear','Clear afternoon'],['rain','Rain · reduced visibility'],['dusk','Dusk']],sim.weather)+select('Traffic density','density',densityOptions,sim.density)+'<button class="primary" id="apply">Apply</button>','settings');
   $('apply').onclick=()=>{sim.weather=$('weather').value;if(sim.density!==$('density').value)sim.population=null;sim.density=$('density').value;gfx.configure($('quality').value,sim.weather);sim.trafficUpdate();$('weather-text').textContent=weatherNames[sim.weather];document.querySelector('.weather-chip').innerHTML=icon({clear:'sun',rain:'cloud-rain',dusk:'sunset'}[sim.weather])+'<span id="weather-text">'+weatherNames[sim.weather]+'</span>';iconize();close();};
 }
 const miles=m=>(m/MILES).toFixed(1)+' mi';

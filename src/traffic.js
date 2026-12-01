@@ -3,17 +3,12 @@ import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {clearanceEnds,signalState} from './traffic-signals.js';
 import {laneDecision,moveInLane} from './traffic-lanes.js';
 import {entersEgoClearance} from './vehicle-contact.js';
+import {trafficPresets as presets} from './traffic-presets.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const move=(a,b,d)=>a+clamp(b-a,-d,d);
 export const halfLength={bus:5.8,van:2.5,car:2.2,bike:.95,pedestrian:.32};
 const colors=[0xdfdfd6,0x395868,0xa84838,0xabbaaf,0x7f786e,0x345950,0xc4a974,0x454b50];
-const presets={
-  empty:{motors:0,near:0,peds:0,bikes:0,headway:1.55},
-  quiet:{motors:38,near:5,peds:7,bikes:3,headway:1.85},
-  city:{motors:106,near:15,peds:19,bikes:7,headway:1.45},
-  rush:{motors:164,near:23,peds:28,bikes:10,headway:1.3},
-};
 const fast=e=>/motorway|trunk/.test(e.road.kind);
 const major=e=>/motorway|trunk|primary|secondary|tertiary/.test(e.road.kind);
 const isMotor=a=>a.kind!=='bike'&&a.kind!=='pedestrian';

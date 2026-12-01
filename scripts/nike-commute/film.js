@@ -21,13 +21,14 @@ const views=[
   ['right-pillar',640,720,320,180],['right-repeater',960,720,320,180]
 ].map(([id,x,y,w,h])=>({camera:CAMERAS.find(c=>c.id===id),x,y,w,h}));
 
-export async function run({modelDrive=false,captureTicks=24}={}){
+export async function run({modelDrive=false,captureTicks=24,trafficDensity}={}){
   const {data,net,walking}=await loadMap();
   const g=new Graphics(document.querySelector('canvas'),data,'studio');
   const s=new Simulation(data,g.city,net,walking,{ephemeral:true});
+  if(trafficDensity)s.density=trafficDensity;
   s.reset('burnside','nike',8421);
   if(modelDrive){
-    // Select the operator itinerary while retaining normal ego physics and City traffic.
+    // The model drives the operator itinerary with normal ego physics and the selected traffic.
     s.selectRoute(2);
   }else{
     install(s,2);commute(s);
@@ -102,7 +103,7 @@ export async function run({modelDrive=false,captureTicks=24}={}){
       distanceToGoalM:Math.hypot(e.x-s.goal.x,e.z-s.goal.z),arrived:finished(),
       ...(modelDrive?{collisions:e.collisions,contacts:{...s.safety.current.counts},motion:e.motion,
         disabled:s.disabled,remainingM:s.remaining(),atGoal:s.arrived,odometerM:e.odometer,
-        actualCommand:{...s.actions,...(policy?.command.gear?{gear:e.gear}:{})},traffic:s.actors.length,episodeId:s.safety.current.episodeId}:{})
+        actualCommand:{...s.actions,...(policy?.command.gear?{gear:e.gear}:{})},traffic:s.actors.length,trafficDensity:s.density,episodeId:s.safety.current.episodeId}:{})
     };
     if(!render)return {info};
     expose();

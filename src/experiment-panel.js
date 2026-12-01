@@ -1,6 +1,7 @@
 import {CAMERAS} from './rig.js';
 import {locations} from './road-utils.js';
 import {scenario} from './experiment.js';
+import {densityOptions,trafficPresets} from './traffic-presets.js';
 
 const $=id=>document.getElementById(id);
 export function showExperiment({show,select,config,start,locked,release}){
@@ -8,6 +9,7 @@ export function showExperiment({show,select,config,start,locked,release}){
     show('Experiment control','<p>A trainer owns the simulation clock. Each action advances an exact number of ticks.</p><button id="release-clock" class="primary">Return to manual driving</button>','experiment');
     $('release-clock').onclick=release;return;
   }
+  const preset=trafficPresets[config.density];
   const places=locations.map(l=>[l.id,l.label]);
   const field=(label,key,pairs)=>select(label,'exp-'+key,pairs,String(config[key]));
   const num=(label,key,min,max)=>'<label>'+label+'<input type="number" required id="exp-'+key+'" value="'+config[key]+'" min="'+min+'" max="'+max+'" step="1"></label>';
@@ -15,11 +17,11 @@ export function showExperiment({show,select,config,start,locked,release}){
   show('Experiment control','<form id="exp-form"><fieldset><legend>Scenario</legend><div class="exp-grid">'+
     field('Origin','origin',places)+field('Destination','destination',places)+
     field('Route','routeIndex',[['0','Recommended'],['1','Alternative 1'],['2','Alternative 2']])+num('Traffic seed','seed',0,4294967295)+
-    field('Traffic','density',[['empty','Empty roads'],['quiet','Light'],['city','City'],['rush','Rush hour']])+
+    field('Traffic','density',densityOptions)+
     field('Weather','weather',[['clear','Clear'],['rain','Rain'],['dusk','Dusk']])+num('Episode limit (60 ticks/s)','maxTicks',1,216000)+
     field('Graphics','quality',[['atlas','Atlas'],['studio','Studio']])+num('Signal clock offset (seconds)','signalOffset',0,3600)+'</div></fieldset>'+
     '<details class="exp-pop"><summary>Custom traffic population</summary><label><input id="exp-custom" type="checkbox" '+(config.population?'checked':'')+'>Override preset targets</label><div class="exp-grid">'+
-    [['vehicles','Motor vehicles',180,106],['pedestrians','Pedestrians',60,19],['bicycles','Bicycles',24,7]].map(([key,label,max,initial])=>
+    [['vehicles','Motor vehicles',180,preset.motors],['pedestrians','Pedestrians',60,preset.peds],['bicycles','Bicycles',24,preset.bikes]].map(([key,label,max,initial])=>
       '<label>'+label+'<input id="pop-'+key+'" type="number" min="0" max="'+max+'" value="'+(config.population?.[key]??initial)+'"></label>').join('')+'</div></details>'+
     '<fieldset><legend>Policy cameras</legend><div class="exp-cameras">'+checks+'</div>'+
     field('Image size','width',[['160','160 × 90'],['320','320 × 180'],['640','640 × 360']])+'</fieldset>'+

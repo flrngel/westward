@@ -169,7 +169,7 @@ def main():
     path = snapshot_download(MODEL, revision=REVISION, allow_patterns=["*.safetensors", "*.json", "*.jinja"])
     policy = CameraDriver(load(path)[0], args.max_mph)
     env = Experiment(load_workers(args.manifest)[0])
-    row = env.reset(seed=args.seed, origin="burnside", destination="nike", density="city",
+    row = env.reset(seed=args.seed, origin="burnside", destination="nike",
                     cameras=CAMERAS, quality="studio", width=640, maxTicks=args.ticks)
     while not (row.terminated or row.truncated):
         frame = row.frame
