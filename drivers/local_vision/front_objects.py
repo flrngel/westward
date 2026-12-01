@@ -67,16 +67,29 @@ class FrontObjects:
             if y + h <= horizon or y >= 360 or w < 4 or h < 5:
                 continue
             depth = focal * 1.36 / max(1.0, min(359.0, y + h) - horizon)
-            if labels[k] in (2, 5, 7):
+            center = x + w / 2
+            # A clipped, side-on vehicle can fill the wide image from its edge.
+            # Its long visible flank does not measure its rear width. Use contact
+            # with the road for lateral position; use width only for frontal boxes.
+            ground_offset = (center - 320) * depth / focal
+            frontal = abs(center - 320) < focal * math.tan(math.radians(24))
+            if labels[k] in (2, 5, 7) and frontal and x > 1 and x + w < 639:
                 depth = min(depth, focal * (2.3 if labels[k] != 2 else 2.0) / w)
-            offset = (x + w / 2 - 320) * depth / focal
+            offset = (center - 320) * depth / focal if frontal else ground_offset
+            in_path = abs(offset) < 1.05 + min(0.95, w * depth / focal * 0.4)
+            if wide:
+                in_path = (
+                    in_path
+                    and frontal
+                    and (abs(center - 320) < 0.13 * focal or x + 0.08 * w < 320 < x + 0.92 * w)
+                )
             if depth <= 65:
                 objects.append(
                     dict(
                         kind=CLASSES[labels[k]],
                         gapM=round(max(0.0, depth - 1.67), 2),
                         rightM=round(offset, 2),
-                        inPath=bool(abs(offset) < 1.05 + min(0.95, w * depth / focal * 0.4)),
+                        inPath=bool(in_path),
                         confidence=round(float(scores[k]), 3),
                     )
                 )
