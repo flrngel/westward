@@ -1,7 +1,7 @@
 import {drapeFace,deckRibbon} from './terrain-profile.js';
 import { SURFACE } from './city-surfaces.js';
 import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
-import { junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railRange, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
+import { junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railSpans, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
@@ -215,9 +215,9 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   }
   if(road.bridge) {
     const c= /broadway/i.test(road.name)?0x9d5648:0x687a72;
-    for(const side of [-1,1]) {
+    for(const side of [-1,1]) for(const [low,high] of railSpans(road,segment,side,ctx.roadHeight)) {
       const o=side*(hw+BRIDGE_RAIL_OFFSET);
-      const [low,high]=railRange(segment,side),begin=Math.max(start,low),finish=Math.min(end,high);
+      const begin=Math.max(start,low),finish=Math.min(end,high);
       if(begin>=finish)continue;
       const pieces=Math.ceil((finish-begin)/3);
       let foot=point(begin,o,0);

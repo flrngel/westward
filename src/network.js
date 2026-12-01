@@ -35,6 +35,21 @@ export class Network {
         if(road.oneway!==1) add(b,a);
       }
     }
+    // Bridge rails are built lazily by rendering and physics. Supply the nearby
+    // drivable surfaces once, including carriageways on different OSM ways.
+    for(const edge of this.edges){
+      const segment=edge.segment;
+      if(!edge.road.bridge||segment.railNeighbors)continue;
+      const found=new Map();
+      const steps=Math.max(1,Math.ceil(edge.length/100));
+      for(let i=0;i<=steps;i++){
+        const t=i/steps;
+        for(const other of this.nearby(edge.a.x+edge.dx*t,edge.a.z+edge.dz*t)){
+          if(other.drivable&&other.segment!==segment)found.set(other.segment,other);
+        }
+      }
+      segment.railNeighbors=[...found.values()];
+    }
     for(const [id,canonical] of aliases)if(this.nodes.has(canonical))this.nodes.set(id,this.nodes.get(canonical));
     for(const [via,from,to,rule] of data.turnRestrictions||[]){
       const n=this.nodes.get(via);if(!n)continue;

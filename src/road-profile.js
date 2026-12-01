@@ -233,6 +233,38 @@ export function railRange(s,side){
   const high=s.length-(s.forks?.[1]?.inside===side?s.trim[1]:0);
   return [low,high];
 }
+const railSpanCache=new WeakMap();
+export function railSpans(road,segment,side,height){
+  let cache=railSpanCache.get(height);
+  if(!cache){cache=new WeakMap();railSpanCache.set(height,cache);}
+  let sides=cache.get(segment);
+  if(!sides){sides=new Map();cache.set(segment,sides);}
+  if(sides.has(side))return sides.get(side);
+  const [lo,hi]=railRange(segment,side),offset=side*(segment.base.half+BRIDGE_RAIL_OFFSET);
+  const spans=[],count=Math.ceil((hi-lo)/1.5);
+  for(let i=0;i<count;i++){
+    const from=lo+(hi-lo)*i/count,to=lo+(hi-lo)*(i+1)/count;
+    const t=(from+to)/(2*segment.length),[x,z]=sectionPoint(segment,t,offset);
+    const y=height(road,x,z,segment.index);
+    const blocked=segment.railNeighbors?.some(edge=>{
+      // Exclude adjoining pieces of the same deck. Compare the actual
+      // triangulated pavement heights so stacked roads retain their rails.
+      if(edge.road===road&&Math.abs(edge.segment.index-segment.index)<=1)return false;
+      const along=(x-edge.a.x)*edge.ux+(z-edge.a.z)*edge.uz;
+      const lateral=Math.abs((x-edge.a.x)*edge.uz-(z-edge.a.z)*edge.ux);
+      const reach=edge.segment.base.half+3;
+      if(along< -reach||along>edge.length+reach||lateral>reach)return false;
+      const surface=pavementHeight(edge,x,z,height);
+      return surface!==null&&Math.abs(y-surface)<1.85;
+    });
+    if(blocked)continue;
+    if(spans.length&&spans.at(-1)[1]===from)spans.at(-1)[1]=to;
+    else spans.push([from,to]);
+  }
+  // Leave room for a vehicle's front and rear corners at skewed merges.
+  const usable=spans.map(([a,b])=>[a===lo?a:a+3,b===hi?b:b-3]).filter(([a,b])=>b>a);
+  sides.set(side,usable);return usable;
+}
 export function laneCount(e){
   const s=roadLayout(e.road);
   return s.left+s.center+s.right===1?1:e.forward?s.right:s.left;

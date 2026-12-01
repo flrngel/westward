@@ -1,4 +1,4 @@
-import {pavementHeight, railRange, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
+import {pavementHeight, railSpans, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
 import {vehicleProfiles} from './vehicle-contact.js';
 import {project} from './road-utils.js';
 
@@ -20,11 +20,10 @@ export function railGap(gaps,x,y,z){
 }
 
 const railCache=new WeakMap();
-function bridgeRails(segment){
+function bridgeRails(road,segment,height){
   if(railCache.has(segment))return railCache.get(segment);
   const rails=[];
-  for(const side of [-1,1]){
-    const [low,high]=railRange(segment,side);
+  for(const side of [-1,1])for(const [low,high] of railSpans(road,segment,side,height)){
     const offset=side*(segment.base.half+BRIDGE_RAIL_OFFSET);
     for(let i=1;i<segment.cuts.length;i++){
       const from=Math.max(segment.cuts[i-1],low/segment.length),to=Math.min(segment.cuts[i],high/segment.length);
@@ -197,7 +196,7 @@ export class DrivingSurfaces{
       const s=edge.segment;
       if(project(edge,next.x,next.z).dist>s.base.half+5)continue;
       if(Math.abs(this.city.roadElevation(edge.road,next.x,next.z,s.index)-car.y)>1.5)continue;
-      for(const rail of bridgeRails(s)){
+      for(const rail of bridgeRails(edge.road,s,this.city.roadElevation)){
         const hit=railOverlap(next,rail);
         if(!hit||hit.depth<=(best?.depth??0))continue;
         const x=rail.x+rail.tx*hit.at,z=rail.z+rail.tz*hit.at;

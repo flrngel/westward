@@ -8,6 +8,7 @@ import {WalkingNetwork} from '../src/walking.js';
 import {terrainElevation} from '../src/terrain-profile.js';
 import {createRoadHeights} from '../src/city-roads.js';
 import {local,project} from '../src/road-utils.js';
+import {routePoint} from '../src/route-geometry.js';
 import {pointAt,BRIDGE_RAIL_OFFSET} from '../src/road-profile.js';
 
 const load=name=>JSON.parse(gunzipSync(readFileSync(new URL('../public/data/'+name+'.json.gz',import.meta.url))));
@@ -57,3 +58,21 @@ Object.assign(sim.ego,{x:rail[0]-direction.x*4,z:rail[1]-direction.z*4,edge,t,
   y:roadElevation(edge.road,...rail),yaw:Math.atan2(direction.x,direction.z),speed:8});
 for(let i=0;i<90&&sim.ego.motion==='road';i++)sim.step(1/60);
 assert.equal(sim.railGaps.length,1);assert.equal(sim.ego.motion,'airborne');
+
+// A generically placed bridge barrier once crossed the Nike-bound ramp at
+// the I-405 merge. Exercise the full car footprint on the planned approach.
+sim.reset('burnside','nike');
+const choice=sim.choices[0];
+let samples=0;
+for(const [i,edge] of choice.edges.entries()){
+  for(let station=0;station<edge.length;station+=1){
+    const t=station/edge.length,[x,z]=routePoint(choice,i,t);
+    if(Math.hypot(x+451,z+207)>35)continue;
+    const [ax,az]=routePoint(choice,i,Math.max(0,t-.2/edge.length));
+    const [bx,bz]=routePoint(choice,i,Math.min(1,t+.2/edge.length));
+    const pose={x,z,y:roadElevation(edge.road,x,z,edge.segment.index),yaw:Math.atan2(bx-ax,bz-az)};
+    assert.equal(sim.surfaces.railContact(pose,pose,[],1/60),null,'I-405 merge must clear both bumpers');
+    samples++;
+  }
+}
+assert.ok(samples>50,'sampled the mapped ramp and freeway merge');
