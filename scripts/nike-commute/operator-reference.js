@@ -33,7 +33,8 @@ export function referenceGeometry(sim){
       const offset=base.lo+i*base.pitch;
       laneLines.push(stations.map(t=>local(sectionPoint(p,t,offset))));
     }
-    for(const j of p.junctions||[])if(!intersections.has(j)){
+    // Junctions are indexed by segment end. A junction only at end 1 leaves slot 0 empty.
+    for(const j of p.junctions||[])if(j && !intersections.has(j)){
       intersections.add(j);pavement.push(junctionHull(j).map(local));
     }
   }

@@ -32,4 +32,5 @@ for await(const line of readline.createInterface({input:fs.createReadStream(log)
     throw Error('Replay diverged at '+sim.frame);
   if(pending){console.log(JSON.stringify(pending));frames.delete(pending.frame);pending=null;if(!frames.size)break;}
 }
+if(frames.delete(sim.frame))console.log(JSON.stringify(referenceGeometry(sim)));
 if(frames.size)throw Error('Missing frames '+[...frames].join(', '));
