@@ -32,6 +32,39 @@ def xy(center, offset, distance):
     return [round(float(center + offset * min(1.0, max(0.0, distance / 5))), 2), round(float(distance), 2)]
 
 
+def visible_flanks(path, actors, grid):
+    """Check a walking-speed pass against visible pavement and a stationary near face."""
+    # The front bumper is 2.33 m from the vehicle origin. The first visible
+    # strip begins beyond the cameras' near blind area.
+    for _, x, z, heading in path:
+        nose_x = x + 2.33 * math.sin(heading)
+        nose_z = max(2.8, z + 2.33 * math.cos(heading))
+        # Check both tire tracks. Full body overhang is checked against the
+        # measured flank below, independently of the 30 cm raster boundary.
+        if any(cell_at(grid, nose_x + dx, nose_z) not in GROUND for dx in (-0.78, -0.39, 0, 0.39, 0.78)):
+            return set()
+    confirmed = set()
+    for a in actors:
+        if a["kind"] not in ("car", "truck", "bus") or a["ageS"] > 0.21 or not a["forecast"]:
+            continue
+        side, ahead = a["at"]
+        if not (1.2 < abs(side) < 4.5 and -2.0 < ahead < 7.0):
+            continue
+        dx = a["forecast"][0][0] - side
+        dz = a["forecast"][0][1] - ahead
+        if math.hypot(dx, dz) > 0.35 or a["relation"] == "crossing path":
+            continue
+        # Account for the ego's full rotated width, lateral motion of the
+        # measured face and a 20 cm side margin over the entire proposal.
+        if all(
+            math.copysign(1, side) * (side + dx * t - x)
+            > abs(math.cos(h)) * 0.99 + abs(math.sin(h)) * 2.33 + 0.20
+            for t, x, _, h in path
+        ):
+            confirmed.add(a["id"])
+    return confirmed
+
+
 def forecast_intersection(path, actors):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
     for t, x, z, heading in path:
@@ -165,6 +198,7 @@ class TrajectoryPlanner:
         for name, target, offset in choices:
             reason = None
             collision = None
+            flanks = set()
             reverse = name == "back_off"
             if name != "yield" and not reverse:
                 target = min(target, safe)
@@ -197,10 +231,13 @@ class TrajectoryPlanner:
                     if reverse
                     else actors
                 )
+                if not reverse and 0 < target <= 1.25 and abs(speed) <= 1.25:
+                    flanks = visible_flanks(path, relevant, grid)
+                    relevant = [a for a in relevant if a["id"] not in flanks]
                 collision = forecast_intersection(path, relevant)
                 if collision:
                     reason = "path occupied"
-                if not reverse and block and not reason:
+                if not reverse and block and block["id"] not in flanks and not reason:
                     corner_x, corner_z = block["at"]
                     enters_nose = abs(corner_x) < 1.40 and corner_z > 1.2
                     if target > 1.25 or enters_nose or block["relation"] == "crossing path":
@@ -243,6 +280,7 @@ class TrajectoryPlanner:
                     allowed=reason is None,
                     reason=reason,
                     conflict=collision,
+                    verifiedFlanks=sorted(flanks),
                     targetMps=round(target, 2),
                     path=preview
                     if name not in ("yield", "back_off")
@@ -279,6 +317,8 @@ class TrajectoryPlanner:
                 + next(a["kind"] for a in actors if a["id"] == conflicts[0]["actor"])
                 + " near the planned path"
             )
+        if block and any(p["allowed"] and block["id"] in p["verifiedFlanks"] for p in proposals):
+            rule = "visible lane space beside stationary vehicle"
         # The car-following envelope has already clamped longitudinal speed.
         # Present one label per distinct trajectory so the model does not split
         # its confidence across "proceed" and "follow" for the same motion.
@@ -332,6 +372,10 @@ class TrajectoryPlanner:
                 "clearanceBenefit": round(benefit, 3),
                 "score": round(math.log(max(0.000001, prior[name])) + benefit, 4),
             }
+            if name in ("creep", "ease_left", "ease_right") and allowed[name]["verifiedFlanks"]:
+                progress = min(1.0, max(0.0, scene["blockedForS"] - 2.0) * 0.15)
+                scores[name]["verifiedProgressBenefit"] = round(progress, 3)
+                scores[name]["score"] = round(scores[name]["score"] + progress, 4)
         return max(scores, key=lambda k: scores[k]["score"]), scores
 
     def accept(self, name, now, station):
