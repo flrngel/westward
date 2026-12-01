@@ -11,36 +11,6 @@ DETECTOR_REVISION = "78c368f74ce73ee28fc7a1be418a598c71b58b52"
 CLASSES = {0: "pedestrian", 1: "bicycle", 2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
 
 
-def tail_lamp_gap(image, focal, horizon):
-    """Range to an in-path pair of tail lamps from their angular separation."""
-    b, g, r = cv2.split(image.astype(np.int16))
-    red = ((r > 85) & (r - g > 42) & (r - b > 36)).astype(np.uint8)
-    _, _, stats, centers = cv2.connectedComponentsWithStats(red)
-    lamps = [
-        (cx, cy, w, h)
-        for (x, y, w, h, area), (cx, cy) in zip(stats[1:], centers[1:])
-        if area >= 4 and 1 <= h <= 95 and 2 <= w <= 90 and 0.25 < w / h < 7 and cy > horizon - 6
-    ]
-    nearest = None
-    for i, (x, y, w, h) in enumerate(lamps):
-        for u, v, ww, hh in lamps[i + 1 :]:
-            span = abs(x - u)
-            if not (
-                min(w, ww) > 0.44 * max(w, ww)
-                and min(h, hh) > 0.45 * max(h, hh)
-                and 2.8 * max(w, ww) < span < 38 * min(w, ww)
-                and abs(y - v) < max(3, 0.055 * span)
-            ):
-                continue
-            depth = focal * 1.55 / span
-            height = 1.36 - ((y + v) / 2 - horizon) * depth / focal
-            offset = ((x + u) / 2 - 320) * depth / focal
-            if 1.3 < depth < 26 and 0.40 < height < 1.35 and abs(offset) < 1.12:
-                gap = max(0.0, depth - 1.67)
-                nearest = gap if nearest is None else min(nearest, gap)
-    return None if nearest is None else round(nearest, 2)
-
-
 class FrontObjects:
     def __init__(self):
         path = hf_hub_download(DETECTOR, "object_detection_yolox_2022nov.onnx", revision=DETECTOR_REVISION)
@@ -56,7 +26,6 @@ class FrontObjects:
         front = cv2.resize(front, (640, 360)) if wide else front
         focal = 320 / math.tan(math.radians(60 if wide else 25))
         horizon = 180 - focal * math.tan(math.radians(2 if wide else 1.5))
-        lamp_gap = tail_lamp_gap(front, focal, horizon)
         board = np.full((640, 640, 3), 114, np.uint8)
         board[:360] = front
         self.net.setInput(cv2.dnn.blobFromImage(board, swapRB=True))
@@ -65,7 +34,7 @@ class FrontObjects:
         scores = rows[:, 4] * rows[np.arange(len(rows)), 5 + labels]
         selected = np.flatnonzero((scores > 0.24) & np.isin(labels, [*CLASSES, 9]))
         if not selected.size:
-            return [], None, lamp_gap
+            return [], None
         stride = self.stride[selected, None]
         centers = (rows[selected, :2] + self.grid[selected]) * stride
         sizes = np.exp(rows[selected, 2:4]) * stride
@@ -117,4 +86,4 @@ class FrontObjects:
             if signals and len({o["aspect"] for o in signals}) == 1
             else None
         )
-        return sorted(objects, key=lambda obj: obj["gapM"]), signal, lamp_gap
+        return sorted(objects, key=lambda obj: obj["gapM"]), signal

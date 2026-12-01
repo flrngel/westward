@@ -173,8 +173,8 @@ class SensorHarness:
         }
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
-        objects, signal, lamp_main = self.detector.detect(front)
-        wide, wide_signal, lamp_wide = self.detector.detect(sheet[:180, 640:960], wide=True)
+        objects, signal = self.detector.detect(front)
+        wide, wide_signal = self.detector.detect(sheet[:180, 640:960], wide=True)
         if signal is None:
             signal = wide_signal
         elif wide_signal and signal["aspect"] != wide_signal["aspect"]:
@@ -192,7 +192,6 @@ class SensorHarness:
             for k, v in {
                 "frontMain": lead["gapM"] if lead else None,
                 "frontWide": wide_lead["gapM"] if wide_lead else None,
-                "tailLamps": min((n for n in (lamp_main, lamp_wide) if n is not None), default=None),
             }.items()
             if v is not None
         }

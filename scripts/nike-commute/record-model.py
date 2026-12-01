@@ -119,6 +119,8 @@ def record(output, url):
                         reason = "vehicle disabled"
                     elif state["contacts"]["peopleHit"]:
                         reason = "Contact with a pedestrian or cyclist"
+                    elif state["collisions"]:
+                        reason = "Contact with a vehicle or solid obstacle"
                     elif state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
                         reason = "Less than 2 m traveled in 90 seconds"
                     elif state["simSeconds"] >= 4200:
