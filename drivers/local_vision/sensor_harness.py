@@ -151,6 +151,7 @@ class SensorHarness:
         self.lead = VisualLead()
         self.time = 0.0
         self.started = False
+        self.last_near = None
 
     def observe(self, jpeg, samples):
         if not samples or any(set(sample) != SENSOR_KEYS for sample in samples):
@@ -172,7 +173,13 @@ class SensorHarness:
         }
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
-        objects, signal = self.detector.detect(front)
+        objects, signal, lamp_main = self.detector.detect(front)
+        wide, wide_signal, lamp_wide = self.detector.detect(sheet[:180, 640:960], wide=True)
+        if signal is None:
+            signal = wide_signal
+        elif wide_signal and signal["aspect"] != wide_signal["aspect"]:
+            signal = None
+        wide_lead = next((o for o in wide if o["inPath"] and o["gapM"] < 18), None)
         # Repeated broad, light bands in the near field are crosswalk paint.
         # They may sit directly under the bumper without being an upright object.
         band = front[210:358:4]
@@ -180,7 +187,25 @@ class SensorHarness:
         bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
         crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
         lead = next((obj for obj in objects if obj["inPath"]), None)
-        raw = lead["gapM"] if lead else None
+        sources = {
+            k: v
+            for k, v in {
+                "frontMain": lead["gapM"] if lead else None,
+                "frontWide": wide_lead["gapM"] if wide_lead else None,
+                "tailLamps": min((n for n in (lamp_main, lamp_wide) if n is not None), default=None),
+            }.items()
+            if v is not None
+        }
+        raw = min(sources.values(), default=None)
+        if raw is not None and raw < 10:
+            self.last_near = (self.time, raw, self.route.station)
+        elif raw is not None:
+            self.last_near = None
+        coast_gap = None
+        if raw is None and self.last_near:
+            then, distance, station = self.last_near
+            if self.time - then < 2:
+                coast_gap = max(0.0, distance - max(0.0, self.route.station - station))
         # Use the nearer unclassified surface only if close enough for a bumper
         # intervention. Paint and crosswalks are poor long-range object proxies.
         surface = vision["obstacleM"]
@@ -189,6 +214,8 @@ class SensorHarness:
             raw = surface
         speed = bus["wheelSpeedMps"]
         gap, lead_speed = self.lead.update(self.time, raw, speed)
+        if coast_gap is not None and (gap is None or coast_gap < gap):
+            gap, lead_speed = coast_gap, 0.0
         closing = None if lead_speed is None else speed - lead_speed
         ttc = gap / closing if gap is not None and closing is not None and closing > 0.25 else None
         return dict(
@@ -198,6 +225,9 @@ class SensorHarness:
                 laneHeadingDeg=rounded(vision["laneHeadingDeg"]),
                 laneInlierFraction=rounded(vision["laneInlierFraction"]),
                 rangeObserved=raw is not None,
+                rangeSources=sources,
+                wideLead=wide_lead,
+                occludedGapM=rounded(coast_gap),
                 signal=signal,
                 crosswalkPaint=crosswalk,
                 objects=objects[:8],

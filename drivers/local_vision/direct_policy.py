@@ -37,6 +37,7 @@ QUESTIONS = {
 class SensorPolicy:
     def __init__(self, itinerary):
         self.harness = SensorHarness(itinerary)
+        self.queue_hold = False
         path = snapshot_download(
             MODEL, revision=REVISION, allow_patterns=["*.safetensors", "*.json", "*.jinja"]
         )
@@ -72,6 +73,12 @@ class SensorPolicy:
             safe = following_target(cap, speed, lead_speed, gap)
             if safe < target:
                 target, guard = safe, "visual headway"
+        if gap is None or gap > 5.5 or lead_speed > 1.5:
+            self.queue_hold = False
+        elif gap < 3.8 and speed < 1.3 and lead_speed < 0.8:
+            self.queue_hold = True
+        if self.queue_hold:
+            target, guard = 0.0, "stopped lead"
         signal, line = scene["signal"], route["signalAheadM"]
         if signal and signal["aspect"] in ("red", "amber") and line is not None and line < 40:
             stop_speed = math.sqrt(2 * 2.7 * max(0.0, line - 3.0))

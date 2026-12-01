@@ -17,6 +17,7 @@ from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from drivers.local_vision.front_objects import DETECTOR, DETECTOR_REVISION
 from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
 
 
@@ -142,7 +143,28 @@ def record(output, url):
                 encoder.stdin.close()
                 if encoder.wait() != 0:
                     raise RuntimeError("Video encoding failed")
-                result_path.write_text(json.dumps({"reason": reason, "final": state}, indent=2))
+                version = json.loads((Path(__file__).resolve().parents[2] / "package.json").read_text())[
+                    "version"
+                ]
+                result_path.write_text(
+                    json.dumps(
+                        dict(
+                            simulatorVersion=version,
+                            seed=8421,
+                            routeIndex=2,
+                            policy=MODEL,
+                            policyRevision=REVISION,
+                            detector=DETECTOR,
+                            detectorRevision=DETECTOR_REVISION,
+                            instrumentHz=60,
+                            decisionHz=5,
+                            playbackSpeed=8,
+                            reason=reason,
+                            final=state,
+                        ),
+                        indent=2,
+                    )
+                )
         finally:
             browser.close()
 
