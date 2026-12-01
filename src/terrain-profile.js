@@ -14,21 +14,41 @@ function sampleGrid(grid) {
 export function terrainElevation(grid){
   const coarse=sampleGrid(grid);
   if(!grid.patches?.length)return coarse;
+  const origins=new Set(grid.patches.filter(p=>p.group).map(p=>[p.group,p.x,p.z].join(',')));
   const patches=grid.patches.map(p=>{
     const right=p.x+(p.w-1)*p.step,bottom=p.z+(p.h-1)*p.step;
+    // At internal tile boundaries both sides use the same USGS samples.
+    // Feather only where the fine grid meets the regional DEM, including corners.
+    const missing=[];
+    if(p.group)for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+      if(!origins.has([p.group,p.x+dx*(right-p.x),p.z+dz*(bottom-p.z)].join(',')))missing.push([dx,dz]);
+    }
     const values=p.values.map((v,i)=>{
       const x=p.x+(i%p.w)*p.step,z=p.z+Math.floor(i/p.w)*p.step;
-      const weight=Math.min(1,Math.min(x-p.x,right-x,z-p.z,bottom-z)/32);
+      let distance=32;
+      if(p.group){
+        for(const [dx,dz] of missing)distance=Math.min(distance,Math.hypot(dx<0?x-p.x:dx>0?right-x:0,dz<0?z-p.z:dz>0?bottom-z:0));
+      }else distance=Math.min(x-p.x,right-x,z-p.z,bottom-z);
+      const weight=Math.min(1,distance/32);
       return v*weight+coarse(x,z)*(1-weight);
     });
     return {...p,values,right,bottom};
   });
-  const samplers=patches.map(sampleGrid);
+  const cells=new Map(),cellSize=320;
+  const key=(x,z)=>Math.floor(x/cellSize)*65536+Math.floor(z/cellSize);
+  for(const p of patches){
+    const sample=sampleGrid(p);
+    for(let x=Math.floor(p.x/cellSize);x<=Math.floor(p.right/cellSize);x++)
+      for(let z=Math.floor(p.z/cellSize);z<=Math.floor(p.bottom/cellSize);z++){
+        const k=x*65536+z;
+        if(!cells.has(k))cells.set(k,[]);
+        cells.get(k).push({p,sample});
+      }
+  }
   function at(x,z){
-    for(let i=0;i<patches.length;i++){
-      const p=patches[i];
-      if(x>=p.x&&x<=p.right&&z>=p.z&&z<=p.bottom)return samplers[i](x,z);
-    }
+    const bucket=cells.get(key(x,z));
+    if(bucket)for(const {p,sample} of bucket)
+      if(x>=p.x&&x<=p.right&&z>=p.z&&z<=p.bottom)return sample(x,z);
     return coarse(x,z);
   }
   at.grid={...grid,patches};return at;

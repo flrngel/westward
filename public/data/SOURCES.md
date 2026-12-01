@@ -26,6 +26,8 @@ Studio rendering uses Oregon Statewide Imagery Program (OSIP) 2024 summer aerial
 
 The Burnside Bridge profile uses the county's published closed-span clearance of 64 ft. The rendered water datum, deck thickness and approach curves are approximations. [Multnomah County bridge clearances](https://multco.us/services/request-bridge-opening)
 
+Along West Burnside and SW Barnes Road, 45 tiles sample the USGS Portland Metro 1 m bare-earth DEM at 5 m spacing. Adjacent tiles share edge elevations. A 32 m boundary blends the corridor into the 80 m regional grid. The rendered road and wheel contacts use the same triangulation. To regenerate the samples, run `uv run scripts/build_west_hills_ground.py <geotiffs...>` with the four Portland Metro B24 tiles at UTM tile indices x51–52, y504–505, then rebuild the map. [USGS Portland Metro source collection](https://prd-tnm.s3.amazonaws.com/index.html?prefix=StagedProducts/Elevation/1m/Projects/OR_PortlandMetro_B24/TIFF/)
+
 ## Pedestrian network
 
 `crossings.json.gz` uses the same OpenStreetMap snapshot, geographic window and metre coordinates as the street map. Rebuild it with `uv run scripts/build_crossings.py /path/to/Portland.osm.pbf` after building `portland.json.gz`. The assets share original OSM node IDs.

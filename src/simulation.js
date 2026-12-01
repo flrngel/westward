@@ -30,6 +30,7 @@ export class Simulation {
     const start=trip?.start??this.net.spawn(this.origin);
     this.ego={...start,y:this.city.roadElevation(start.edge.road,start.x,start.z),speed:0,steer:0,throttle:0,brake:0,gear:'D',indicator:'off',odometer:0,collisions:0,
       wheelDeg:0,roadWheel:0,yawRate:0,sideSpeed:0,motion:'road',vy:0,pitch:0,roll:0,rollRate:0,damage:0};
+    this.surfaces.fitVehicle(this.ego,'ego');
     this.pendingGear=null;this.splash=null;this.failure=null;this.fall=null;this.inContact=false;this.railGaps=[];this.commandUntil=0;
     this.actions=neutral();this.actors=[];this.policies.clear();this.elapsed=0;this.frame=0;this.initialSeed=seed;this.seed=seed;this.cooldown=0;this.generation++;this.events=[];this.nextId=1;
     this.sources=null;this.feedAt=0;for(const m of this.activeMarks){m.waiting=0;m.occupied=0;}this.activeMarks.clear();
@@ -77,6 +78,7 @@ export class Simulation {
     Object.assign(e,{x:spot.x,z:spot.z,yaw:spot.yaw,speed:0,gear:'D',wheelDeg:0,roadWheel:0,steer:0,
       pitch:0,roll:0,yawRate:0,sideSpeed:0,throttle:0,brake:0,indicator:'off'});
     this.setSupport({kind:'road',edge:spot.edge,t:spot.t,y:spot.y});
+    this.surfaces.fitVehicle(e,'ego');
     this.pendingGear=null;this.inContact=false;this.actions=neutral();this.planRoutes();
     this.safety.recovery(this,from,{x:e.x,y:e.y,z:e.z});this.event('Vehicle returned to road');
     return true;
@@ -172,12 +174,7 @@ export class Simulation {
     // An opposite-direction request first brings the vehicle to a stop.
     const c=this.pendingGear?{...this.actions,throttle:0,brake:1}:this.actions,wet=this.weather==='rain',rough=e.motion==='offroad';
     updateRack(e,c,dt);e.throttle=c.throttle;e.brake=c.brake;e.indicator=c.indicator;
-    const ux=Math.sin(e.yaw),uz=Math.cos(e.yaw);
-    const height=(x,z)=>rough?this.city.elevation(x,z):this.city.roadElevation(e.edge.road,x,z);
-    const slope=(height(e.x+ux*1.4,e.z+uz*1.4)-height(e.x-ux*1.4,e.z-uz*1.4))/2.8;
-    e.pitch=move(e.pitch,-Math.atan(slope),dt*1.8);
-    const crossSlope=rough?(height(e.x+uz,e.z-ux)-height(e.x-uz,e.z+ux))/2:0;
-    e.roll=move(e.roll,Math.atan(crossSlope),dt*1.8);
+    const slope=-Math.tan(e.pitch);
     const grip=rough?(wet?.48:.65):1,dir=e.gear==='R'?-1:1;
     const motor=e.gear==='R'?4.8*Math.max(0,1-Math.max(0,-e.speed)/8):4.8*Math.max(.18,1-Math.abs(e.speed)/54);
     const drive=['R','D'].includes(e.gear)?e.throttle*motor*grip:0;
@@ -230,7 +227,15 @@ export class Simulation {
     rememberPose(this.ego);
     for(const actor of this.actors)rememberPose(actor);
     this.elapsed+=dt;this.frame++;this.cooldown=Math.max(0,this.cooldown-dt);
+    const previousRoll=this.ego.roll,previousMotion=this.ego.motion;
     this.driveVehicle(dt);
+    if(this.ego.motion==='road'||this.ego.motion==='offroad'){
+      this.surfaces.fitVehicle(this.ego,'ego');
+      if((previousMotion==='road'||previousMotion==='offroad')&&dt>0){
+        this.ego.rollRate=(this.ego.roll-previousRoll)/dt;
+        this.ego.vy=(this.ego.y-this.ego.before.y)/dt;
+      }
+    }
     if(this.frame%24===1)this.trafficUpdate();
     this.grid.update(this);
     for(const m of this.activeMarks){m.waiting=0;m.occupied=0;}
@@ -289,6 +294,9 @@ export class Simulation {
       Promise.resolve().then(()=>policy(this.actorState(a))).then(r=>this.applyIntent(a,r)).catch(()=>{}).finally(()=>a.pending=false);
     }
     if(a.kind==='pedestrian')this.walking.advance(a,dt,this);
-    else drive(this,a,dt);
+    else{
+      drive(this,a,dt);
+      this.surfaces.fitVehicle(a,a.kind);
+    }
   }
 }

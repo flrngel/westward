@@ -148,14 +148,17 @@ export function createTerrain(data,imagery) {
   };
   const mesh = new THREE.Mesh(geo,mat);
   mesh.receiveShadow=true;
-  for(const patch of elevation.grid.patches||[]){
+  const patches=elevation.grid.patches||[];
+  if(patches.length){
     const retained=[],index=geo.index.array;
     for(let i=0;i<index.length;i+=3){
       const a=index[i],b=index[i+1],c=index[i+2];
       const x=(pos.getX(a)+pos.getX(b)+pos.getX(c))/3,z=(pos.getZ(a)+pos.getZ(b)+pos.getZ(c))/3;
-      if(x<patch.x||x>patch.right||z<patch.z||z>patch.bottom)retained.push(a,b,c);
+      if(!patches.some(p=>x>=p.x&&x<=p.right&&z>=p.z&&z<=p.bottom))retained.push(a,b,c);
     }
     geo.setIndex(retained);
+  }
+  for(const patch of patches){
     const fine=new THREE.PlaneGeometry(patch.right-patch.x,patch.bottom-patch.z,patch.w-1,patch.h-1);
     fine.rotateX(-Math.PI/2);
     for(let j=0;j<patch.h;j++)for(let i=0;i<patch.w;i++){

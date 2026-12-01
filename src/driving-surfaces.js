@@ -189,6 +189,49 @@ export class DrivingSurfaces{
     }
     return center;
   }
+  fitVehicle(car,kind){
+    const profile=vehicleProfiles[kind];
+    if(!profile)return;
+    const {x,z,yaw,edge}=car,onRoad=car.motion!=='offroad';
+    const forwardX=Math.sin(yaw),forwardZ=Math.cos(yaw);
+    const [rear,front]=profile.axles,track=profile.width-.11;
+    const roadHeight=this.city.roadElevation;
+    const wheel=(axle,side)=>{
+      const lateral=side*track/2;
+      const px=x+forwardX*axle+forwardZ*lateral,pz=z+forwardZ*axle-forwardX*lateral;
+      if(!onRoad)return this.city.elevation(px,pz);
+      const h=pavementHeight(edge,px,pz,roadHeight);
+      if(h!==null)return h;
+      // An axle can already be on the next piece while the vehicle centre is
+      // still on this one. Only connected pavement at this level can carry it.
+      let nearest=null;
+      for(const node of [edge.a,edge.b]){
+        if(Math.hypot(node.x-px,node.z-pz)>edge.segment.base.half+profile.length)continue;
+        for(const next of [...node.in,...node.out]){
+          if(next.segment===edge.segment)continue;
+          const y=pavementHeight(next,px,pz,roadHeight);
+          if(y!==null&&Math.abs(y-car.y)<1.4&&(nearest===null||Math.abs(y-car.y)<Math.abs(nearest-car.y)))nearest=y;
+        }
+      }
+      if(nearest!==null)return nearest;
+      if(!edge.road.bridge&&!edge.road.tunnel)return this.city.elevation(px,pz);
+      // A tyre hanging off an elevated deck exerts no ground constraint.
+      return null;
+    };
+    let rr=wheel(rear,-1),rl=wheel(rear,1),fr=wheel(front,-1),fl=wheel(front,1);
+    const contacts=Number(rr!==null)+Number(rl!==null)+Number(fr!==null)+Number(fl!==null);
+    if(contacts<3)return;
+    if(rr===null)rr=rl+fr-fl;
+    else if(rl===null)rl=rr+fl-fr;
+    else if(fr===null)fr=fl+rr-rl;
+    else if(fl===null)fl=fr+rl-rr;
+    const rearY=(rr+rl)/2,frontY=(fr+fl)/2,grade=(frontY-rearY)/(front-rear);
+    // Local +Z is forward and +X is driver-left. Fit the four tyre heights
+    // in the same YXZ rotation order used by the chassis and its camera rig.
+    car.pitch=-Math.atan(grade);
+    car.roll=Math.atan(Math.cos(car.pitch)*(rl-rr+fl-fr)/(2*track));
+    car.y=rearY-grade*rear;
+  }
   railContact(car,next,gaps,dt){
     let best=null;
     this.roadsNear(next.x,next.z);

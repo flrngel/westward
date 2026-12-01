@@ -374,6 +374,8 @@ def main():
     result = {"origin": ORIGIN, "bbox": BBOX, "timestamp": data_timestamp, "roads": ext.roads, "turnRestrictions": turn_restrictions(args.pbf, ext.roads), "buildings": ext.buildings, "areas": ext.areas, "signals": ext.signals, "stops": ext.stops,
               "landmarks": ext.landmarks, "rails": ext.rails, "trees": ext.trees, "terrain": terrain()}
     result["terrain"]["patches"] = [json.loads(Path(__file__).with_name("burnside-ground.json").read_text())]
+    with gzip.open(Path(__file__).with_name("west-hills-ground.json.gz")) as samples:
+        result["terrain"]["patches"].extend(json.load(samples))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("wb") as raw, gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=8, mtime=0) as writer:
         writer.write(json.dumps(result, separators=(",", ":"), ensure_ascii=False).encode())

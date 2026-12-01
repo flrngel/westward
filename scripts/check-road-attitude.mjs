@@ -1,0 +1,59 @@
+// Reproduce a banked, uphill lane on the Nike commute in the actual simulator.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import {Group,PerspectiveCamera,Vector3} from 'three';
+import {Network} from '../src/network.js';
+import {WalkingNetwork} from '../src/walking.js';
+import {terrainElevation} from '../src/terrain-profile.js';
+import {createRoadHeights} from '../src/city-roads.js';
+import {pavementHeight,laneOffset} from '../src/road-profile.js';
+import {Simulation} from '../src/simulation.js';
+import {vehicleProfiles} from '../src/vehicle-contact.js';
+import {Graphics} from '../src/graphics.js';
+import {CAMERAS} from '../src/rig.js';
+
+const load=name=>JSON.parse(gunzipSync(readFileSync(new URL('../public/data/'+name+'.json.gz',import.meta.url))));
+const data=load('portland'),net=new Network(data);
+const walking=new WalkingNetwork(data,load('crossings'),net);
+const elevation=terrainElevation(data.terrain),roadElevation=createRoadHeights(data.roads,elevation);
+const s=new Simulation(data,{elevation,roadElevation},net,walking,{ephemeral:true});
+s.density='empty';
+const edge=net.edges.find(e=>e.a.id===40677197&&e.b.id===40677199);
+const start={edge,t:.674535297221352,x:-3306.3569999025303,z:89.70091287647722,yaw:edge.yaw};
+s.reset('burnside','nike',8421,{start});
+function checkTyres(car,kind){
+  const chassis=new Group();
+  chassis.position.set(car.x,car.y,car.z);chassis.rotation.set(car.pitch,car.yaw,car.roll,'YXZ');
+  const {axles,width}=vehicleProfiles[kind];
+  let maxGap=0;
+  for(const axle of axles)for(const side of [-1,1]){
+    const p=chassis.localToWorld(new Vector3(side*(width/2-.055),0,axle));
+    const y=pavementHeight(edge,p.x,p.z,roadElevation);
+    assert.notEqual(y,null,'wheel must have pavement underneath it');
+    maxGap=Math.max(maxGap,Math.abs(p.y-y));
+  }
+  assert.ok(maxGap<.012,kind+' tyre clearance '+maxGap+' m');
+  return {chassis,maxGap};
+}
+const ego=s.ego;
+assert.ok(-ego.pitch>.08&&ego.roll>.08,'spawned uphill with the driver-left wheels higher');
+checkTyres(ego,'ego');
+s.setGear('P');s.step(1/60);
+const {chassis,maxGap}=checkTyres(ego,'ego');
+const up=new Vector3(0,1,0).applyQuaternion(chassis.quaternion);
+for(const spec of CAMERAS){
+  const camera=new PerspectiveCamera();
+  Graphics.prototype.alignSensor.call({egoMesh:chassis},camera,spec,16/9);
+  const yaw=spec.yaw*Math.PI/180,tilt=spec.pitch*Math.PI/180;
+  const expected=new Vector3(-Math.sin(yaw)*Math.cos(tilt),Math.sin(tilt),Math.cos(yaw)*Math.cos(tilt)).applyQuaternion(chassis.quaternion);
+  assert.ok(camera.up.distanceTo(up)<1e-10);
+  assert.ok(camera.position.distanceTo(chassis.localToWorld(new Vector3(...spec.position)))<1e-10);
+  assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(expected)<1e-10);
+}
+const car={...start,kind:'car',id:'test-commuter',y:ego.y,lane:0,offset:laneOffset(edge,0),
+  decisionAt:Infinity,cruise:3,speed:3,plan:[],stopDistance:Infinity};
+s.advanceActor(car,1/60);
+const npc=checkTyres(car,'car');
+console.log(JSON.stringify({street:edge.road.name,noseUpDeg:-ego.pitch*180/Math.PI,
+  leftUpDeg:ego.roll*180/Math.PI,maxTyreGapMm:maxGap*1000,npcMaxTyreGapMm:npc.maxGap*1000,alignedCameras:CAMERAS.length}));

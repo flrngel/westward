@@ -78,7 +78,7 @@ export class Graphics {
     if(reset){this.generation=sim.generation;this.focus=null;for(const m of this.models.values())this.scene.remove(m);this.models.clear();}
     this.city.update(e.x,e.z,this.quality,sim.railGaps);
     this.splashEffect.update(sim.splash,sim.elapsed);this.waterLevel=sim.splash?.y;
-    const pitch=(a)=>{
+    const bikePitch=(a)=>{
       const ux=Math.sin(a.yaw),uz=Math.cos(a.yaw);
       return -Math.atan2(this.city.roadElevation(a.edge.road,a.x+ux*1.4,a.z+uz*1.4)-this.city.roadElevation(a.edge.road,a.x-ux*1.4,a.z-uz*1.4),2.8);
     };
@@ -89,7 +89,7 @@ export class Graphics {
       if(!m){m=createVehicle(a.kind,a.color);this.models.set(a.id,m);this.scene.add(m);}
       ids.add(a.id);
       if(a.injury?.body){showFall(m,a);continue;}
-      let pitchAngle=a.edge?pitch(a):0,roll=0;
+      let pitchAngle=a.kind==='bike'?bikePitch(a):(a.pitch??0),roll=a.roll??0;
       if(a.injury){
         const age=sim.elapsed-a.injury.at;
         const sway=.37*Math.sin(Math.PI*Math.min(1,age/.95)*2)*Math.exp(-2*age);

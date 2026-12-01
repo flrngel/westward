@@ -151,6 +151,7 @@ export function populate(sim){
     if(!a||!clearSpawn(sim,a))return false;
     a.id='npc-'+sim.nextId++;a.color=colors[Math.floor(sim.random()*colors.length)];
     a.brake=0;a.indicator='off';a.intent=null;
+    sim.surfaces.fitVehicle(a,a.kind);
     sim.actors.push(a);counts[category(a)]++;
     if(isMotor(a)&&Math.hypot(a.x-x,a.z-z)<62)counts.near++;
     return true;
