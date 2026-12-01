@@ -8,7 +8,27 @@ const tiles = [
   ['REAR', 640, 180],
   ['RIGHT REPEATER', 640, 360],
 ];
-export async function sceneFrame(canvas, sensors, nav, policy, info, endReason) {
+function drawReference(c, ref, x, y, w, h){
+  c.save();c.beginPath();c.rect(x,y,w,h);c.clip();
+  c.fillStyle='#182229';c.fillRect(x,y,w,h);
+  c.translate(x+w/2,y+h*112/144);c.scale(w/28.8,-h/43.2);
+  const path=pts=>{
+    c.beginPath();pts.forEach(([px,pz],i)=>i?c.lineTo(px,pz):c.moveTo(px,pz));
+  };
+  c.fillStyle='#424f57';
+  for(const p of ref.pavement){path(p);c.fill();}
+  c.strokeStyle='#819199';c.lineWidth=.07;c.setLineDash([.6,.75]);
+  for(const points of ref.laneLines){path(points);c.stroke();}
+  c.setLineDash([]);
+  for(const a of ref.actors){
+    c.save();c.translate(...a.center);c.rotate(-a.axisDeg*Math.PI/180);
+    c.fillStyle=a.kind==='pedestrian'||a.kind==='bike'?'#e6bc71':'#6b9eb7';
+    c.fillRect(-a.widthM/2,-a.lengthM/2,a.widthM,a.lengthM);c.restore();
+  }
+  c.fillStyle='#e0f4f3';c.fillRect(-.99,-2.33,1.98,4.66);
+  c.restore();
+}
+export async function sceneFrame(canvas, sensors, nav, policy, info, endReason, reference=null) {
   const c = canvas.getContext('2d');
   const im = new Image();
   im.src = 'data:image/png;base64,' + policy.sceneImage;
@@ -64,9 +84,16 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason) 
   );
   c.fillStyle = '#1b222a';
   c.fillRect(1044, 115, 535, 570);
-  c.drawImage(im, 1119, 115, 380, 570);
-  text('FRONT', 1055, 141, 12, '#c7d9db');
-  text('REAR', 1055, 671, 12, '#c7d9db');
+  if(reference){
+    text('CAMERA ESTIMATE',1049,164,15,'#9ce2ce',650);
+    text('OPERATOR REFERENCE',1319,164,15,'#dce4e7',650);
+    c.drawImage(im,1049,181,255,382.5);
+    drawReference(c,reference,1319,181,255,382.5);
+    text('Vehicle forward ↑   ·   Same pose and scale',1049,601,16,'#b7c9ce');
+    text('Reference is visible to the operator only.',1049,631,15,'#a4b7be');
+  }else{
+    c.drawImage(im,1119,115,380,570);
+  }
   const legend = [
     ['#4c5963', 'Visible road'],
     ['#334048', 'Mapped road'],

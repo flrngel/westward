@@ -4,6 +4,34 @@ import cv2
 import numpy as np
 
 
+def paint_color(cameras, semantic, boxes):
+    """Representative visible body paint. Ignore glazing, signal lamps and background."""
+    for name, (box, score) in sorted(
+        boxes.items(), key=lambda item: -item[1][0][2] * item[1][0][3] * item[1][1]
+    ):
+        x, y, w, h = box
+        x0, x1 = int(max(0, x + w * 0.1)), int(min(320, x + w * 0.9))
+        y0, y1 = int(max(0, y + h * 0.32)), int(min(180, y + h * 0.85))
+        if x1 - x0 < 4 or y1 - y0 < 3:
+            continue
+        crop = semantic[name][y0:y1, x0:x1]
+        rgb = cv2.resize(cameras[name], (320, 180))[y0:y1, x0:x1, ::-1]
+        pixels = rgb[(crop >= 13) & (crop <= 16)]
+        if len(pixels) < 12:
+            continue
+        px = pixels.astype(int)
+        ok = (px.max(1) > 47) & ~(
+            (px[:, 0] > 143) & (px[:, 0] - px[:, 1] > 75) & (px[:, 0] - px[:, 2] > 75)
+        )
+        px = px[ok]
+        if len(px) < 10:
+            continue
+        codes = (px[:, 0] // 24) * 121 + (px[:, 1] // 24) * 11 + px[:, 2] // 24
+        chosen = np.bincount(codes).argmax()
+        return np.median(px[codes == chosen], axis=0).astype(int).tolist()
+    return None
+
+
 def refine_vehicles(boxes, labels, name):
     height, width = labels.shape
     scale = width / (640 if name in ("front-main", "front-wide") else 320)

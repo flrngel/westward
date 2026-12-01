@@ -92,7 +92,7 @@ export class Experiment{
     this.busPrevious={speed:0,lateral:0};
     const result=this.result(0,0,0);
     if(c.onboard){
-      result.itinerary=onboardItinerary(choices[c.routeIndex],start);
+      result.itinerary=onboardItinerary(choices[c.routeIndex],start,s.net);
       result.instruments=[vehicleSample(s.ego,this.busPrevious,0)];
     }
     return result;

@@ -8,7 +8,8 @@ import cv2
 import numpy as np
 
 from .front_objects import CLASSES
-from .camera_box import fit_body
+from .camera_box import fit_body, lamp_components, road_heading
+from .vehicle_masks import paint_color
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -162,12 +163,44 @@ class SurroundScene:
         self.next_id = 1
         self.recent_hazard = None
 
-    def update(self, cameras, detections, pose, time, ego_speed, semantic=None):
+    def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=()):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
         origin = np.array([x, z])
         groups = fuse(observations(cameras, detections))
+        lamps = lamp_components(cameras)
+        # A long side can cover the right edge of one image and the left edge
+        # of the next. Its two bottom-centre rays hit different parts of one
+        # body. Require a single 3D fit to explain both clipped image boxes.
+        for i, g in enumerate(groups):
+            if not g or g["kind"] not in VEHICLES or np.linalg.norm(g["p"]) > 14:
+                continue
+
+            def at_seam(boxes):
+                return any(b[0] < 4 or b[0] + b[2] > 316 for b, _ in boxes.values())
+
+            if not at_seam(g["boxes"]):
+                continue
+            for j in range(i + 1, len(groups)):
+                other = groups[j]
+                if not other or other["kind"] not in VEHICLES or g["views"] & other["views"]:
+                    continue
+                if np.linalg.norm(g["p"] - other["p"]) > 4.2 or not at_seam(other["boxes"]):
+                    continue
+                weight = g["weight"] + other["weight"]
+                p = (g["weight"] * g["p"] + other["weight"] * other["p"]) / weight
+                boxes = g["boxes"] | other["boxes"]
+                body = fit_body(g["kind"], p, boxes, RIG, semantic, road_heading(p, roadbeds), lamps)
+                similar = False
+                if body and semantic and body["worstViewIoU"] >= 0.61 and body["boxIoU"] >= 0.66:
+                    a = paint_color(cameras, semantic, g["boxes"])
+                    b = paint_color(cameras, semantic, other["boxes"])
+                    similar = a is not None and b is not None and np.max(np.abs(np.subtract(a, b))) < 27
+                if body and body["cameraCount"] >= 2 and (body["worstViewIoU"] >= 0.67 or similar):
+                    g.update(p=p, weight=weight, boxes=boxes, views=g["views"] | other["views"], body=body)
+                    groups[j] = None
+        groups = [g for g in groups if g]
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
         matches = []
         for tid, track in self.tracks.items():
@@ -211,10 +244,22 @@ class SurroundScene:
                 color=group["color"],
                 count=seen_count,
                 confirmed=confirmed,
-                body=fit_body(group["kind"], group["p"], group["boxes"], RIG, semantic)
+                body=group.get("body")
+                or fit_body(
+                    group["kind"],
+                    group["p"],
+                    group["boxes"],
+                    RIG,
+                    semantic,
+                    road_heading(group["p"], roadbeds),
+                    lamps,
+                )
                 if group["kind"] in VEHICLES
                 else None,
                 boxes=group["boxes"],
+                paint=paint_color(cameras, semantic, group["boxes"])
+                if semantic and group["kind"] in VEHICLES
+                else None,
             )
         rows, threats = [], []
         for tid, t in self.tracks.items():
@@ -267,12 +312,18 @@ class SurroundScene:
                 ageS=round(age, 2),
             )
             rows.append(row)
+            row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
+            if t["paint"] is not None:
+                row["paintRgb"] = t["paint"]
             if age < 0.001 and t["body"] is not None:
                 row["body"] = t["body"]
-                if t["kind"] == "bus" and t["body"]["lengthM"] < 6 and t["body"]["cameraCount"] >= 2:
-                    row["detectorClass"] = "bus"
+                if (
+                    t["kind"] in ("bus", "truck")
+                    and t["body"]["lengthM"] < 6
+                    and t["body"]["cameraCount"] >= 2
+                ):
+                    row["detectorClass"] = t["kind"]
                     row["kind"] = "car" if t["body"]["lengthM"] < 5 else "truck"
-                row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
             if danger or crossing:
                 threats.append(
                     dict(
@@ -287,6 +338,27 @@ class SurroundScene:
         # An unclassified visible flank is supporting geometry, not a second
         # vehicle, when a nearby semantic track sees it through a common view.
         merged = {}
+        for rider in (r for r in rows if r["kind"] == "pedestrian"):
+            for bike in (r for r in rows if r["kind"] in ("bicycle", "motorcycle")):
+                if math.hypot(rider["rightM"] - bike["rightM"], rider["forwardM"] - bike["forwardM"]) > 2.5:
+                    continue
+                # A rider's torso is above the bicycle, with the lower portion
+                # of its detection overlapping the upper part of the bike.
+                matches = 0
+                for name in rider["imageBoxes"].keys() & bike["imageBoxes"].keys():
+                    x, y, w, h = rider["imageBoxes"][name]
+                    bx, by, bw, bh = bike["imageBoxes"][name]
+                    if (
+                        by > y + h * 0.23
+                        and by < y + h
+                        and y + h < by + bh * 0.97
+                        and min(x + w, bx + bw) - max(x, bx) > min(w, bw) * 0.50
+                    ):
+                        matches += 1
+                if matches >= 2:
+                    merged[rider["id"]] = bike
+                    bike["riderObserved"] = True
+                    break
         for surface in (r for r in rows if r["kind"] == "surface" and r["ageS"] <= 0.25):
             candidates = [
                 (
@@ -320,14 +392,19 @@ class SurroundScene:
             if stale["ageS"] < 0.21 or len(stale["views"]) != 1 or stale["kind"] not in VEHICLES:
                 continue
             for fresh in bodies:
-                if stale["views"][0] not in fresh["views"] or stale["kind"] != fresh["kind"]:
-                    continue
                 body = fresh["body"]
                 dx, dz = np.array([stale["rightM"], stale["forwardM"]]) - body["center"]
                 angle = math.radians(body["axisDeg"])
                 side = dx * math.cos(angle) - dz * math.sin(angle)
                 along = dx * math.sin(angle) + dz * math.cos(angle)
-                if abs(side) <= body["widthM"] / 2 + 0.15 and abs(along) <= body["lengthM"] / 2 + 0.15:
+                # The same car can leave the main lens and enter the pillar
+                # lens. Without a shared view require its old contact to be
+                # inside the freshly observed physical body.
+                tolerance = 0.15 if stale["views"][0] in fresh["views"] else -0.05
+                if (
+                    abs(side) <= body["widthM"] / 2 + tolerance
+                    and abs(along) <= body["lengthM"] / 2 + tolerance
+                ):
                     merged[stale["id"]] = fresh
                     break
         for warning in threats:
@@ -351,7 +428,11 @@ class SurroundScene:
                 gap = clearance((current["rightM"], current["forwardM"])) - margin
                 if gap < 1.3:
                     hazard = {**last, "clearanceM": round(max(0.0, gap), 2), "predicted": True}
-        output = rows[:10]
+        # Preserve every observed actor in the displayed scene before adding
+        # distant context. A crowd at the pillars must not evict both lead cars.
+        local = [r for r in rows if abs(r["rightM"]) < 16 and -13 < r["forwardM"] < 36]
+        selected = {r["id"] for r in local}
+        output = (local + [r for r in rows if r["id"] not in selected])[:48]
         if hazard and all(r["id"] != hazard["id"] for r in output):
             output[-1] = next(r for r in rows if r["id"] == hazard["id"])
         return dict(tracks=output, trackedCount=len(rows), cornerHazard=hazard)

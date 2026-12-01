@@ -20,9 +20,16 @@ COLORS = np.array(
 )
 
 
-def draw_scene(grid, scene, choice=None):
+def draw_scene(grid, scene, choice=None, *, texture=None):
     scale = 4
     canvas = cv2.resize(COLORS[grid], None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+    if texture is not None:
+        # Preserve the actual appearance of observed asphalt and curbs.
+        # Occluded areas never receive pixels from a vertical vehicle face.
+        ground = np.isin(grid, [*GROUND, WALK])
+        colored = COLORS[grid].copy()
+        colored[ground] = (0.62 * texture[ground] + 0.38 * colored[ground]).astype(np.uint8)
+        canvas = cv2.resize(colored, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
 
     def pt(x, z):
         return tuple(round(v) for v in ((x / CELL + 48) * scale, (112 - z / CELL) * scale))
@@ -50,7 +57,9 @@ def draw_scene(grid, scene, choice=None):
         palette[:] = (24, 34, 41)
         for bed in evidence["roadbeds"]:
             cv2.fillConvexPoly(palette, np.array([pt(*p) for p in bed], np.int32), (51, 64, 72))
-        for arm in (scene.get("junction") or {}).get("arms", []):
+        for arm in (
+            [] if evidence.get("includesSurroundings") else (scene.get("junction") or {}).get("arms", [])
+        ):
             a, b = np.asarray(arm["start"]), np.asarray(arm["end"])
             delta = b - a
             distance = np.linalg.norm(delta)
@@ -122,7 +131,8 @@ def draw_scene(grid, scene, choice=None):
         if heading is not None and actor["kind"] in ("car", "truck", "bus", "bicycle", "motorcycle"):
             dims = (f["widthM"] * scale / CELL, f["lengthM"] * scale / CELL)
             shape = cv2.boxPoints((center, dims, heading)).astype(np.int32)
-            cv2.fillConvexPoly(canvas, shape, tuple(int(v * 0.45) for v in color), cv2.LINE_AA)
+            fill = actor.get("paintRgb") or tuple(int(v * 0.45) for v in color)
+            cv2.fillConvexPoly(canvas, shape, tuple(fill), cv2.LINE_AA)
             cv2.polylines(canvas, [shape], True, color, 2, cv2.LINE_AA)
             # The inner rectangle marks the estimated cabin, without claiming a yaw sign.
             cabin = cv2.boxPoints((center, (dims[0] * 0.63, dims[1] * 0.50), heading)).astype(np.int32)

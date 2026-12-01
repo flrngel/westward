@@ -2,7 +2,46 @@
 
 import math
 
+import cv2
 import numpy as np
+
+
+def lamp_components(cameras):
+    detections = {}
+    for name, image in cameras.items():
+        b, g, r = cv2.split(image.astype(np.int16))
+        mask = ((r > 120) & (r - g > 64) & (r - b > 70)).astype(np.uint8)
+        _, _, stats, centroids = cv2.connectedComponentsWithStats(mask)
+        scale = 320 / image.shape[1]
+        detections[name] = [
+            (float(x * scale), float(y * scale), float(w * scale), float(h * scale))
+            for (_, _, w, h, area), (x, y) in zip(stats[1:], centroids[1:])
+            if area >= 3 and w >= h * 0.65 and area < image.size * 0.006 and w < image.shape[1] * 0.18
+        ]
+    return detections
+
+
+def rear_pair(lamps, box):
+    """Two outboard red lamps on the same rear face, within this vehicle detection."""
+    x, y, right, bottom = box
+    w, h = right - x, bottom - y
+    lamps = [
+        (u, v, sw, sh) for u, v, sw, sh in lamps if x < u < right and y + h * 0.16 < v < bottom - h * 0.15
+    ]
+    pairs = []
+    for u, v, sw, sh in lamps:
+        for a, b, aw, ah in lamps:
+            if not 0.42 * w < a - u < 0.93 * w or abs(v - b) > max(1.2, 0.11 * (a - u)):
+                continue
+            if abs((a + u) * 0.5 - (x + right) * 0.5) > w * 0.18 or min(sw, aw) < max(sw, aw) * 0.47:
+                continue
+            cost = (
+                abs((u + a) - (x + right)) / w
+                + abs(v - b) / max(2, sh + ah)
+                + abs(sw - aw) / max(2, sw + aw)
+            )
+            pairs.append((cost, ((u, v), (a, b))))
+    return min(pairs)[1] if pairs else None
 
 
 def contact_profile(labels, box):
@@ -21,13 +60,34 @@ def contact_profile(labels, box):
     return samples if len(samples) >= 3 else ()
 
 
-def fit_body(kind, point, images, rig, semantic=None):
+def road_heading(point, roadbeds):
+    """Axis of the mapped carriageways at a detection. Intersections can be ambiguous."""
+    x, z = point
+    headings = []
+    for p, s, r, q in roadbeds:
+        ax, az = (p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5
+        dx, dz = (r[0] + s[0]) * 0.5 - ax, (r[1] + s[1]) * 0.5 - az
+        length = math.hypot(dx, dz)
+        if length < 0.3:
+            continue
+        dx /= length
+        dz /= length
+        along = (x - ax) * dx + (z - az) * dz
+        if -1 <= along <= length + 1 and abs((x - ax) * dz - (z - az) * dx) < math.dist(p, q) * 0.5:
+            headings.append(math.degrees(math.atan2(dx, dz)))
+    if not headings or any(abs((h - headings[0] + 90) % 180 - 90) > 42 for h in headings):
+        return None
+    doubled = np.radians(2 * np.array(headings))
+    return math.degrees(math.atan2(np.sin(doubled).sum(), np.cos(doubled).sum())) / 2
+
+
+def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None):
     # Generic size priors in metres. Orientation is unsigned without motion.
     length, width, height = {"car": (4.5, 1.85, 1.55), "truck": (5.8, 2.1, 2.6), "bus": (10, 2.5, 3.1)}[
         kind
     ]
     point = np.asarray(point)
-    if np.linalg.norm(point) > 32 or not images:
+    if np.linalg.norm(point) > 48 or not images:
         return None
     # The three front lenses share essentially one optical centre. Their
     # masks can merge the same cars; avoid counting that silhouette repeatedly.
@@ -35,6 +95,7 @@ def fit_body(kind, point, images, rig, semantic=None):
     angular_baseline = any(math.cos(a - b) < 0.9 for a in headings for b in headings)
     cameras = []
     profiles = []
+    rear_lamps = []
     for name, (box, score) in images.items():
         x, y, w, h = box
         if score < 0.32 or w < 8 or h < 8:
@@ -47,6 +108,7 @@ def fit_body(kind, point, images, rig, semantic=None):
         profiles.append(
             contact_profile(semantic[name], target) if angular_baseline and semantic is not None else ()
         )
+        rear_lamps.append(rear_pair(lamps[name], target) if lamps else None)
         cameras.append(
             (
                 spec["position"],
@@ -80,27 +142,88 @@ def fit_body(kind, point, images, rig, semantic=None):
         pz = centers[:, 1:] - sin * right + cos * ahead
         # Only the tires meet the ground, at the inset axles. Projecting
         # floor-level bumper corners biases the inferred depth and heading.
-        px = np.concatenate([px, px, centers[:, :1] + 0.68 * (px - centers[:, :1])], axis=1)
-        pz = np.concatenate([pz, pz, centers[:, 1:] + 0.68 * (pz - centers[:, 1:])], axis=1)
+        # The roof of a passenger car is shorter than its wheelbase.
+        # A full-height cuboid lets an implausible heading explain a low roof.
+        roof = 0.60 if height < 1.8 else 0.88
+        px = np.concatenate(
+            [
+                px,
+                centers[:, :1] + roof * (px - centers[:, :1]),
+                centers[:, :1] + 0.68 * (px - centers[:, :1]),
+            ],
+            axis=1,
+        )
+        pz = np.concatenate(
+            [
+                pz,
+                centers[:, 1:] + roof * (pz - centers[:, 1:]),
+                centers[:, 1:] + 0.68 * (pz - centers[:, 1:]),
+            ],
+            axis=1,
+        )
         heights = np.repeat([0.39, height, 0.0], 4)
+        # A visible wheel need not be on the tangent plane under the ego.
+        # Estimate a shared vertical displacement from the bottom silhouette
+        # in each unclipped view, then use angular body size to resolve range.
+        elevation_sum = np.zeros(len(angle))
+        weights = np.zeros(len(angle))
+        for mount, sy, cy, sp, cp, f, box, score in cameras:
+            if box[3] >= 177:
+                continue
+            fw = sy * (px + mount[0]) + cy * (pz - mount[2])
+            q = (90 - box[3]) / f
+            required = fw * (q * cp + sp) / (cp - q * sp) + mount[1] - heights
+            supported = np.min(fw, axis=1) > 0.45
+            elevation_sum += required.max(axis=1) * score * supported
+            weights += score * supported
+        dist = np.linalg.norm(centers, axis=1)
+        limit = 0.06 + 0.075 * np.maximum(0, dist - 5)
+        elevation = np.clip(elevation_sum / np.maximum(weights, 0.001), -limit, limit)
         total = np.zeros(len(angle))
         projections = []
+        overlaps = []
         for mount, sy, cy, sp, cp, f, box, score in cameras:
             x, z = px + mount[0], pz - mount[2]
             forward = sy * x + cy * z
             horiz = cy * x - sy * z
-            y = heights - mount[1]
+            y = heights - mount[1] + elevation[:, None]
             d = np.maximum(0.08, cp * forward + sp * y)
             u = 160 + f * horiz / d
             v = 90 - f * (cp * y - sp * forward) / d
             projections.append((u, v, box, score))
             x0, x1 = np.clip(u.min(1), 0, 320), np.clip(u.max(1), 0, 320)
             y0, y1 = np.clip(v.min(1), 0, 180), np.clip(v.max(1), 0, 180)
+            if box[0] < 3 or box[2] > 317:
+                # At a camera seam the highest and lowest corners may both
+                # be outside the image. Clip body edges to the side planes
+                # before comparing their visible height to the detector.
+                depth = cp * forward + sp * y
+                vertical = cp * y - sp * forward
+                inside = (u >= 0) & (u <= 320) & (depth > 0.12)
+                top = np.where(inside, v, 180.0).min(1)
+                bottom = np.where(inside, v, 0.0).max(1)
+                ia = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 0, 1, 2, 3]
+                ib = [1, 2, 3, 0, 5, 6, 7, 4, 9, 10, 11, 8, 4, 5, 6, 7, 8, 9, 10, 11]
+                for edge in (-160 / f, 160 / f):
+                    margin = horiz - edge * depth
+                    delta = margin[:, ia] - margin[:, ib]
+                    t = margin[:, ia] / np.where(abs(delta) > 1e-5, delta, 1e-5)
+                    dep = depth[:, ia] + t * (depth[:, ib] - depth[:, ia])
+                    pixel = 90 - f * (
+                        vertical[:, ia] + t * (vertical[:, ib] - vertical[:, ia])
+                    ) / np.maximum(0.12, dep)
+                    valid = (t >= 0) & (t <= 1) & (dep > 0.12)
+                    top = np.minimum(top, np.where(valid, pixel, 180).min(1))
+                    bottom = np.maximum(bottom, np.where(valid, pixel, 0).max(1))
+                y0 = np.clip(top, 0, 180)
+                y1 = np.maximum(y0, np.clip(bottom, 0, 180))
             inter = np.maximum(0, np.minimum(x1, box[2]) - np.maximum(x0, box[0])) * np.maximum(
                 0, np.minimum(y1, box[3]) - np.maximum(y0, box[1])
             )
             union = (x1 - x0) * (y1 - y0) + (box[2] - box[0]) * (box[3] - box[1]) - inter
-            total += score * np.where(forward.max(1) > 0.15, inter / np.maximum(1, union), 0)
+            iou = np.where(forward.max(1) > 0.15, inter / np.maximum(1, union), 0)
+            total += score * iou
+            overlaps.append(iou)
         weight = sum(c[-1] for c in cameras)
         overlap = total / weight
         # Retain alternatives with different orientations when the cameras are
@@ -122,6 +245,38 @@ def fit_body(kind, point, images, rig, semantic=None):
                 errs.append(np.minimum(0.5, abs(edge - y) / max(8, box[3] - box[1])))
             loss += score * np.mean(errs, axis=0)
         evidence = overlap[idx] - 2.2 * loss / weight
+        evidence -= 0.035 * np.abs(elevation[idx]) / (0.15 + 0.04 * dist[idx])
+        if road_axis is not None:
+            # Weak lane-direction prior breaks ties in projected boxes.
+            # Strong image evidence still supports diagonal or crossing traffic.
+            evidence -= 0.16 * np.sin(np.radians(angle[idx] - road_axis)) ** 2
+        for pair, (mount, sy, cy, sp, cp, f, box, score) in zip(rear_lamps, cameras):
+            if not pair:
+                continue
+            # Reproject both potential bumper faces. The observed lamp pair
+            # constrains range and heading independently of the detector box.
+            best = np.full(len(idx), 1.0)
+            for end in (-1, 1):
+                lamp_x = np.array([-0.37, 0.37]) * width
+                x = centers[idx, :1] + end * 0.48 * length * sin[idx] + cos[idx] * lamp_x + mount[0]
+                z = centers[idx, 1:] + end * 0.48 * length * cos[idx] - sin[idx] * lamp_x - mount[2]
+                fw = sy * x + cy * z
+                y = (0.83 if height < 1.8 else 1.12) - mount[1] + elevation[idx, None]
+                depth = np.maximum(0.08, cp * fw + sp * y)
+                u = 160 + f * (cy * x - sy * z) / depth
+                v = 90 - f * (cp * y - sp * fw) / depth
+                order = np.argsort(u, axis=1)
+                obs = np.asarray(pair)
+                err = np.hypot(
+                    np.take_along_axis(u, order, 1) - obs[:, 0], np.take_along_axis(v, order, 1) - obs[:, 1]
+                )
+                facing = end * (
+                    (centers[idx, 0] + mount[0]) * sin[idx, 0] + (centers[idx, 1] - mount[2]) * cos[idx, 0]
+                )
+                best = np.minimum(
+                    best, np.where(facing < 0, err.mean(1) / max(3, obs[1, 0] - obs[0, 0]), 1.0)
+                )
+            evidence -= 1.35 * score * np.minimum(0.5, best) / weight
         if angular_baseline and semantic is not None:
             # A body hypothesised from a side view must not project onto bare
             # road in the front camera. Test the opaque belt around its body,
@@ -137,7 +292,7 @@ def fit_body(kind, point, images, rig, semantic=None):
                 f = 160 / math.tan(math.radians(spec["hfov"] / 2))
                 x, z = belt_x + spec["position"][0], belt_z - spec["position"][2]
                 fw = sy * x + cy * z
-                y = 0.73 - spec["position"][1]
+                y = 0.73 - spec["position"][1] + elevation[idx, None]
                 depth = cp * fw + sp * y
                 divisor = np.maximum(depth, 0.08)
                 u = np.rint(160 + f * (cy * x - sy * z) / divisor).astype(int)
@@ -152,23 +307,44 @@ def fit_body(kind, point, images, rig, semantic=None):
             evidence -= 0.65 * contradiction / np.maximum(1, views)
         k = int(evidence.argmax())
         best = idx[k]
-        return centers[best], angle[best], float(overlap[best]), float(evidence[k])
+        return (
+            centers[best],
+            angle[best],
+            float(overlap[best]),
+            float(evidence[k]),
+            float(elevation[best]),
+            min(v[best] for v in overlaps),
+        )
 
     # YOLOX groups delivery vans and taller box trucks together. Comparing
     # projected sizes avoids explaining a short roof by rotating a long box.
     sizes = [(length, width, height)]
     if kind == "truck":
-        sizes.extend([(5.5, 2.0, 2.23), (5.5, 2.0, 2.36)])
+        sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
     if kind == "bus":
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
     fits = []
     for length, width, height in sizes:
-        center, angle, _, _ = search(point, angles, [-1, 0, 1.2, 2.4, 3.6], [-1.2, -0.6, 0, 0.6, 1.2])
-        center, angle, quality, evidence = search(
+        depths = [-1, 0, 1.2, 2.4, 3.6]
+        ranges = []
+        for mount, sy, cy, sp, cp, f, box, score in cameras:
+            if min(box[0], box[1]) < 2 or box[2] > 318 or box[3] > 177:
+                continue
+            off = ((box[0] + box[2]) * 0.5 - 160) / f
+            optical = f * height / max(5, box[3] - box[1])
+            ranges.append(optical * math.hypot(1, off) - radius)
+        if ranges and radius > 7:
+            d = float(np.median(ranges))
+            depths.extend(
+                float(np.clip(d + offset, -radius * 0.43, min(22, 52 - radius)))
+                for offset in (-1.5, 0, 1.5, 3)
+            )
+        center, angle, *_ = search(point, angles, depths, [-1.2, -0.6, 0, 0.6, 1.2])
+        center, angle, quality, evidence, elevation, worst = search(
             center, angle + np.arange(-12, 13, 6), [-0.5, 0, 0.5], [-0.3, 0, 0.3]
         )
-        fits.append((evidence, quality, center, angle, length, width))
-    _, quality, center, angle, length, width = max(fits, key=lambda result: result[0])
+        fits.append((evidence, quality, center, angle, length, width, elevation, worst))
+    _, quality, center, angle, length, width, elevation, worst = max(fits, key=lambda result: result[0])
     if quality < 0.58:
         return None
     return dict(
@@ -176,9 +352,11 @@ def fit_body(kind, point, images, rig, semantic=None):
         axisDeg=round(float(angle % 180), 1),
         lengthM=length,
         widthM=width,
+        roadHeightRelativeM=round(elevation, 2),
         source="camera box reprojection",
         view=None,
         boxIoU=round(quality, 3),
+        worstViewIoU=round(float(worst), 3),
         cameraCount=len(cameras),
     )
 

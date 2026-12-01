@@ -166,6 +166,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                                 **inference,
                                 command=command,
                                 operator=state,
+                                **({"operatorReference": shot["reference"]} if shot.get("reference") else {}),
                             )
                         )
                         + "\n"

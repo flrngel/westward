@@ -3,6 +3,7 @@
 import io
 import hashlib
 import math
+import base64
 
 from PIL import Image
 from huggingface_hub import snapshot_download
@@ -68,6 +69,28 @@ class SensorPolicy:
         )
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
+        # All local tracks remain in the visual scene and collision checks.
+        # Bound the language context while preserving forward and crossing risks.
+        conflicts = {c["actor"] for c in scene["conflicts"]}
+
+        def relevance(actor):
+            x, z = actor["at"]
+            priority = actor["id"] in conflicts or actor["relation"] in (
+                "ahead in lane",
+                "in crosswalk",
+                "crossing path",
+            )
+            return (not priority, abs(x) + abs(z))
+
+        described = sorted(scene["actors"], key=relevance)[:12]
+
+        # Describe the nearest forward boundaries; the raster retains the
+        # full road network around the car, including side streets.
+        def boundary_distance(line):
+            (x, z), (u, v) = line["points"]
+            return (max(z, v) < 0, min(math.hypot(x, z), math.hypot(u, v)))
+
+        boundaries = sorted(scene["map"]["boundaries"], key=boundary_distance)[:16]
         inputs = {
             "task": "Drive toward Nike. Left image: synchronized cameras. Right image: ego-forward camera-derived road "
             "map. Bright lane marks are camera observations; dotted boundaries are pre-trip map priors. "
@@ -91,7 +114,7 @@ class SensorPolicy:
             },
             "interactions": [
                 {k: a[k] for k in ("id", "kind", "at", "relation", "forecast", "footprint", "ageS")}
-                for a in scene["actors"]
+                for a in described
             ],
             "corridor": {
                 "description": "Active travel lane after any accepted lane change. Actor relations use this lane.",
@@ -105,9 +128,7 @@ class SensorPolicy:
                     "rightSource",
                 ],
                 "sections": scene["lane"][::2],
-                "boundaries": [
-                    {k: v for k, v in b.items() if k != "evidence"} for b in scene["map"]["boundaries"]
-                ],
+                "boundaries": [{k: v for k, v in b.items() if k != "evidence"} for b in boundaries],
             },
             "forecastFrame": "Fixed at the current ego pose. Positions are [right m, forward m]. "
             "Actor forecasts and ego trajectory samples correspond to 1, 2 and 3 seconds.",
@@ -128,7 +149,8 @@ class SensorPolicy:
         with Image.open(io.BytesIO(jpeg)) as sheet:
             media = Image.new("RGB", (864, 360), (20, 27, 33))
             media.paste(sheet.convert("RGB").resize((624, 264), Image.Resampling.BILINEAR), (0, 48))
-        view = Image.fromarray(draw_scene(grid, scene))
+        texture = self.harness.surface.texture
+        view = Image.fromarray(draw_scene(grid, scene, texture=texture))
         media.paste(view.resize((240, 360), Image.Resampling.BILINEAR), (624, 0))
         query = {
             "maneuver": {
@@ -193,7 +215,10 @@ class SensorPolicy:
         label = choice.replace("_", " ").title()
         summary = scene["rule"] or ("Follow " + nav["street"])
         png = io.BytesIO()
-        Image.fromarray(draw_scene(grid, scene, choice)).save(png, format="PNG")
+        Image.fromarray(draw_scene(grid, scene, choice, texture=texture)).save(png, format="PNG")
+        camera_ground = io.BytesIO()
+        Image.fromarray(texture).save(camera_ground, format="PNG")
+        scene["groundTexturePng"] = base64.b64encode(camera_ground.getvalue()).decode("ascii")
         scene["surfaceRows"] = ["".join(CODES[v] for v in row) for row in grid]
         scene["selected"] = choice
         scene["modelPreference"] = preference

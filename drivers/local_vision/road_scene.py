@@ -174,6 +174,7 @@ class RoadSurface:
         self.semantic = {}
         confidence = np.zeros(XX.shape, np.float32)
         grid = np.zeros(XX.shape, np.uint8)
+        texture = np.zeros((*XX.shape, 3), np.uint8)
         for name, (u, v, weight) in self.pixels.items():
             rgb = cv2.cvtColor(cv2.resize(cameras[name], (320, 180)), cv2.COLOR_BGR2RGB)
             image = cv2.resize(rgb, (320, 192)).astype(np.float32) / 255
@@ -225,6 +226,7 @@ class RoadSurface:
             score = weight * cv2.resize(prob, (320, 180))[v, u]
             valid = (observation != UNKNOWN) & (score > confidence)
             grid[valid] = observation[valid]
+            texture[valid] = rgb[v[valid], u[valid]]
             confidence[valid] = score[valid]
         grid[(np.abs(XX) < 1.0) & (np.abs(ZZ) < 2.35)] = UNKNOWN
         yellow = (grid == YELLOW).astype(np.uint8)
@@ -250,6 +252,8 @@ class RoadSurface:
         visible = (grid == ROAD) & (marks != 0)
         grid[visible] = marks[visible]
         self.markings = strokes
+        texture[~np.isin(grid, [*GROUND, WALK])] = 0
+        self.texture = texture
         return grid, crosswalk, edges
 
 
@@ -398,6 +402,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
                 ageS=t["ageS"],
                 views=t["views"],
                 confidence=t["confidence"],
+                paintRgb=t.get("paintRgb"),
                 footprint=footprint(t, vel, edges, used),
             )
         )

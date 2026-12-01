@@ -11,6 +11,7 @@ import {vehicleSample} from '/src/vehicle-sensors.js';
 import {onboardItinerary} from '/src/onboard-itinerary.js';
 import {locations} from '/src/road-utils.js';
 import {commute} from './traffic.js';
+import {referenceGeometry} from './operator-reference.js';
 
 const width=1600,height=900,deg=180/Math.PI;
 const views=[
@@ -143,6 +144,7 @@ export async function run({modelDrive=false,captureTicks=24}={}){
     return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
   if(modelDrive){
+    let lastReference;
     function step(command){
       s.command(command);
       for(let tick=0;tick<12&&!s.disabled&&!s.arrived;tick++){
@@ -151,19 +153,24 @@ export async function run({modelDrive=false,captureTicks=24}={}){
       }
     }
     return {
-      observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside'))),
+      observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside')),net),
       async end(policy,reason){
         const {info}=snapshot(policy,reason,false);
         renderMap(nav,s,'follow',null,{width:316,height:152});
-        return sceneFrame(film,sensors,nav,policy,info,reason);
+        return sceneFrame(film,sensors,nav,policy,info,reason,lastReference);
       },
       async advance(policy){
+        // The model already submitted its action. The reference uses the
+        // pre-action pose, matching the camera exposure in this frame.
+        const reference=referenceGeometry(s);
+        lastReference=reference;
         step(policy.command);
         const shot=snapshot(policy,null,false);
         if(s.frame%captureTicks===0||s.disabled||s.arrived){
           renderMap(nav,s,'follow',null,{width:316,height:152});
-          shot.jpeg=await sceneFrame(film,sensors,nav,policy,shot.info);
+          shot.jpeg=await sceneFrame(film,sensors,nav,policy,shot.info,null,reference);
         }
+        if(reference.frame%120===0||s.disabled||s.arrived)shot.reference=reference;
         return shot;
       },
       replay(rows){

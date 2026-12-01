@@ -9,9 +9,20 @@ from .road_scene import CELL, GROUND, WALK, WHITE, YELLOW, X, XX, Z, ZZ
 
 
 class LocalRoadMap:
-    def __init__(self, ways):
+    def __init__(self, ways, surroundings=()):
         self.ways = ways
         self.ends = np.asarray([w["range"][1] for w in ways])
+        self.sections = []
+        for way in ways:
+            path = way.get("spine") or [way["start"], way["end"]]
+            self.sections.append([{**way, "start": a, "end": b} for a, b in zip(path, path[1:])])
+        self.nearby = {}
+        for way in surroundings:
+            a, b = np.array([way["start"], way["end"]]) / 64
+            lo, hi = np.floor(np.minimum(a, b)).astype(int), np.floor(np.maximum(a, b)).astype(int)
+            for i in range(lo[0], hi[0] + 1):
+                for j in range(lo[1], hi[1] + 1):
+                    self.nearby.setdefault((i, j), []).append(way)
         self.pose = None
         self.time = 0
         self.surface = np.zeros(XX.shape, np.uint8)
@@ -43,9 +54,8 @@ class LocalRoadMap:
         result, roadbeds, options = [], [], []
         start = self.ends.searchsorted(route.station - 42)
         end = self.ends.searchsorted(route.station + 45) + 1
-        for way in self.ways[start:end]:
-            if way["range"][0] > route.station + 45:
-                break
+        along = self.ways[start:end]
+        for way in along:
             options.append(
                 dict(
                     range=[round(s - route.station, 2) for s in way["range"]],
@@ -53,6 +63,15 @@ class LocalRoadMap:
                     pitch=way.get("pitch", 3.2),
                 )
             )
+        ix, iz = np.floor(origin / 64).astype(int)
+        context = {
+            id(w): w
+            for i in range(ix - 1, ix + 2)
+            for j in range(iz - 1, iz + 2)
+            for w in self.nearby.get((i, j), ())
+        }
+        corridor = [w for sections in self.sections[start:end] for w in sections]
+        for way in [*corridor, *context.values()]:
             a, b = (np.asarray(way[k]) - origin for k in ("start", "end"))
             a, b = a @ rotation, b @ rotation
             length = np.linalg.norm(b - a)
@@ -61,12 +80,16 @@ class LocalRoadMap:
             axis = (b - a) / length
             normal = np.array([axis[1], -axis[0]])
             station = -a @ axis
+            if np.linalg.norm(a + np.clip(station, 0, length) * axis) > 48:
+                continue
             lo, hi = max(0.0, station - 45), min(length, station + 45)
             if hi <= lo:
                 continue
             distances = np.linspace(lo, hi, max(2, math.ceil((hi - lo) / 1.3) + 1))
             base = a + distances[:, None] * axis
             limits = sorted(off for off, _ in way["offsets"])
+            if "halfWidth" in way:
+                limits = [-way["halfWidth"], way["halfWidth"]]
             roadbeds.append(
                 np.round(
                     [
@@ -119,4 +142,9 @@ class LocalRoadMap:
                         evidence=np.round(points[observed], 2).tolist(),
                     )
                 )
-        return dict(boundaries=result, roadbeds=roadbeds, laneOptions=options)
+        return dict(
+            boundaries=result,
+            roadbeds=roadbeds,
+            laneOptions=options,
+            includesSurroundings=bool(self.nearby),
+        )

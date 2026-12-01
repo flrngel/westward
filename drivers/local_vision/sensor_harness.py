@@ -162,7 +162,7 @@ class SensorHarness:
     def __init__(self, itinerary):
         self.route = RouteEstimate(itinerary)
         self.surface = RoadSurface()
-        self.local_map = LocalRoadMap(itinerary.get("mapWays", []))
+        self.local_map = LocalRoadMap(itinerary.get("mapWays", []), itinerary.get("surroundingWays", []))
         self.cameras = {}
         self.boxes = {}
         self.vision = RoadPerception()
@@ -197,6 +197,9 @@ class SensorHarness:
         bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
         crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
         self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes)
+        navigation = self.route.observe(bus["wheelSpeedMps"])
+        self.vectors = self.local_map.update(self.ground, self.route, self.time)
+        self.vectors["markings"] = self.surface.markings
         boxes = self.surface.boxes
         self.boxes = boxes
         objects, signal = self.detector.forward_ranges(front, boxes["front-main"])
@@ -210,6 +213,7 @@ class SensorHarness:
             self.time,
             bus["wheelSpeedMps"],
             self.surface.semantic,
+            self.vectors["roadbeds"],
         )
         if signal is None and wide_signal is None:
             signal = small_signal(cameras)
@@ -223,7 +227,7 @@ class SensorHarness:
                     (t for t in surround["tracks"] if t.get("imageBoxes", {}).get(view) == obj["imageBox"]),
                     None,
                 )
-                if not matched:
+                if not matched or "body" not in matched:
                     continue
                 body = matched["body"]
                 if body["boxIoU"] < 0.68 or body["cameraCount"] < 2:
@@ -263,9 +267,6 @@ class SensorHarness:
             gap, lead_speed = coast_gap, 0.0
         closing = None if lead_speed is None else speed - lead_speed
         ttc = gap / closing if gap is not None and closing is not None and closing > 0.25 else None
-        navigation = self.route.observe(speed)
-        self.vectors = self.local_map.update(self.ground, self.route, self.time)
-        self.vectors["markings"] = self.surface.markings
         return dict(
             vehicle={**bus, "speedMph": rounded(speed / MPS_PER_MPH)},
             vision=dict(
