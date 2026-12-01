@@ -205,12 +205,10 @@ class SensorHarness:
             then, distance, station = self.last_near
             if self.time - then < 2:
                 coast_gap = max(0.0, distance - max(0.0, self.route.station - station))
-        # Use the nearer unclassified surface only if close enough for a bumper
-        # intervention. Paint and crosswalks are poor long-range object proxies.
+        # Texture discontinuities can be shadows or paint. Keep their range as
+        # a separate uncertain visual cue rather than creating a lead track.
         surface = vision["obstacleM"]
         surface = max(0.0, surface - CAMERA_TO_BUMPER_M) if surface is not None else None
-        if not crosswalk and surface is not None and surface < 4 and (raw is None or surface < raw):
-            raw = surface
         speed = bus["wheelSpeedMps"]
         gap, lead_speed = self.lead.update(self.time, raw, speed)
         if coast_gap is not None and (gap is None or coast_gap < gap):
