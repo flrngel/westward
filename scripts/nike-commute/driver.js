@@ -5,6 +5,8 @@ export function install(s,routeId=2){
   Object.assign(e,{kind:'car',lane,offset:laneOffset(e.edge,lane),desired:12,plan:route.slice(1),decisionAt:0,mergeAt:0,cruise:12,cruiseRatio:.96});
   s.driveVehicle=dt=>{
     const x=e.x,z=e.z;drive(s,e,dt);
+    if(s.surfaces.tunnelWallContact(e.before,e))
+      throw Error('Scripted vehicle intersected a tunnel wall at simulation second '+s.elapsed.toFixed(2));
     e.odometer+=Math.hypot(e.x-x,e.z-z);
     s.setSupport({kind:'road',edge:e.edge,t:e.t,y:e.y});
     if(route[s.routeIndex]!==e.edge){const n=route.indexOf(e.edge,s.routeIndex);if(n>=0)s.routeIndex=n;}

@@ -196,7 +196,8 @@ export class Simulation {
     const {x,z,yaw}=next;
     if(!this.surfaces.inBounds(x,z)){e.speed=0;return;}
     const tunnel=e.motion==='road'&&e.edge.road.tunnel;
-    if(!tunnel&&(this.surfaces.buildingContact(e,next)||this.city.treeContact?.(e,next))){
+    if(this.surfaces.tunnelWallContact(e,next)||
+       (!tunnel&&(this.surfaces.buildingContact(e,next)||this.city.treeContact?.(e,next)))){
       this.impact(Math.abs(e.speed),'Vehicle wrecked on impact');return;
     }
     for(const actor of this.actors){

@@ -1,4 +1,4 @@
-import {pavementHeight, railSpans, sectionPoint, BRIDGE_RAIL_OFFSET} from './road-profile.js';
+import {hasDeckSurface, pavementHeight, railSpans, sectionPoint, BRIDGE_RAIL_OFFSET, roadTileCount, tunnelWallBases, TUNNEL_CLEARANCE} from './road-profile.js';
 import {vehicleProfiles} from './vehicle-contact.js';
 import {project} from './road-utils.js';
 
@@ -71,6 +71,7 @@ function railOverlap(pose,rail){
 export class DrivingSurfaces{
   constructor(data,city,net){
     this.city=city;this.net=net;this.buildings=new Map();this.localKey=null;
+    this.tunnelSegments=new WeakMap();
     for(const b of data.buildings){
       let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
       for(const [x,z] of b.p){left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,z);bottom=Math.max(bottom,z);}
@@ -144,8 +145,39 @@ export class DrivingSurfaces{
     if(key!==this.localKey){
       this.localKey=key;this.edges=this.net.nearby(x,z);
       this.bridgeEdges=this.edges.filter(e=>e.road.bridge&&(e.forward||e.road.oneway===-1));
+      this.tunnelEdges=this.edges.filter(e=>e.road.tunnel&&(e.forward||e.road.oneway===-1));
     }
     return this.edges;
+  }
+  tunnelWallContact(previous,next){
+    this.roadsNear(next.x,next.z);
+    for(const edge of this.tunnelEdges){
+      let walls=this.tunnelSegments.get(edge.segment);
+      if(!walls){
+        walls=[];
+        const n=roadTileCount(edge.length);
+        for(let i=0;i<n;i++){
+          for(const [a,b] of tunnelWallBases(edge.road,edge.segment,i/n,(i+1)/n,this.city.roadElevation)){
+            const length=Math.hypot(b[0]-a[0],b[2]-a[2]);
+            if(length<.01)continue;
+            const tx=(b[0]-a[0])/length,tz=(b[2]-a[2])/length;
+            walls.push({x:a[0],z:a[2],y:a[1],grade:(b[1]-a[1])/length,length,tx,tz,nx:tz,nz:-tx});
+          }
+        }
+        this.tunnelSegments.set(edge.segment,walls);
+      }
+      for(const wall of walls){
+        const side=(previous.x-wall.x)*wall.nx+(previous.z-wall.z)*wall.nz;
+        const face=side<=0?wall:{...wall,nx:-wall.nx,nz:-wall.nz};
+        const hit=railOverlap(next,face);
+        if(!hit)continue;
+        const floor=wall.y+wall.grade*hit.at,y=next.y??previous.y;
+        if(y>=floor+TUNNEL_CLEARANCE||y+1.48<=floor)continue;
+        const before=railOverlap(previous,face);
+        if(!before||hit.depth>before.depth+1e-7)return true;
+      }
+    }
+    return false;
   }
   // A bridge or tunnel is eligible only when the car can meet it from its
   // current height. During a fall this also considers lower, stacked decks.
@@ -214,7 +246,7 @@ export class DrivingSurfaces{
         }
       }
       if(nearest!==null)return nearest;
-      if(!edge.road.bridge&&!edge.road.tunnel)return this.city.elevation(px,pz);
+      if(!hasDeckSurface(edge.road)&&!edge.road.tunnel)return this.city.elevation(px,pz);
       // A tyre hanging off an elevated deck exerts no ground constraint.
       return null;
     };

@@ -6,7 +6,7 @@ import { roadWidth } from './road-utils.js';
 import { createSurfaceMaterial, GeometryBatch } from './city-surfaces.js';
 import { createTerrain } from './city-terrain.js';
 import { addBuilding, buildingInfo, hash, inRing } from './city-buildings.js';
-import { addRoad, addPedestrianSurface, createRoadHeights } from './city-roads.js';
+import { addRoad, addPedestrianSurface } from './city-roads.js';
 import { createLandmarks } from './city-landmarks.js';
 
 const TILE = 240;
@@ -114,7 +114,7 @@ function clearSignalSightlines(tiles,lines,roadHeight,elevation){
 export function createCity(scene,data) {
   const imagery=aerialImagery();
   const surface=createSurfaceMaterial(imagery), terrain=createTerrain(data,imagery);
-  const roadHeight=createRoadHeights(data.roads,terrain.elevation),tree=treeResources();
+  const roadHeight=terrain.roadHeight,tree=treeResources();
   const group=new THREE.Group();scene.add(group);group.add(terrain.mesh);
   const tiles=new Map(),active=new Map(),items=[],skyscrapers=new GeometryBatch();
   function tile(x,z) {

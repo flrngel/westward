@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {RIVER_LEVEL} from './driving-surfaces.js';
 import {terrainElevation} from './terrain-profile.js';
 import { roadWidth } from './road-utils.js';
+import {createRoadHeights} from './city-roads.js';
+import {TUNNEL_CLEARANCE} from './road-profile.js';
 
 export function createTerrain(data,imagery) {
   const grid = data.terrain;
@@ -22,6 +24,7 @@ export function createTerrain(data,imagery) {
   // asphalt, pedestrians and the visible hill therefore use one height field.
   const elevation=terrainElevation(grid??{x:x0,z:z0,w,h,step,values:new Float32Array(w*h)});
 
+  const roadHeight=createRoadHeights(data.roads,elevation);
   const canvas = document.createElement('canvas');
   canvas.width = 3072;
   canvas.height = Math.min(3072, Math.max(512, Math.round(3072*sizeZ/sizeX)));
@@ -141,23 +144,34 @@ export function createTerrain(data,imagery) {
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({map:tex,roughness:.96,alphaTest:.49});
-  // At the two Burnside portals a single-valued terrain mesh otherwise spans
-  // the opening between the asphalt and the roof. Keep the hill above it.
-  const tunnel=data.roads.find(r=>r.wayId===32654068&&r.tunnel);
+  // A bare-earth raster has only one height per sample. Where it crosses a
+  // tunnel opening, keep terrain above the roof and clear the bore itself.
+  const boreLines=[],boreProfiles=[];
+  for(const road of data.roads){
+    if(!road.tunnel||![32654068,23530420].includes(road.wayId))continue;
+    for(let i=0;i<road.p.length-1;i++){
+      const a=road.p[i],b=road.p[i+1];
+      boreLines.push(new THREE.Vector4(...a,b[0]-a[0],b[1]-a[1]));
+      boreProfiles.push(new THREE.Vector3(roadHeight(road,...a,i),roadHeight(road,...b,i),roadWidth(road)/2+.45));
+    }
+  }
   mat.onBeforeCompile = shader => {
     imagery.shader(shader);
-    if(tunnel){
-      const [a,b]=[tunnel.p[0],tunnel.p.at(-1)];
-      shader.uniforms.boreLine={value:new THREE.Vector4(...a,b[0]-a[0],b[1]-a[1])};
-      shader.uniforms.boreProfile={value:new THREE.Vector3(elevation(...a)+.2,elevation(...b)+.2,roadWidth(tunnel)/2+.45)};
+    if(boreLines.length){
+      shader.uniforms.boreLines={value:boreLines};shader.uniforms.boreProfiles={value:boreProfiles};
       shader.vertexShader='varying float groundLevel;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\ngroundLevel=position.y;');
-      shader.fragmentShader='varying float groundLevel; uniform vec4 boreLine; uniform vec3 boreProfile;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
-        #include <alphatest_fragment>
-        vec2 delta=vMapXZ-boreLine.xy;
-        float along=dot(delta,boreLine.zw)/dot(boreLine.zw,boreLine.zw);
-        if(along>=0. && along<=1. && length(delta-along*boreLine.zw)<boreProfile.z &&
-           groundLevel<mix(boreProfile.x,boreProfile.y,along)+5.52)discard;`);
+      shader.fragmentShader=`varying float groundLevel;
+        uniform vec4 boreLines[${boreLines.length}]; uniform vec3 boreProfiles[${boreLines.length}];\n`+
+        shader.fragmentShader.replace('#include <alphatest_fragment>',`
+          #include <alphatest_fragment>
+          for(int i=0;i<${boreLines.length};i++){
+            vec4 line=boreLines[i]; vec3 profile=boreProfiles[i];
+            vec2 delta=vMapXZ-line.xy;
+            float along=dot(delta,line.zw)/dot(line.zw,line.zw);
+            if(along>=0. && along<=1. && length(delta-along*line.zw)<profile.z &&
+               groundLevel<mix(profile.x,profile.y,along)+${TUNNEL_CLEARANCE+.02})discard;
+          }`);
     }
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\nif(orthoOn>.5)diffuseColor.rgb=mix(diffuseColor.rgb,orthoColor(),.88);');
@@ -186,7 +200,7 @@ export function createTerrain(data,imagery) {
     const insert=new THREE.Mesh(fine,mat);insert.receiveShadow=true;mesh.add(insert);
   }
   if(riverMesh)mesh.add(riverMesh,bankMesh);
-  return {mesh, elevation, dispose(){
+  return {mesh, elevation, roadHeight, dispose(){
     for(const child of mesh.children)if(child.material===mat)child.geometry.dispose();
     geo.dispose();mat.dispose();tex.dispose();riverTexture?.dispose();
     if(riverMesh){riverMesh.material.dispose();riverMesh.geometry.dispose();bankMesh.material.dispose();bankMesh.geometry.dispose();}

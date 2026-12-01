@@ -384,9 +384,24 @@ function insideJunction(s,x,z){
   });
 }
 
+// Burnside's two approach pieces extend over the I-405 cut to the solid
+// banks. They carry the deck grade but retain their ordinary curbs and lanes.
+const burnsideDeckApproaches=new Set([44706406,150841536]);
+export function hasDeckSurface(road){return road.bridge||burnsideDeckApproaches.has(road.wayId);}
+
 export const BRIDGE_WALKWAY=1.8;
 export const BRIDGE_RAIL_OFFSET=1.52;
 export const roadTileCount=length=>Math.max(1,Math.ceil(length/130));
+export const TUNNEL_CLEARANCE=5.5;
+
+export function tunnelWallBases(road,s,from,to,height){
+  const basePoint=(t,side)=>{
+    const [x,z]=sectionPoint(s,t,side*(s.base.half+.45));
+    const cx=s.a[0]+(s.b[0]-s.a[0])*t,cz=s.a[1]+(s.b[1]-s.a[1])*t;
+    return [x,height(road,cx,cz,s.index),z];
+  };
+  return [-1,1].map(side=>[basePoint(from,side),basePoint(to,side)]);
+}
 
 // Rendering and tyre contacts consume the same world-space triangles, including
 // tile boundaries, tapers and the slanted ends of bridge segments.
@@ -407,7 +422,7 @@ export function roadPavement(road,s,height){
     const cx=s.a[0]+(s.b[0]-s.a[0])*t,cz=s.a[1]+(s.b[1]-s.a[1])*t;
     return [-half,half].map(offset=>{
       const [x,z]=sectionPoint(s,t,offset);
-      const y=road.bridge||road.tunnel?height(road,cx,cz,s.index):height(road,x,z,s.index);
+      const y=hasDeckSurface(road)||road.tunnel?height(road,cx,cz,s.index):height(road,x,z,s.index);
       minX=Math.min(minX,x);maxX=Math.max(maxX,x);minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);
       return [x,y,z];
     });
@@ -452,7 +467,7 @@ export function pavementHeight(edge,x,z,height){
       const [a,b]=rows[i-1],[d,c]=rows[i];
       for(const y of [triangleHeight(x,z,a,b,c),triangleHeight(x,z,a,c,d)]){
         if(y===null)continue;
-        if(!edge.road.bridge){
+        if(!hasDeckSurface(edge.road)){
           return height.terrainGrid&&!edge.road.tunnel?height.terrainAt(x,z)+.2:y;
         }
         // Tiny fork fragments may overlap. Tyres contact the visible upper face.

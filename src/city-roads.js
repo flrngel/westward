@@ -1,13 +1,13 @@
 import {drapeFace,deckRibbon} from './terrain-profile.js';
 import { SURFACE } from './city-surfaces.js';
 import {RIVER_LEVEL, railGap} from './driving-surfaces.js';
-import { junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railRange, railSpans, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET } from './road-profile.js';
+import { hasDeckSurface, junctionHull, laneCount, laneOffset, sectionPoint, roadPavement, railRange, railSpans, BRIDGE_WALKWAY, BRIDGE_RAIL_OFFSET, tunnelWallBases, TUNNEL_CLEARANCE } from './road-profile.js';
 import { hash } from './city-buildings.js';
 
 export function createRoadHeights(roads,elevation) {
   const special=new Map(), nodes=new Map(), ordinary=new Set();
   for(const road of roads) {
-    if(!road.bridge && !road.tunnel) {
+    if(!hasDeckSurface(road) && !road.tunnel) {
       for(const id of road.ids) ordinary.add(id);
       continue;
     }
@@ -70,6 +70,17 @@ export function createRoadHeights(roads,elevation) {
       nodes.get(road.ids[i]).height=ordinary.has(road.ids[i])?elevation(x,z):base+(deck-base)*t*t*(3-2*t);
     });
   }
+  // The lidar surface between the abutments is the freeway below. Anchor
+  // Burnside on open street pavement at the two ends of the approach ways.
+  const east=nodes.get(40415185),west=nodes.get(40492017);
+  if(east&&west){
+    const [x,z]=east.p,dx=west.p[0]-x,dz=west.p[1]-z;
+    const a=elevation(x,z),b=elevation(...west.p);
+    for(const id of [east.id,1637105100,1637105096,west.id]){
+      const n=nodes.get(id);
+      if(n)n.height=a+(b-a)*clamp(((n.p[0]-x)*dx+(n.p[1]-z)*dz)/(dx*dx+dz*dz),0,1);
+    }
+  }
   for(const [road,heights] of special) for(const id of road.ids) heights.push(nodes.get(id).height);
   function at(road,x,z,i) {
     if(!special.has(road)) return elevation(x,z)+.2;
@@ -82,7 +93,7 @@ export function createRoadHeights(roads,elevation) {
       const dist=(x-a[0]-t*dx)**2+(z-a[1]-t*dz)**2;
       if(dist<best){best=dist;h=heights[j]+(heights[j+1]-heights[j])*t;}
     }
-    return (road.bridge?Math.max(h,elevation(x,z)):h)+.2;
+    return (hasDeckSurface(road)?Math.max(h,elevation(x,z)):h)+.2;
   }
   at.terrainGrid=elevation.grid;
   at.terrainAt=elevation;
@@ -109,7 +120,7 @@ export function addPedestrianSurface(batch,segment,ctx,crossing) {
     const verts=[point(start,-halfWidth),point(start,halfWidth),point(end,halfWidth),point(end,-halfWidth)];
     const height=road?(x,z)=>ctx.elevation(x,z)+.2:ctx.elevation;
     const lift=crossing ? .079 : road ? .118 : .085;
-    drapeFace(batch,verts,road?.tunnel?null:ctx.elevation.grid,height,lift,color,surface,Boolean(road?.bridge));
+    drapeFace(batch,verts,road?.tunnel?null:ctx.elevation.grid,height,lift,color,surface,Boolean(road&&hasDeckSurface(road)));
   }
   if(crossing) {
     const count=Math.max(1,Math.round(length/1.12)),pitch=length/count;
@@ -136,9 +147,10 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const end=to*len,start=from*len;
   function point(s,offset,h) {
     const [x,z]=sectionPoint(segment,s/len,offset);
-    const y=road.bridge||road.tunnel?ctx.roadHeight(road,a[0]+ux*s,a[1]+uz*s,i):ctx.roadHeight(road,x,z,i);
+    const y=hasDeckSurface(road)||road.tunnel?ctx.roadHeight(road,a[0]+ux*s,a[1]+uz*s,i):ctx.roadHeight(road,x,z,i);
     return [x,y+h,z];
   }
+  const deck=hasDeckSurface(road);
   const grid=road.tunnel?null:ctx.elevation.grid;
   const roadY=(x,z)=>ctx.elevation(x,z)+.2;
   function strip(s,e,l,r,h,color,surface=-1,step=12) {
@@ -150,8 +162,8 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
       for(let j=1;j<=count;j++){
         const at=first+length*j/count,L=point(at,l,h),R=point(at,r,h);
         const verts=[prevL,prevR,R,L];
-        if(road.bridge&&l>=-hw-BRIDGE_WALKWAY&&r<=hw+BRIDGE_WALKWAY)deckRibbon(batch,verts,rows,grid,roadY,h,color,surface);
-        else drapeFace(batch,verts,grid,roadY,h,color,surface,road.bridge);
+        if(deck&&l>=-hw-(road.bridge?BRIDGE_WALKWAY:0)&&r<=hw+(road.bridge?BRIDGE_WALKWAY:0))deckRibbon(batch,verts,rows,grid,roadY,h,color,surface);
+        else drapeFace(batch,verts,grid,roadY,h,color,surface,deck);
         prevL=L;prevR=R;
       }
     }
@@ -164,7 +176,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   const rows=pavement[Math.round(from*pavement.length)];
   for(let k=1;k<rows.length;k++){
     const [left,right]=rows[k-1],[nextLeft,nextRight]=rows[k];
-    drapeFace(batch,[left,right,nextRight,nextLeft],grid,roadY,0,ground,SURFACE.asphalt,road.bridge);
+    drapeFace(batch,[left,right,nextRight,nextLeft],grid,roadY,0,ground,SURFACE.asphalt,deck);
   }
   for(const [end,junction] of (segment.junctions||[]).entries()){
     if(!junction||junction.owner.s!==segment||(end===0?from!==0:to!==1))continue;
@@ -243,10 +255,11 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
     }
   }
   if(road.tunnel) {
-    const left=point(start,-hw-.45,0),right=point(start,hw+.45,0),l2=point(end,-hw-.45,0),r2=point(end,hw+.45,0);
-    const up=(p,h)=>[p[0],p[1]+h,p[2]];
-    for(const [aa,bb] of [[left,l2],[right,r2]]) batch.face([aa,bb,up(bb,5.5),up(aa,5.5)],0x9b9b91,SURFACE.concrete);
-    batch.face([up(left,5.5),up(l2,5.5),up(r2,5.5),up(right,5.5)],0x777c75);
+    const walls=tunnelWallBases(road,segment,from,to,ctx.roadHeight);
+    const up=p=>[p[0],p[1]+TUNNEL_CLEARANCE,p[2]];
+    for(const [a,b] of walls)batch.face([a,b,up(b),up(a)],0x9b9b91,SURFACE.concrete);
+    const [[left,l2],[right,r2]]=walls;
+    batch.face([up(left),up(l2),up(r2),up(right)],0x777c75);
     for(let s=Math.ceil(start/22)*22;s<end;s+=22){
       const p=point(s,-hw+.3,5.15);batch.box(p[0],p[1],p[2],.45,.1,1.4,0xffdf9c);
     }
