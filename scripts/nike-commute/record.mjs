@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
 
 const [arg,mode,...extra]=process.argv.slice(2);
-if(extra.length||(mode!==undefined&&mode!=='--scripted'))throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted]');
+if(!(mode===undefined&&!extra.length||mode==='--scripted'&&!extra.length||mode==='--resume-from'&&extra.length===1))throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted | --resume-from PREVIOUS.mp4]');
 if(!arg||!arg.endsWith('.mp4'))throw Error('Provide the output .mp4 path.');
 const output=resolve(arg),log=output.slice(0,-4)+'.jsonl';
 if(existsSync(output)||existsSync(log))throw Error('Choose a new output filename.');
@@ -17,8 +17,8 @@ let browser,encoder,journal;
 try{
   await server.listen();
   if(mode!=='--scripted'){
-    const script=fileURLToPath(new URL('./record-model.py',import.meta.url));
-    const policy=spawn('uv',['run','--python','3.12',script,output,'--url',server.resolvedUrls.local[0]],{
+    const script=fileURLToPath(new URL('./record-session.py',import.meta.url));
+    const policy=spawn('python3',[script,output,'--url',server.resolvedUrls.local[0],...(mode==='--resume-from'?['--resume-from',resolve(extra[0])]:[])],{
       stdio:'inherit',env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}
     });
     try{

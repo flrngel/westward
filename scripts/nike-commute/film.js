@@ -167,14 +167,37 @@ export async function run({modelDrive=false}={}){
     }
     return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
-  if(modelDrive)return {observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside'))),end:(policy,reason)=>snapshot(policy,reason).jpeg,advance(policy){
-    s.command(policy.command);
-    for(let tick=0;tick<12&&!s.disabled&&!s.arrived;tick++){
-      s.step(DT);
-      samples.push(vehicleSample(s.ego,before,DT));
+  if(modelDrive){
+    function step(command){
+      s.command(command);
+      for(let tick=0;tick<12&&!s.disabled&&!s.arrived;tick++){
+        s.step(DT);
+        samples.push(vehicleSample(s.ego,before,DT));
+      }
     }
-    return snapshot(policy,null,s.frame%24===0||s.disabled||s.arrived);
-  }};
+    return {
+      observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside'))),
+      end:(policy,reason)=>snapshot(policy,reason).jpeg,
+      advance(policy){
+        step(policy.command);
+        return snapshot(policy,null,s.frame%24===0||s.disabled||s.arrived);
+      },
+      replay(rows){
+        for(const row of rows){
+          if(row.start!==s.frame)throw Error('Non-contiguous checkpoint at '+s.frame);
+          if(!s.frame)s.safety.current.episodeId=row.episodeId;
+          while(g.city.update(s.ego.x,s.ego.z,'studio',s.railGaps)){}
+          samples=[];
+          step(row.command);
+          if(row.end!==s.frame||Math.abs(row.odometerM-s.ego.odometer)>.0001||
+             Math.abs(row.speedMph-s.ego.speed*2.23693629)>.0001||
+             row.collisions!==s.ego.collisions||row.peopleHit!==s.safety.current.counts.peopleHit){
+            throw Error('Checkpoint replay diverged at frame '+s.frame);
+          }
+        }
+      }
+    };
+  }
   return {snapshot,advance(){
     for(let n=0;n<40&&!finished();n++)s.step(1/60);
     return snapshot();

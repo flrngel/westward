@@ -1,0 +1,217 @@
+"""Run the local recorder in releasable processes and join the verified drive segments."""
+
+import argparse
+import ctypes
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from zipfile import ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from drivers.local_vision.memory_pressure import pressure_reason
+
+# Includes the browser helpers, inference, decoder and encoder in this job.
+FOOTPRINT_LIMIT = 7 * 1024**3
+
+
+def footprint(root):
+    children = {}
+    for line in subprocess.check_output(["ps", "-axo", "pid=,ppid="], text=True).splitlines():
+        pid, parent = map(int, line.split())
+        children.setdefault(parent, []).append(pid)
+    todo, total = [root], 0
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
+    while todo:
+        pid = todo.pop()
+        todo.extend(children.get(pid, []))
+        # Darwin rusage_info_v0 has a 16-byte UUID followed by 10 uint64s.
+        usage = (ctypes.c_uint64 * 12)()
+        if libproc.proc_pid_rusage(pid, 0, ctypes.byref(usage)) == 0:
+            total += usage[9]
+    return total
+
+
+def join(parts, output, work, result):
+    joined = work / "joined.mp4"
+    listing = work / "concat.txt"
+    videos = []
+    expected = 0
+    with (
+        joined.with_suffix(".jsonl").open("w") as log,
+        ZipFile(joined.with_suffix(".inputs.zip"), "w") as inputs,
+    ):
+        for part in parts:
+            with (
+                part.with_suffix(".jsonl").open() as source,
+                ZipFile(part.with_suffix(".inputs.zip")) as archive,
+            ):
+                for line in source:
+                    row = json.loads(line)
+                    if row["observationFrame"] != expected:
+                        raise RuntimeError("Recording segments are discontinuous")
+                    name = f"{expected:07}.jpg"
+                    jpeg = archive.read(name)
+                    if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:
+                        raise RuntimeError(f"Corrupt observation at frame {expected}")
+                    inputs.writestr(name, jpeg)
+                    log.write(line)
+                    expected = row["operator"]["frame"]
+            stream = subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=nb_frames",
+                    "-of",
+                    "json",
+                    str(part),
+                ],
+                text=True,
+            ).strip()
+            if any(int(s.get("nb_frames", 0)) > 0 for s in json.loads(stream)["streams"]):
+                videos.append("file '" + str(part.resolve()).replace("'", "'\\''") + "'")
+    if expected != result["final"]["frame"]:
+        raise RuntimeError("Final video and control log have different end frames")
+    listing.write_text("\n".join(videos) + "\n")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(listing),
+            "-map",
+            "0:v:0",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(joined),
+        ],
+        check=True,
+    )
+    joined.with_suffix(".result.json").write_text(json.dumps(result, indent=2))
+    for suffix in (".jsonl", ".inputs.zip", ".result.json", ".mp4"):
+        joined.with_suffix(suffix).replace(output.with_suffix(suffix))
+
+
+def record(output, url, source):
+    if output.suffix != ".mp4" or any(
+        output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
+    ):
+        raise ValueError("Choose an unused .mp4 filename")
+    if source:
+        source = source.resolve()
+        previous = json.loads(source.with_suffix(".result.json").read_text())
+        if not (previous.get("episodeComplete") is False or previous.get("paused")):
+            raise ValueError("Resume requires an interrupted recording")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    work = output.with_suffix(".parts")
+    session = {"output": str(output.resolve()), "source": str(source) if source else None}
+    marker = work / "session.json"
+    if work.exists():
+        if not marker.is_file() or json.loads(marker.read_text()) != session:
+            raise ValueError(f"Existing segment directory belongs to a different recording: {work}")
+    else:
+        work.mkdir()
+        marker.write_text(json.dumps(session))
+    parts = [source] if source else []
+    prefix_length = len(parts)
+    # Completed segments survive even a supervisor restart.
+    for receipt in sorted(work.glob("part-*.result.json")):
+        parts.append(receipt.with_suffix("").with_suffix(".mp4"))
+    checkpoints = len(parts) - prefix_length
+    if checkpoints:
+        result = json.loads(parts[-1].with_suffix(".result.json").read_text())
+    else:
+        result = None
+    peak = (result or {}).get("peakWorkerFootprintBytes") or 0
+    while result is None or result["paused"]:
+        while pressure_reason():
+            print("Waiting with the recorder unloaded for normal host memory pressure", flush=True)
+            time.sleep(15)
+        part = work / f"part-{checkpoints:05}.mp4"
+        # A terminated encoder may leave files without a completed receipt. Keep
+        # those bytes for diagnosis and restart from the last committed interval.
+        partial = [path for path in work.glob(f"{part.stem}.*") if path.is_file()]
+        if partial:
+            retired = work / f"incomplete-{part.stem}-{time.time_ns()}"
+            retired.mkdir()
+            for path in partial:
+                path.rename(retired / path.name)
+        flag = work / "release-memory"
+        flag.unlink(missing_ok=True)
+        cmd = [
+            "uv",
+            "run",
+            "--python",
+            "3.12",
+            str(Path(__file__).with_name("record-model.py")),
+            str(part),
+            "--url",
+            url,
+            "--pressure-flag",
+            str(flag),
+        ]
+        for item in parts:
+            cmd.extend(["--resume-from", str(item)])
+        with subprocess.Popen(cmd) as proc:
+            try:
+                while proc.poll() is None:
+                    used = footprint(proc.pid) if sys.platform == "darwin" else 0
+                    peak = max(peak, used)
+                    reason = pressure_reason()
+                    if reason or used >= FOOTPRINT_LIMIT:
+                        if not flag.exists():
+                            flag.touch()
+                            print(reason or "Recorder reached its physical memory budget", flush=True)
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+            except BaseException:
+                proc.terminate()
+                raise
+        if proc.returncode == 75 or (proc.returncode and flag.exists() and not part.exists()):
+            time.sleep(15)
+            continue
+        if proc.returncode:
+            raise RuntimeError(f"Recorder exited with {proc.returncode}; evidence retained in {work}")
+        result = json.loads(part.with_suffix(".result.json").read_text())
+        result["peakWorkerFootprintBytes"] = peak or None
+        part.with_suffix(".result.json").write_text(json.dumps(result, indent=2))
+        parts.append(part)
+        checkpoints += 1
+        if result["paused"]:
+            print("Checkpoint saved; inference and browser released", flush=True)
+            time.sleep(15)
+    result.update(
+        episodeComplete=True,
+        resumedFromFrame=previous["final"]["frame"] if source else 0,
+        segments=checkpoints,
+        peakWorkerFootprintBytes=peak or None,
+    )
+    join(parts, output, work, result)
+    shutil.rmtree(work)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--url", required=True)
+    parser.add_argument("--resume-from", type=Path)
+    args = parser.parse_args()
+    record(args.output.resolve(), args.url, args.resume_from)

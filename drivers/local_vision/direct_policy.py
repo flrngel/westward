@@ -36,13 +36,21 @@ QUESTIONS = {
 }
 
 
+def queue_hold(previous, gap, speed, lead_speed):
+    if gap is None or gap > 5.5 or lead_speed > 1.5:
+        return False
+    if gap < 3.8 and speed < 1.3 and lead_speed < 0.8:
+        return True
+    return previous
+
+
 class SensorPolicy:
-    def __init__(self, itinerary):
+    def __init__(self, itinerary, *, harness=None):
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
         mx.set_memory_limit(4 * 1024**3)
         mx.set_cache_limit(128 * 1024**2)
-        self.harness = SensorHarness(itinerary)
+        self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
         path = snapshot_download(
             MODEL,
@@ -85,10 +93,7 @@ class SensorPolicy:
             safe = following_target(cap, speed, lead_speed, gap)
             if safe < target:
                 target, guard = safe, "visual headway"
-        if gap is None or gap > 5.5 or lead_speed > 1.5:
-            self.queue_hold = False
-        elif gap < 3.8 and speed < 1.3 and lead_speed < 0.8:
-            self.queue_hold = True
+        self.queue_hold = queue_hold(self.queue_hold, gap, speed, lead_speed)
         if self.queue_hold:
             target, guard = 0.0, "stopped lead"
         signal, line = scene["signal"], route["signalAheadM"]
