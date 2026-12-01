@@ -20,7 +20,7 @@ def open_tunnel_approaches(patches, roads):
     # The bare-earth surface includes the hillside over the Burnside tunnel.
     # Estimate its road grade from open pavement on either side of the portals.
     ways = {r["wayId"]: r["p"] for r in roads}
-    east, west = np.asarray(ways[32654068])
+    west = np.asarray(ways[32654068][-1])
     begin, end = np.asarray(ways[123617268][-2]), np.asarray(ways[27479657][1])
     axis = (end-begin)/np.linalg.norm(end-begin)
     length = np.dot(end-begin, axis)
@@ -36,7 +36,7 @@ def open_tunnel_approaches(patches, roads):
         return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
 
     base, top = height(begin), height(end)
-    portals = [np.dot(p-begin, axis) for p in (east, west)]
+    portal = np.dot(west-begin, axis)
     for p in patches:
         if not (p["x"]-100 < west[0] < p["x"]+420 and p["z"]-100 < west[1] < p["z"]+420):
             continue
@@ -46,8 +46,19 @@ def open_tunnel_approaches(patches, roads):
         lateral = abs(dx*axis[1]-dz*axis[0])
         floor = base+(top-base)*station/length
         # Keep the crossing street and the hillside directly over the bore.
-        mouth = np.maximum(portals[0]+14-station, station-portals[1]+14)
+        # The east portal already meets the observed pavement. Excavating it
+        # would pull the adjacent upper-level NW Barnes Road into the cut.
+        mouth = station-portal+12
         weight = np.clip(np.minimum.reduce([station+8, length+8-station, 20-lateral, mouth])/8, 0, 1)
+        # Protect every DEM vertex used by the upper streets and the service
+        # drive. Interpolating a changed vertex also affects adjacent cells.
+        for way_id, buffer in ((5541152, 10), (5521461, 10), (1160763744, 8)):
+            for a, b in zip(ways[way_id], ways[way_id][1:]):
+                vx, vz = b[0]-a[0], b[1]-a[1]
+                xx, zz = dx+begin[0]-a[0], dz+begin[1]-a[1]
+                along = np.clip((xx*vx+zz*vz)/(vx*vx+vz*vz), 0, 1)
+                distance = np.hypot(xx-along*vx, zz-along*vz)
+                weight = np.minimum(weight, np.clip((distance-buffer)/3, 0, 1))
         dem = np.asarray(p["values"]).reshape(row.shape)
         p["values"] = np.round(dem-weight*np.maximum(0, dem-floor), 2).ravel().tolist()
 
