@@ -137,15 +137,6 @@ export function renderMap(canvas,sim,mode='follow',customView=null,size=null){
   const bx=(base.x-v.x)*v.scale-base.pad,by=(base.z-v.z)*v.scale-base.pad;
   c.drawImage(base.buffer,bx,by,base.w+base.pad*2,base.h+base.pad*2);
   const used=[];
-  c.textAlign='center';c.lineWidth=3;c.strokeStyle='#202824';
-  for(const entry of base.names){
-    const x=entry.x+bx,y=entry.y+by;
-    c.font=entry.place?'bold 12px system-ui':entry.water?'italic 11px system-ui':'500 10px system-ui';
-    const width=c.measureText(entry.label).width;
-    if(x-width/2<4||x+width/2>w-4||y<19||y>h-20||used.some(q=>Math.abs(q.x-x)<(q.width+width)/2+8&&Math.abs(q.y-y)<17))continue;
-    c.fillStyle=entry.water?'#b9e7ef':'#e0eae3';c.strokeText(entry.label,x,y);c.fillText(entry.label,x,y);
-    used.push({x,y,width});
-  }
   c.lineCap='round';c.lineJoin='round';
   function drawRoute(choice,selected){
     if(!choice||sim.arrived)return;
@@ -173,6 +164,7 @@ export function renderMap(canvas,sim,mode='follow',customView=null,size=null){
   function tag(label,x,y){
     c.font='600 11px system-ui';
     const width=Math.min(w-8,c.measureText(label).width+12),left=clamp(x-width/2,4,w-width-4),top=clamp(y,4,h-21);
+    used.push({x:left+width/2,y:top+9,width});
     c.fillStyle='#1a211ef2';c.fillRect(left,top,width,17);c.fillStyle='#eff3e9';c.textAlign='center';c.fillText(label,left+width/2,top+12,width-8);
   }
   const ex=X(sim.ego.x),ez=Z(sim.ego.z),gx=X(sim.goal.x),gz=Z(sim.goal.z);
@@ -204,6 +196,16 @@ export function renderMap(canvas,sim,mode='follow',customView=null,size=null){
   c.beginPath();c.moveTo(0,-8.5);c.lineTo(6.8,6.8);c.lineTo(0,4.4);c.lineTo(-6.8,6.8);c.closePath();
   c.lineWidth=2;c.strokeStyle='#f4faf5';c.fillStyle='#2699ca';c.stroke();c.fill();c.restore();
   if(mode!=='follow')tag('You',ex,ez+9);
+  used.push({x:ex,y:ez,width:19},{x:gx+4,y:gz-8,width:16});
+  c.textAlign='center';c.lineWidth=3;c.strokeStyle='#202824';
+  for(const entry of base.names){
+    const x=entry.x+bx,y=entry.y+by;
+    c.font=entry.place?'bold 12px system-ui':entry.water?'italic 11px system-ui':'500 10px system-ui';
+    const width=c.measureText(entry.label).width;
+    if(x-width/2<4||x+width/2>w-4||y<19||y>h-20||used.some(q=>Math.abs(q.x-x)<(q.width+width)/2+8&&Math.abs(q.y-y)<17))continue;
+    c.fillStyle=entry.water?'#b9e7ef':'#e0eae3';c.strokeText(entry.label,x,y);c.fillText(entry.label,x,y);
+    used.push({x,y,width});
+  }
   c.font='bold 10px system-ui';c.textAlign='left';c.fillStyle='#e5eee7';c.lineWidth=3;c.strokeStyle='#202824';
   c.strokeText('↑ N',8,13);c.fillText('↑ N',8,13);
   const feet=[20,50,100,200,500,1000,2640,5280,10560].filter(ft=>ft*.3048*v.scale<Math.min(82,w*.27)).at(-1);
