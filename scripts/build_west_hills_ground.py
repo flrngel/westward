@@ -16,6 +16,42 @@ from rasterio.warp import transform
 from rasterio.windows import Window
 
 
+def open_tunnel_approaches(patches, roads):
+    # The bare-earth surface includes the hillside over the Burnside tunnel.
+    # Estimate its road grade from open pavement on either side of the portals.
+    ways = {r["wayId"]: r["p"] for r in roads}
+    east, west = np.asarray(ways[32654068])
+    begin, end = np.asarray(ways[123617268][-2]), np.asarray(ways[27479657][1])
+    axis = (end-begin)/np.linalg.norm(end-begin)
+    length = np.dot(end-begin, axis)
+    by_tile = {(p["x"], p["z"]): p for p in patches}
+
+    def height(point):
+        x, z = point
+        p = by_tile[(math.floor(x/320)*320, math.floor(z/320)*320)]
+        u, v = (x-p["x"])/p["step"], (z-p["z"])/p["step"]
+        i, j = math.floor(u), math.floor(v)
+        a, b, c, d = np.array(p["values"]).reshape(p["h"], p["w"])[j:j+2, i:i+2].ravel()
+        u, v = u-i, v-j
+        return a+(b-a)*u+(c-a)*v if u+v<=1 else d+(c-d)*(1-u)+(b-d)*(1-v)
+
+    base, top = height(begin), height(end)
+    portals = [np.dot(p-begin, axis) for p in (east, west)]
+    for p in patches:
+        if not (p["x"]-100 < west[0] < p["x"]+420 and p["z"]-100 < west[1] < p["z"]+420):
+            continue
+        row, col = np.indices((p["h"], p["w"]))
+        dx, dz = p["x"]+col*p["step"]-begin[0], p["z"]+row*p["step"]-begin[1]
+        station = dx*axis[0]+dz*axis[1]
+        lateral = abs(dx*axis[1]-dz*axis[0])
+        floor = base+(top-base)*station/length
+        # Keep the crossing street and the hillside directly over the bore.
+        mouth = np.maximum(portals[0]+14-station, station-portals[1]+14)
+        weight = np.clip(np.minimum.reduce([station+8, length+8-station, 20-lateral, mouth])/8, 0, 1)
+        dem = np.asarray(p["values"]).reshape(row.shape)
+        p["values"] = np.round(dem-weight*np.maximum(0, dem-floor), 2).ravel().tolist()
+
+
 def extract(roads, route, sources):
     # One surrounding base cell leaves room to blend at the outside of the corridor.
     ways = {w for leg in route["legs"] if leg["name"] in
@@ -58,6 +94,7 @@ def extract(roads, route, sources):
                 raise ValueError(f"Missing DEM coverage at {x}, {z}")
             patches.append(dict(x=x, z=z, w=n, h=n, step=step, group="west-hills",
                                 values=np.round(heights, 2).tolist()))
+    open_tunnel_approaches(patches, roads)
     return patches
 
 

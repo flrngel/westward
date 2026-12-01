@@ -141,8 +141,24 @@ export function createTerrain(data,imagery) {
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({map:tex,roughness:.96,alphaTest:.49});
+  // At the two Burnside portals a single-valued terrain mesh otherwise spans
+  // the opening between the asphalt and the roof. Keep the hill above it.
+  const tunnel=data.roads.find(r=>r.wayId===32654068&&r.tunnel);
   mat.onBeforeCompile = shader => {
     imagery.shader(shader);
+    if(tunnel){
+      const [a,b]=[tunnel.p[0],tunnel.p.at(-1)];
+      shader.uniforms.boreLine={value:new THREE.Vector4(...a,b[0]-a[0],b[1]-a[1])};
+      shader.uniforms.boreProfile={value:new THREE.Vector3(elevation(...a)+.2,elevation(...b)+.2,roadWidth(tunnel)/2+.45)};
+      shader.vertexShader='varying float groundLevel;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\ngroundLevel=position.y;');
+      shader.fragmentShader='varying float groundLevel; uniform vec4 boreLine; uniform vec3 boreProfile;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+        #include <alphatest_fragment>
+        vec2 delta=vMapXZ-boreLine.xy;
+        float along=dot(delta,boreLine.zw)/dot(boreLine.zw,boreLine.zw);
+        if(along>=0. && along<=1. && length(delta-along*boreLine.zw)<boreProfile.z &&
+           groundLevel<mix(boreProfile.x,boreProfile.y,along)+5.52)discard;`);
+    }
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\nif(orthoOn>.5)diffuseColor.rgb=mix(diffuseColor.rgb,orthoColor(),.88);');
   };

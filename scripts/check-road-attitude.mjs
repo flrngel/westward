@@ -7,7 +7,7 @@ import {Network} from '../src/network.js';
 import {WalkingNetwork} from '../src/walking.js';
 import {terrainElevation} from '../src/terrain-profile.js';
 import {createRoadHeights} from '../src/city-roads.js';
-import {pavementHeight,laneOffset} from '../src/road-profile.js';
+import {pavementHeight,laneOffset,pointAt} from '../src/road-profile.js';
 import {Simulation} from '../src/simulation.js';
 import {vehicleProfiles} from '../src/vehicle-contact.js';
 import {Graphics} from '../src/graphics.js';
@@ -57,3 +57,19 @@ s.advanceActor(car,1/60);
 const npc=checkTyres(car,'car');
 console.log(JSON.stringify({street:edge.road.name,noseUpDeg:-ego.pitch*180/Math.PI,
   leftUpDeg:ego.roll*180/Math.PI,maxTyreGapMm:maxGap*1000,npcMaxTyreGapMm:npc.maxGap*1000,alignedCameras:CAMERAS.length}));
+
+// Through the Burnside tunnel the DEM above the bore carries Barnes Road.
+// Sweep the actual surfaces through the west portal and its open approach.
+const westbound=net.edges.filter(e=>e.forward&&[32654068,27479657].includes(e.road.wayId));
+let worst=0;
+for(const edge of westbound){
+  if(edge.road.wayId===27479657&&edge.segment.index>1)continue;
+  for(let station=.25;station<edge.length;station+=.5){
+    const t=station/edge.length,[x,z]=pointAt(edge,t,laneOffset(edge,0));
+    const car={x,z,y:roadElevation(edge.road,x,z),edge,yaw:edge.yaw};
+    s.surfaces.fitVehicle(car,'ego');
+    worst=Math.max(worst,Math.abs(car.pitch));
+  }
+}
+assert.ok(worst>.04&&worst<.16,'continuous uphill grade at both tunnel mouths');
+console.log('Maximum tunnel and approach pitch:',(worst*180/Math.PI).toFixed(2),'degrees');
