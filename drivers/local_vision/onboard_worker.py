@@ -9,15 +9,18 @@ import json
 import sys
 from pathlib import Path
 
-import cv2
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from drivers.local_vision.direct_policy import SensorPolicy
-from drivers.local_vision.sensor_harness import CAMERA_TILES, pack_cameras
+from drivers.local_vision.memory_pressure import require_headroom
 from training.westward import Experiment, load_workers
 
 
 def run(manifest, seed, ticks):
+    require_headroom()
+    import cv2
+    from drivers.local_vision.direct_policy import SensorPolicy
+    from drivers.local_vision.sensor_harness import CAMERA_TILES, pack_cameras
+
     cv2.setNumThreads(3)
     worker = Experiment(load_workers(manifest)[0])
     row = worker.reset(
@@ -33,6 +36,7 @@ def run(manifest, seed, ticks):
     )
     driver = SensorPolicy(row.itinerary)
     while not (row.terminated or row.truncated):
+        require_headroom()
         action, choice, _, detail = driver.decide(pack_cameras(row.observation), row.instruments)
         first = row.frame
         row = worker.step(action, ticks=12)

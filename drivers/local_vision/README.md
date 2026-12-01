@@ -14,6 +14,8 @@ The Nike recorder and the onboard training-worker client use the same D1-2B poli
 | Navigation estimate | A fixed route from the named departure is planned before driving. Wheel speed and IMU readings are integrated and matched locally to that itinerary. The model receives the estimated road, forward target, next bend, curve speed and mapped signal distance. Position errors can accumulate over the trip. |
 | Supervisory control | D1 chooses cruise, follow, caution or stop plus a lateral intent. The low-level controller tracks the selected path and limits speed for visually estimated headway and recognized signals. A surround clearance guard brakes for a close encroaching corner or a predicted crossing. The log identifies each intervention. |
 
+The recorder and onboard model worker check the macOS memory-pressure signal before loading the model and between decisions. A warning or critical signal ends the run. The MLX reusable cache is limited to 128 MiB and its allocator target is 4 GiB. Other processes, browser resources and live model tensors also use system memory.
+
 The model input is saved as `modelInput` alongside its answers, sensor samples, applied command and corresponding camera-image digest. Evaluation data is stored under `operator`. Set `HF_HUB_OFFLINE=1` after the pinned weights have been downloaded. The older instrumented HTTP benchmark further down this document uses privileged simulation state. [YOLOX checkpoint](https://huggingface.co/opencv/object_detection_yolox) · [D1 checkpoint](https://huggingface.co/LiquidAI/d1-2B-MLX-4bit)
 
 ## Camera-only experiment driver

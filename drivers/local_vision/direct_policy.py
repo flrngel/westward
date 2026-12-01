@@ -5,11 +5,13 @@ import math
 
 from PIL import Image
 from huggingface_hub import snapshot_download
+import mlx.core as mx
 from mlx_vlm import load
 
 from .drive import MODEL, REVISION
 from .cruise import MPS_PER_MPH, following_target
 from .sensor_harness import SensorHarness
+from .memory_pressure import require_headroom
 
 QUESTIONS = {
     "pace": {
@@ -36,6 +38,10 @@ QUESTIONS = {
 
 class SensorPolicy:
     def __init__(self, itinerary):
+        require_headroom()
+        # MLX otherwise sizes its reusable Metal pool against the whole device.
+        mx.set_memory_limit(4 * 1024**3)
+        mx.set_cache_limit(128 * 1024**2)
         self.harness = SensorHarness(itinerary)
         self.queue_hold = False
         path = snapshot_download(

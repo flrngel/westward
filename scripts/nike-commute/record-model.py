@@ -17,8 +17,7 @@ from zipfile import ZipFile
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from drivers.local_vision.front_objects import DETECTOR, DETECTOR_REVISION
-from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
+from drivers.local_vision.memory_pressure import pressure_reason, require_headroom
 
 
 def record(output, url):
@@ -30,7 +29,10 @@ def record(output, url):
     output.parent.mkdir(parents=True, exist_ok=True)
     if any(p.exists() for p in (output, log_path, inputs_path, result_path)):
         raise FileExistsError("Choose a new recording filename")
+    require_headroom()
     import cv2
+    from drivers.local_vision.front_objects import DETECTOR, DETECTOR_REVISION
+    from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
 
     cv2.setNumThreads(3)
     with sync_playwright() as pw:
@@ -48,6 +50,7 @@ def record(output, url):
                 return window.rec.itinerary;
             }""")
             policy = SensorPolicy(itinerary)
+            require_headroom()
             encode = [
                 "ffmpeg",
                 "-hide_banner",
@@ -59,11 +62,15 @@ def record(output, url):
                 "20",
                 "-c:v",
                 "mjpeg",
+                "-threads",
+                "1",
                 "-i",
                 "pipe:0",
                 "-an",
                 "-c:v",
                 "libx264",
+                "-threads",
+                "2",
                 "-preset",
                 "fast",
                 "-crf",
@@ -81,10 +88,10 @@ def record(output, url):
             ):
                 recent = deque()
                 first_frame = 0
+                last_jpeg = None
                 while True:
                     observation = page.evaluate("window.rec.observe()")
                     jpeg = base64.b64decode(observation["jpeg"], validate=True)
-                    inputs.writestr(f"{first_frame:07}.jpg", jpeg)
                     command, label, summary, inference = policy.decide(jpeg, observation["samples"])
                     decision = dict(
                         command=command,
@@ -96,8 +103,10 @@ def record(output, url):
                     state = shot["info"]
                     if any(state["actualCommand"][key] != value for key, value in command.items()):
                         raise RuntimeError("The simulator applied different controls to this interval")
+                    inputs.writestr(f"{first_frame:07}.jpg", jpeg)
                     if "jpeg" in shot:
-                        encoder.stdin.write(base64.b64decode(shot["jpeg"]))
+                        last_jpeg = base64.b64decode(shot["jpeg"])
+                        encoder.stdin.write(last_jpeg)
                     log.write(
                         json.dumps(
                             dict(
@@ -117,7 +126,8 @@ def record(output, url):
                     recent.append((state["simSeconds"], state["odometerM"]))
                     while len(recent) > 1 and recent[1][0] <= state["simSeconds"] - 90:
                         recent.popleft()
-                    reason = None
+                    host_stop = pressure_reason()
+                    reason = host_stop
                     if state["atGoal"]:
                         reason = "Nike entrance reached"
                     elif state["disabled"]:
@@ -142,8 +152,11 @@ def record(output, url):
                             flush=True,
                         )
                     if reason:
-                        last = page.evaluate("([p, why]) => window.rec.end(p, why)", [decision, reason])
-                        still = base64.b64decode(last)
+                        if host_stop and last_jpeg is not None:
+                            still = last_jpeg
+                        else:
+                            last = page.evaluate("([p, why]) => window.rec.end(p, why)", [decision, reason])
+                            still = base64.b64decode(last)
                         for _ in range(40):
                             encoder.stdin.write(still)
                         break
