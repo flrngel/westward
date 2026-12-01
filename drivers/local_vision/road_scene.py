@@ -134,6 +134,14 @@ def footprint(track, vel, edges, used):
         # midpoint offset along the bearing; never substitute an actor pose.
         direction = pos / max(0.1, np.linalg.norm(pos))
         origin = pos + direction * 0.5 * (width + (length - width) * abs(direction @ unit))
+    elif family == "vehicle" and len(track["views"]) == 1:
+        # A monocular bottom-edge measurement hits the visible side of the
+        # body. Centering an uncertainty disk on the tire puts half a vehicle
+        # between the camera and its own observed silhouette.
+        mount = RIG[track["views"][0]]["position"]
+        bearing = pos - np.array([-mount[0], mount[2]])
+        origin = pos + bearing / max(0.1, np.linalg.norm(bearing)) * width / 2
+        source = "visible face; orientation unknown"
     if unit is not None and motion is not None and unit @ motion < 0:
         unit = -unit
     return dict(

@@ -123,8 +123,10 @@ class SensorPolicy:
         query = {
             "maneuver": {
                 "type": "choice",
-                "instructions": "Select the immediate feasible driving trajectory. Yield to occupied space. "
-                "When open, progress along the lane. Use slow creep for limited visibility and follow a moving lead.",
+                "instructions": "Select the trajectory for the next interval. The planner has already checked each "
+                "offered path against predicted traffic and limited its speed for braking distance and signals. "
+                "On a visible lane choose proceed, or follow when speed is limited by a lead. Choose creep for "
+                "uncertain visibility. Yield when entering the path would interfere with another road user or a stop control.",
                 "criteria": criteria,
             }
         }

@@ -18,7 +18,7 @@ from .road_scene import (
 )
 
 DESCRIPTIONS = {
-    "proceed": "Travel along the observed lane at the route speed.",
+    "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
     "follow": "Match a lead road user's pace and preserve stopping distance.",
     "creep": "Advance slowly to improve visibility while keeping room to stop.",
     "ease_left": "Move gently left within the current lane to give right-side traffic space.",
@@ -201,7 +201,10 @@ class TrajectoryPlanner:
                 if collision:
                     reason = "path occupied"
                 if not reverse and block and not reason:
-                    reason = "front corner occupied"
+                    corner_x, corner_z = block["at"]
+                    enters_nose = abs(corner_x) < 1.40 and corner_z > 1.2
+                    if target > 1.25 or enters_nose or block["relation"] == "crossing path":
+                        reason = "front corner occupied"
                 if not reverse and rule == "yield at crosswalk":
                     reason = "occupied crosswalk"
                 if not reverse and target < 0.12:
@@ -276,6 +279,21 @@ class TrajectoryPlanner:
                 + next(a["kind"] for a in actors if a["id"] == conflicts[0]["actor"])
                 + " near the planned path"
             )
+        # The car-following envelope has already clamped longitudinal speed.
+        # Present one label per distinct trajectory so the model does not split
+        # its confidence across "proceed" and "follow" for the same motion.
+        forward = next(p for p in proposals if p["name"] == "proceed")
+        follow = next((p for p in proposals if p["name"] == "follow"), None)
+        if follow and forward["allowed"] and follow["allowed"] and follow["timed"] == forward["timed"]:
+            follow.update(allowed=False, reason="same trajectory as proceed")
+        # Creep is a visibility maneuver. On a verified, unconstrained lane
+        # ask whether to proceed or yield; do not bias the policy toward 2.8 mph
+        # simply because a crawl candidate was generated for collision checking.
+        if not (junction or crossing or controlled or block) and forward["allowed"]:
+            visible = sum(cell_at(grid, path_axes(lane, z)[0], z) in GROUND for z in (4, 6, 8, 10, 12))
+            creep = next(p for p in proposals if p["name"] == "creep")
+            if visible >= 4 and creep["allowed"]:
+                creep.update(allowed=False, reason="travel lane visible")
         return dict(
             schema="westward.road-scene.v1",
             road=nav["street"],
