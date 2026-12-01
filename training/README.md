@@ -22,6 +22,12 @@ Add `--record /tmp/westward-rollout-01` to write one episode into a new director
 
 Edit `policy(cameras)` to change its behavior. This example estimates a lane center from bright paint and slows when both boundaries disappear. It illustrates the camera-to-action interface. A navigation or traffic-compliance policy needs additional logic.
 
+## Drive with onboard measurements
+
+Set `onboard=True` on reset to receive a static itinerary at reset and a list of quantized vehicle instrument readings on each transition. The first list holds a stationary sample; subsequent lists contain one sample per accepted physics tick. The default pixel-only observation is unchanged. Give the policy the camera frames, instrument samples and initial itinerary. Keep `row.info` and the reward on the evaluator side.
+
+Run the local sensor-fusion policy on a worker with `uv run --python 3.12 drivers/local_vision/onboard_worker.py /tmp/westward-workers.json --ticks 600`. It passes the reconstructed scene and mounted cameras into D1-2B and prints each decision and command as JSON. The full film uses the same policy. [Sensor fields and uncertainties](../drivers/local_vision/README.md#onboard-sensor-harness)
+
 ## Train model weights
 
 The example below fits a linear policy and value function on CPU using downsampled front-camera RGB. Workers contribute one transition apiece to each gradient update. It writes the actual trained weights to a compressed NumPy checkpoint and reports the change in policy weights.

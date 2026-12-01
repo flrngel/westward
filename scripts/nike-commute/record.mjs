@@ -4,9 +4,11 @@ import {chromium} from 'playwright-core';
 import {spawn} from 'node:child_process';
 import {createWriteStream,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
 
-const arg=process.argv[2];
+const [arg,mode,...extra]=process.argv.slice(2);
+if(extra.length||(mode!==undefined&&mode!=='--scripted'))throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted]');
 if(!arg||!arg.endsWith('.mp4'))throw Error('Provide the output .mp4 path.');
 const output=resolve(arg),log=output.slice(0,-4)+'.jsonl';
 if(existsSync(output)||existsSync(log))throw Error('Choose a new output filename.');
@@ -14,30 +16,43 @@ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:
 let browser,encoder,journal;
 try{
   await server.listen();
-  browser=await chromium.launch({channel:'chrome',args:['--use-angle=metal','--disable-background-timer-throttling']});
-  const page=await browser.newPage({viewport:{width:1600,height:900}});
-  page.on('pageerror',err=>console.error(err));
-  await page.route('**/windshield-film',route=>route.fulfill({contentType:'text/html',body:'<canvas width="1600" height="900"></canvas>'}));
-  await page.goto(server.resolvedUrls.local[0]+'windshield-film');
-  await page.evaluate(async()=>{window.rec=await (await import('/scripts/nike-commute/film.js')).run();});
-  encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-f','image2pipe','-framerate','24','-c:v','mjpeg','-i','pipe:0','-an','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',output],{stdio:['pipe','ignore','inherit']});
-  const encoded=once(encoder,'close');
-  journal=createWriteStream(log,{flags:'wx'});
-  for(let frame=0;;frame++){
-    const {jpeg,info}=await page.evaluate(first=>first?window.rec.snapshot():window.rec.advance(),frame===0);
-    const bytes=Buffer.from(jpeg,'base64');
-    if(!encoder.stdin.write(bytes))await once(encoder.stdin,'drain');
-    journal.write(JSON.stringify(info)+'\n');
-    if(frame%300===0||info.arrived)console.log(frame,JSON.stringify(info));
-    if(info.arrived){
-      for(let hold=0;hold<48;hold++)if(!encoder.stdin.write(bytes))await once(encoder.stdin,'drain');
-      break;
+  if(mode!=='--scripted'){
+    const script=fileURLToPath(new URL('./record-model.py',import.meta.url));
+    const policy=spawn('uv',['run','--python','3.12',script,output,'--url',server.resolvedUrls.local[0]],{
+      stdio:'inherit',env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}
+    });
+    try{
+      const [code]=await once(policy,'close');
+      if(code!==0)throw Error('Model recorder failed with exit code '+code);
+    }finally{
+      if(policy.exitCode===null)policy.kill();
     }
-    if(info.simSeconds>4200)throw Error('Arrival timeout');
+  }else{
+    browser=await chromium.launch({channel:'chrome',args:['--use-angle=metal','--disable-background-timer-throttling']});
+    const page=await browser.newPage({viewport:{width:1600,height:900}});
+    page.on('pageerror',err=>console.error(err));
+    await page.route('**/windshield-film',route=>route.fulfill({contentType:'text/html',body:'<canvas width="1600" height="900"></canvas>'}));
+    await page.goto(server.resolvedUrls.local[0]+'windshield-film');
+    await page.evaluate(async()=>{window.rec=await (await import('/scripts/nike-commute/film.js')).run();});
+    encoder=spawn('ffmpeg',['-hide_banner','-loglevel','error','-f','image2pipe','-framerate','24','-c:v','mjpeg','-i','pipe:0','-an','-c:v','libx264','-preset','fast','-crf','19','-pix_fmt','yuv420p','-movflags','+faststart',output],{stdio:['pipe','ignore','inherit']});
+    const encoded=once(encoder,'close');
+    journal=createWriteStream(log,{flags:'wx'});
+    for(let frame=0;;frame++){
+      const {jpeg,info}=await page.evaluate(first=>first?window.rec.snapshot():window.rec.advance(),frame===0);
+      const bytes=Buffer.from(jpeg,'base64');
+      if(!encoder.stdin.write(bytes))await once(encoder.stdin,'drain');
+      journal.write(JSON.stringify(info)+'\n');
+      if(frame%300===0||info.arrived)console.log(frame,JSON.stringify(info));
+      if(info.arrived){
+        for(let hold=0;hold<48;hold++)if(!encoder.stdin.write(bytes))await once(encoder.stdin,'drain');
+        break;
+      }
+      if(info.simSeconds>4200)throw Error('Arrival timeout');
+    }
+    encoder.stdin.end();
+    const [code]=await encoded;
+    if(code!==0)throw Error('Video encoding failed with '+code);
   }
-  encoder.stdin.end();
-  const [code]=await encoded;
-  if(code!==0)throw Error('Video encoding failed with '+code);
 }finally{
   journal?.end();encoder?.kill();await browser?.close();await server.close();
 }

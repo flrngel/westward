@@ -3,7 +3,7 @@ import {CAMERAS} from './rig.js';
 import {locations} from './road-utils.js';
 
 export const DT=1/60;
-export const DEFAULT_SCENARIO=Object.freeze({seed:8421,origin:'burnside',destination:'nike',routeIndex:0,
+export const DEFAULT_SCENARIO=Object.freeze({seed:8421,origin:'burnside',destination:'nike',routeIndex:0,onboard:false,
   weather:'clear',density:'city',population:null,signalOffset:0,quality:'atlas',maxTicks:36000,width:320,cameras:['front-main']});
 export const spec={version:1,simulatorVersion:meta.version,dt:DT,defaults:DEFAULT_SCENARIO,
   locations:locations.map(({id,label})=>({id,label})),cameras:CAMERAS,widths:[160,320,640],

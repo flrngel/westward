@@ -2,6 +2,19 @@
 
 This Apple Silicon driver uses the official 1.35 GB Liquid AI d1-2B MLX 4-bit checkpoint. In each cycle it reads the simulator, asks the model for a pace and a path within the lane, and sends the resulting steering, throttle, brake and turn signal to the live vehicle.
 
+## Onboard sensor harness
+
+The Nike recorder and the onboard training-worker client use the same D1-2B policy. Its input contains the eight mounted views and three groups of measurements.
+
+| Input | Source and limitations |
+| --- | --- |
+| Vehicle | Wheel speed, gear, rack angle, pedals, pitch and gravity-compensated longitudinal/lateral acceleration and yaw rate. The simulator emulates quantized readings once per physics tick. |
+| Vision | Front RGB detections provide object class, detection confidence, relative lateral position and approximate range. Changes in range yield closing speed and time to contact. Lane paint yields lateral offset, road direction and the fraction of samples supporting the fit. Optical flow estimates ground speed. Unknown values use JSON null. Monocular range depends on grade, visibility and object size. |
+| Navigation estimate | A fixed route from the named departure is planned before driving. Wheel speed and IMU readings are integrated and matched locally to that itinerary. The model receives the estimated road, forward target, next bend, curve speed and mapped signal distance. Position errors can accumulate over the trip. |
+| Supervisory control | D1 chooses cruise, follow, caution or stop plus a lateral intent. The low-level controller tracks the selected path and limits speed for visually estimated headway and recognized signals. The log identifies each intervention. |
+
+The model input is saved as `modelInput` alongside its answers, sensor samples, applied command and corresponding camera-image digest. Evaluation data is stored under `operator`. Set `HF_HUB_OFFLINE=1` after the pinned weights have been downloaded. The older instrumented HTTP benchmark further down this document uses privileged simulation state. [YOLOX checkpoint](https://huggingface.co/opencv/object_detection_yolox) · [D1 checkpoint](https://huggingface.co/LiquidAI/d1-2B-MLX-4bit)
+
 ## Camera-only experiment driver
 
 Start a local browser worker using the [worker setup](../../training/README.md), then run:

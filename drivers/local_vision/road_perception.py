@@ -47,7 +47,7 @@ def paint_center(light, road_light, previous):
     fit = np.abs(x - (intercept + slope*z)) < .28
     if fit.sum() < 7 or np.ptp(z[fit]) < 3.5:
         return None
-    return intercept, slope
+    return intercept, slope, float(fit.mean())
 
 
 def longitudinal_paint(light_difference, near):
@@ -161,18 +161,21 @@ class RoadPerception:
         self.time = None
 
     def update(self, cameras, now):
-        front = cv2.imdecode(np.frombuffer(cameras["front-main"], dtype=np.uint8), cv2.IMREAD_COLOR)
+        def pixels(name):
+            source = cameras[name]
+            return source if isinstance(source, np.ndarray) else cv2.imdecode(np.frombuffer(source, dtype=np.uint8), cv2.IMREAD_COLOR)
+        front = pixels("front-main")
         frame = cv2.resize(front, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
         lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB).astype(np.float32)
         road = np.median(lab[139:176, 132:188].reshape(-1, 3), axis=0)
         measured = paint_center(lab[:, :, 0], road[0], self.lane)
         if measured is not None:
-            self.lane = measured
+            self.lane = measured[:2]
         dt = now - self.time if self.time is not None else 0
         matches = []
         for name, projection in PROJECTIONS.items():
             gray = (cv2.cvtColor(front, cv2.COLOR_BGR2GRAY) if name == "front-main" else
-                    cv2.imdecode(np.frombuffer(cameras[name], dtype=np.uint8), cv2.IMREAD_GRAYSCALE))
+                    cv2.cvtColor(pixels(name), cv2.COLOR_BGR2GRAY))
             if gray.shape != (360, 640):
                 gray = cv2.resize(gray, (640, 360))
             ground = cv2.remap(gray, *projection, cv2.INTER_LINEAR)
@@ -186,4 +189,7 @@ class RoadPerception:
             offset, heading = self.lane
             aim = offset + 7.5*heading
             steer = float(np.clip(math.degrees(math.atan2(2*2.85*aim, 7.5**2+aim**2)) * 14.5/450, -.65, .65))
-        return {"steer": steer, "speedMps": speed, "obstacleM": visible_obstacle(lab, road)}
+        return {"steer": steer, "speedMps": speed, "obstacleM": visible_obstacle(lab, road),
+                "laneOffsetM": None if measured is None else float(measured[0]),
+                "laneHeadingDeg": None if measured is None else math.degrees(math.atan(measured[1])),
+                "laneInlierFraction": None if measured is None else measured[2]}

@@ -1,7 +1,9 @@
-// Trusted trainer interface; camera images are the only policy observations.
+// Trainer metrics and optional onboard measurements are returned separately.
 import {CAMERAS} from './rig.js';
 import {locations} from './road-utils.js';
 import {routeChoices} from './navigation.js';
+import {vehicleSample} from './vehicle-sensors.js';
+import {onboardItinerary} from './onboard-itinerary.js';
 
 import {DT,DEFAULT_SCENARIO,spec} from './experiment-spec.js';
 export {DT,DEFAULT_SCENARIO};
@@ -18,6 +20,7 @@ export function scenario(input){
   if(!ownKeys(input,Object.keys(DEFAULT_SCENARIO)))throw Error('Unknown scenario option');
   const c={...DEFAULT_SCENARIO,...input};
   integer('Seed',c.seed,0,0xffffffff);integer('Episode limit',c.maxTicks,1,216000);integer('Route index',c.routeIndex,0,2);
+  if(typeof c.onboard!=='boolean')throw Error('onboard must be a boolean');
   member('origin',c.origin,places);member('destination',c.destination,places);
   if(c.origin===c.destination)throw Error('Choose a different destination.');
   member('weather',c.weather,['clear','rain','dusk']);member('traffic',c.density,['empty','quiet','city','rush']);
@@ -86,7 +89,13 @@ export class Experiment{
     s.reset(c.origin,c.destination,c.seed,{start,goal,choices,index:c.routeIndex});
     s.lockstep=true;s.paused=false;s.setMode('agent');this.config=c;this.finished=false;
     this.gfx.configure(c.quality,c.weather);
-    return this.result(0,0,0);
+    this.busPrevious={speed:0,lateral:0};
+    const result=this.result(0,0,0);
+    if(c.onboard){
+      result.itinerary=onboardItinerary(choices[c.routeIndex],start);
+      result.instruments=[vehicleSample(s.ego,this.busPrevious,0)];
+    }
+    return result;
   }
   async advance(input){
     if(!ownKeys(input,['episodeId','expectedFrame','ticks','action','intents']))throw Error('Unknown step field');
@@ -109,12 +118,14 @@ export class Experiment{
     });
     intents.forEach((intent,i)=>s.applyIntent(targets[i],intent));
     s.command(action);
+    const samples=this.config.onboard?[]:null;
     let progress=0,i=0,deadline=performance.now()+10;
     const beforeCollisions=s.ego.collisions,beforePeople=s.safety.current.counts.contacts;
     for(;i<ticks;){
       const revision=s.routeRevision,remaining=s.remaining(),travel=s.ego.odometer;
       const onRoute=s.ego.motion==='road'&&s.offRouteSince==null;
       s.step(DT);i++;
+      if(samples)samples.push(vehicleSample(s.ego,this.busPrevious,DT));
       if(onRoute&&s.ego.motion==='road'&&s.offRouteSince==null&&s.routeRevision===revision){
         const displacement=s.ego.odometer-travel;
         progress+=Math.max(-displacement,Math.min(displacement,remaining-s.remaining()));
@@ -123,7 +134,9 @@ export class Experiment{
       if(performance.now()>=deadline){await yieldBrowser();deadline=performance.now()+10;}
     }
     const reward=progress-10*(s.ego.collisions-beforeCollisions)-50*(s.safety.current.counts.contacts-beforePeople)+(s.arrived?100:0)-(s.disabled?100:0);
-    return this.result(i,progress,reward);
+    const result=this.result(i,progress,reward);
+    if(samples)result.instruments=samples;
+    return result;
   }
   result(ticks,progressM,reward){
     const s=this.sim,c=this.config,terminated=s.arrived||s.disabled,truncated=!terminated&&s.frame>=c.maxTicks;

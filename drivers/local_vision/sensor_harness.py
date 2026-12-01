@@ -1,0 +1,213 @@
+"""Build model observations from calibrated camera pixels, a public itinerary and sampled vehicle instruments."""
+
+import bisect
+import math
+
+import cv2
+import numpy as np
+
+from .front_objects import FrontObjects
+from .cruise import MPS_PER_MPH, VisualLead
+from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
+
+DT = 1 / 60
+SENSOR_KEYS = {
+    "wheelSpeedMps",
+    "yawRateDegS",
+    "lateralAccelMps2",
+    "longitudinalAccelMps2",
+    "pitchDeg",
+    "rackDeg",
+    "gear",
+    "throttle",
+    "brake",
+}
+
+
+CAMERA_TILES = {
+    "front-main": (0, 0, 640, 360),
+    "front-wide": (640, 0, 320, 180),
+    "front-narrow": (960, 0, 320, 180),
+    "rear": (640, 180, 320, 180),
+    "left-repeater": (960, 180, 320, 180),
+    "left-pillar": (0, 360, 320, 180),
+    "right-pillar": (320, 360, 320, 180),
+    "right-repeater": (640, 360, 320, 180),
+}
+
+
+def pack_cameras(jpegs):
+    """Build the recorder's RGB layout from a training worker's named camera frames."""
+    sheet = np.zeros((540, 1280, 3), dtype=np.uint8)
+    for name, (x, y, w, h) in CAMERA_TILES.items():
+        image = cv2.imdecode(np.frombuffer(jpegs[name], dtype=np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError(f"Invalid {name} image")
+        sheet[y : y + h, x : x + w] = cv2.resize(image, (w, h), interpolation=cv2.INTER_AREA)
+    ok, jpeg = cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 94])
+    if not ok:
+        raise RuntimeError("Camera assembly failed")
+    return jpeg.tobytes()
+
+
+def rounded(value, digits=2):
+    return None if value is None else round(float(value), digits)
+
+
+class RouteEstimate:
+    """Integrate wheel speed and body IMU; match the result to the pre-trip route locally."""
+
+    def __init__(self, plan):
+        self.path = np.asarray([p[:4] for p in plan["points"]])
+        self.names = [p[4] for p in plan["points"]]
+        self.lights = sorted(set(plan["lights"]))
+        # Report sustained changes of direction on the route, merging adjacent
+        # samples belonging to the same bend. Positive angles turn right.
+        self.turns = []
+        for station in np.arange(9.0, self.path[-1, 0] - 9.0, 3.0):
+            before = self.point(station) - self.point(station - 9)
+            after = self.point(station + 9) - self.point(station)
+            angle = math.degrees(math.atan2(before[1] * after[0] - before[0] * after[1], before @ after))
+            if abs(angle) < 22:
+                continue
+            if self.turns and station - self.turns[-1][2] < 15 and angle * self.turns[-1][1] > 0:
+                best = (station, angle) if abs(angle) > abs(self.turns[-1][1]) else self.turns[-1][:2]
+                self.turns[-1] = (*best, station)
+            else:
+                self.turns.append((station, angle, station))
+        self.turn_stations = [t[0] for t in self.turns]
+        self.x = self.z = self.heading = self.side = self.station = 0.0
+
+    def integrate(self, bus):
+        speed = bus["wheelSpeedMps"]
+        yaw_rate = math.radians(bus["yawRateDegS"])
+        self.side += (bus["lateralAccelMps2"] - speed * yaw_rate) * DT
+        if abs(speed) < 0.03:
+            self.side = 0.0
+        mid = self.heading + yaw_rate * DT / 2
+        self.x += (math.sin(mid) * speed + math.cos(mid) * self.side) * DT
+        self.z += (math.cos(mid) * speed - math.sin(mid) * self.side) * DT
+        self.heading += yaw_rate * DT
+
+    def point(self, station):
+        return np.array([np.interp(station, self.path[:, 0], self.path[:, i]) for i in (1, 2)])
+
+    def observe(self, speed):
+        path = self.path
+        start = max(0, np.searchsorted(path[:, 0], self.station - 12) - 1)
+        end = min(len(path), np.searchsorted(path[:, 0], self.station + 28) + 1)
+        a = path[start : end - 1, 1:3]
+        delta = path[start + 1 : end, 1:3] - a
+        origin = np.array([self.x, self.z])
+        ratio = np.clip(
+            np.sum((origin - a) * delta, axis=1) / np.maximum(0.0001, np.sum(delta**2, axis=1)), 0, 1
+        )
+        error = np.linalg.norm(a + ratio[:, None] * delta - origin, axis=1)
+        nearest = int(error.argmin())
+        i = start + nearest
+        self.station = path[i, 0] + ratio[nearest] * (path[i + 1, 0] - path[i, 0])
+        look = min(13.0, max(5.0, 4.2 + 0.52 * speed))
+        dx, dz = self.point(self.station + look) - origin
+        right = dx * math.cos(self.heading) - dz * math.sin(self.heading)
+        ahead = dx * math.sin(self.heading) + dz * math.cos(self.heading)
+        cap = min(40.0, path[i, 3]) * MPS_PER_MPH
+        for extra in (0, 5, 12, 24, 36):
+            s = self.station + extra
+            ab, bc = self.point(s + 3) - self.point(s), self.point(s + 6) - self.point(s + 3)
+            turn = math.atan2(ab[0] * bc[1] - ab[1] * bc[0], ab @ bc)
+            cap = min(cap, math.sqrt(2.1 / max(abs(turn) / 3, 0.001) + 2 * 2.1 * max(0, extra - 3)))
+        remaining = max(0.0, path[-1, 0] - self.station)
+        cap = min(cap, math.sqrt(2 * 1.8 * max(0, remaining - 2)))
+        light = bisect.bisect_left(self.lights, self.station)
+        next_light = self.lights[light] - self.station if light < len(self.lights) else None
+        turn = bisect.bisect_left(self.turn_stations, self.station)
+        maneuver = None
+        if turn < len(self.turns):
+            station, angle, _ = self.turns[turn]
+            maneuver = dict(
+                direction="right" if angle > 0 else "left",
+                distanceM=rounded(station - self.station),
+                angleDeg=rounded(angle, 0),
+            )
+        return dict(
+            street=self.names[i],
+            nextTurn=maneuver,
+            rightM=rounded(right),
+            aheadM=rounded(ahead),
+            stationM=rounded(self.station),
+            remainingM=rounded(remaining),
+            crossTrackM=rounded(error[nearest]),
+            curveSpeedMph=rounded(cap / MPS_PER_MPH),
+            limitMph=int(path[i, 3]),
+            signalAheadM=rounded(next_light),
+        )
+
+
+class SensorHarness:
+    def __init__(self, itinerary):
+        self.route = RouteEstimate(itinerary)
+        self.vision = RoadPerception()
+        self.detector = FrontObjects()
+        self.lead = VisualLead()
+        self.time = 0.0
+        self.started = False
+
+    def observe(self, jpeg, samples):
+        if not samples or any(set(sample) != SENSOR_KEYS for sample in samples):
+            raise ValueError("Unexpected vehicle instrument packet")
+        for sample in samples:
+            if self.started:
+                self.route.integrate(sample)
+                self.time += DT
+            self.started = True
+        bus = samples[-1]
+        sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+        if sheet is None or sheet.shape[:2] != (540, 1280):
+            raise ValueError("Incomplete synchronized eight-camera observation")
+        cameras = {
+            "front-main": sheet[:360, :640],
+            "rear": sheet[180:360, 640:960],
+            "left-pillar": sheet[360:, 0:320],
+            "right-pillar": sheet[360:, 320:640],
+        }
+        vision = self.vision.update(cameras, self.time)
+        front = cameras["front-main"]
+        objects, signal = self.detector.detect(front)
+        # Repeated broad, light bands in the near field are crosswalk paint.
+        # They may sit directly under the bumper without being an upright object.
+        band = front[210:358:4]
+        gray_paint = (band.min(axis=2) > 142) & (np.ptp(band, axis=2) < 38)
+        bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
+        crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
+        lead = next((obj for obj in objects if obj["inPath"]), None)
+        raw = lead["gapM"] if lead else None
+        # Use the nearer unclassified surface only if close enough for a bumper
+        # intervention. Paint and crosswalks are poor long-range object proxies.
+        surface = vision["obstacleM"]
+        surface = max(0.0, surface - CAMERA_TO_BUMPER_M) if surface is not None else None
+        if not crosswalk and surface is not None and surface < 4 and (raw is None or surface < raw):
+            raw = surface
+        speed = bus["wheelSpeedMps"]
+        gap, lead_speed = self.lead.update(self.time, raw, speed)
+        closing = None if lead_speed is None else speed - lead_speed
+        ttc = gap / closing if gap is not None and closing is not None and closing > 0.25 else None
+        return dict(
+            vehicle={**bus, "speedMph": rounded(speed / MPS_PER_MPH)},
+            vision=dict(
+                laneOffsetM=rounded(vision["laneOffsetM"]),
+                laneHeadingDeg=rounded(vision["laneHeadingDeg"]),
+                laneInlierFraction=rounded(vision["laneInlierFraction"]),
+                rangeObserved=raw is not None,
+                signal=signal,
+                crosswalkPaint=crosswalk,
+                objects=objects[:8],
+                unclassifiedSurfaceM=rounded(surface),
+                frontGapM=rounded(gap),
+                closingMps=rounded(closing),
+                timeToContactS=rounded(ttc),
+                opticalSpeedMph=rounded(
+                    None if vision["speedMps"] is None else vision["speedMps"] / MPS_PER_MPH
+                ),
+            ),
+            routeEstimate=self.route.observe(speed),
+        )

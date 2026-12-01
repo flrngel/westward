@@ -5,6 +5,10 @@ import {renderMap} from '/src/route-map.js';
 import {shortStreet,streetName} from '/src/navigation.js';
 import {CAMERAS} from '/src/rig.js';
 import {install,ahead} from './driver.js';
+import {DT} from '/src/experiment-spec.js';
+import {vehicleSample} from '/src/vehicle-sensors.js';
+import {onboardItinerary} from '/src/onboard-itinerary.js';
+import {locations} from '/src/road-utils.js';
 import {commute} from './traffic.js';
 
 const width=1600,height=900,deg=180/Math.PI;
@@ -15,20 +19,27 @@ const views=[
   ['right-pillar',640,720,320,180],['right-repeater',960,720,320,180]
 ].map(([id,x,y,w,h])=>({camera:CAMERAS.find(c=>c.id===id),x,y,w,h}));
 
-export async function run(){
+export async function run({modelDrive=false}={}){
   const {data,net,walking}=await loadMap();
   const g=new Graphics(document.querySelector('canvas'),data,'studio');
   const s=new Simulation(data,g.city,net,walking,{ephemeral:true});
-  s.reset('burnside','nike',8421);install(s,2);commute(s);s.lockstep=true;s.setMode('agent');
-  const trafficStep=s.driveVehicle.bind(s);
-  s.driveVehicle=dt=>{
-    const e=s.ego,left=s.choices[s.selectedRoute].lengths[s.routeIndex]-e.t*e.edge.length;
-    if(left<125){
-      const stopSpeed=s.arrived?0:Math.sqrt(2*1.45*Math.max(1,left-8));
-      e.intent={pace:Math.min(1,stopSpeed/((Number(e.edge.road.speedMph)||35)*.44704*e.cruiseRatio))};
-    }
-    trafficStep(dt);
-  };
+  s.reset('burnside','nike',8421);
+  if(modelDrive){
+    // Select the operator itinerary while retaining normal ego physics and City traffic.
+    s.selectRoute(2);
+  }else{
+    install(s,2);commute(s);
+    const trafficStep=s.driveVehicle.bind(s);
+    s.driveVehicle=dt=>{
+      const e=s.ego,left=s.choices[s.selectedRoute].lengths[s.routeIndex]-e.t*e.edge.length;
+      if(left<125){
+        const stopSpeed=s.arrived?0:Math.sqrt(2*1.45*Math.max(1,left-8));
+        e.intent={pace:Math.min(1,stopSpeed/((Number(e.edge.road.speedMph)||35)*.44704*e.cruiseRatio))};
+      }
+      trafficStep(dt);
+    };
+  }
+  s.lockstep=true;s.setMode('agent');
   const finished=()=>s.arrived&&s.ego.speed<.05;
   g.sun.shadow.mapSize.set(1024,1024);
   g.renderer.setPixelRatio(1);g.renderer.setSize(width,height,false);
@@ -44,7 +55,7 @@ export async function run(){
   }
   const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   const signed=n=>(n>=0?'+':'')+n.toFixed(1)+'°';
-  function snapshot(){
+  function expose(){
     const e=s.ego;
     while(g.city.update(e.x,e.z,'studio',s.railGaps)){}
     g.update(s);
@@ -55,13 +66,45 @@ export async function run(){
       g.renderer.setViewport(x,height-y-h,w,h);g.renderer.setScissor(x,height-y-h,w,h);
       g.alignSensor(g.sensor,camera,w/h);g.render(g.sensor);
     }
-    g.renderer.setScissorTest(false);c.drawImage(g.canvas,0,0);
+    g.renderer.setScissorTest(false);
+  }
+  const sensors=document.createElement('canvas');
+  sensors.width=1280;sensors.height=540;
+  const sensorContext=sensors.getContext('2d',{alpha:false});
+  const before={lateral:0,speed:0};
+  let samples=modelDrive?[vehicleSample(s.ego,before,0)]:[];
+  function observe(){
+    expose();
+    // One 640x360 front camera plus seven 320x180 views, without overlays.
+    for(const [i,v] of views.entries()){
+      const w=i===0?640:320,h=i===0?360:180;
+      const x=i===0?0:i<=4?640+((i-1)%2)*320:(i-5)*320;
+      const y=i===0?0:i<=4?Math.floor((i-1)/2)*180:360;
+      sensorContext.drawImage(g.canvas,v.x,v.y,v.w,v.h,x,y,w,h);
+    }
+    const packet={jpeg:sensors.toDataURL('image/jpeg',.94).split(',')[1],samples};
+    samples=[];
+    return packet;
+  }
+  function snapshot(policy=null,endReason=null,render=true){
+    const e=s.ego;
     const cars=ahead(s),speed=e.speed*2.23693629,miles=e.odometer/1609.344;
     const street=shortStreet(streetName(e.edge));
-    const decision=finished()?'Arrived at Nike WHQ':s.remaining()<90?'Approaching entrance':
+    const decision=policy?policy.label:finished()?'Arrived at Nike WHQ':s.remaining()<90?'Approaching entrance':
       e.merge?'Changing lanes':speed<.34?'Waiting for clearance':e.brake?'Braking':
       e.indicator==='left'?'Turning left':e.indicator==='right'?'Turning right':
       e.cruise<e.desired*.78&&cars.length?'Following traffic':'Cruising';
+    const info={
+      frame:s.frame,simSeconds:s.elapsed,miles,speedMph:speed,street,decision,
+      noseUpDeg:-e.pitch*deg,leftUpDeg:e.roll*deg,ahead:cars.length,
+      distanceToGoalM:Math.hypot(e.x-s.goal.x,e.z-s.goal.z),arrived:finished(),
+      ...(modelDrive?{collisions:e.collisions,contacts:{...s.safety.current.counts},motion:e.motion,
+        disabled:s.disabled,remainingM:s.remaining(),atGoal:s.arrived,odometerM:e.odometer,
+        actualCommand:{...s.actions},traffic:s.actors.length,episodeId:s.safety.current.episodeId}:{})
+    };
+    if(!render)return {info};
+    expose();
+    c.drawImage(g.canvas,0,0);
     c.strokeStyle='#25312e';c.lineWidth=2;
     for(const {camera,x,y,w,h} of views){
       c.strokeRect(x+1,y+1,w-2,h-2);
@@ -70,11 +113,16 @@ export async function run(){
       const tag=Math.ceil(c.measureText(name).width)+22;
       card(x+10,y+10,primary?tag+47:tag,primary?32:26);
       text(name,x+20,y+(primary?32:29),font,ink,650);
-      if(primary)text('16×',x+tag+15,y+32,16,mint,650);
+      if(primary)text(modelDrive?'8×':'16×',x+tag+15,y+32,16,mint,650);
     }
-    card(18,607,405,94);text('RULE-BASED DRIVER',33,629,14,muted,650);
+    card(18,607,modelDrive?535:405,94);
+    text(modelDrive?'LIQUID AI  D1-2B   /   VISION + VEHICLE SENSORS':'RULE-BASED DRIVER',33,629,14,muted,650);
     text(Math.round(speed)+' mph',33,661,26);text(decision,154,660,19,mint);
-    text(s.arrived?'Bowerman Drive entrance':street,33,685,17);
+    text(policy?'Steer '+policy.command.steer.toFixed(2)+'     Gas '+Math.round(100*policy.command.throttle)+'%     Brake '+Math.round(100*policy.command.brake)+'%':s.arrived?'Bowerman Drive entrance':street,33,685,17);
+    if(policy?.summary){
+      card(18,542,685,57);text('RECONSTRUCTED FROM SENSORS',33,563,12,muted,650);
+      text(policy.summary,33,585,17);
+    }
     renderMap(nav,s,'follow',null,{width:316,height:152});
     c.fillStyle=dark;c.fillRect(1280,540,320,360);
     c.drawImage(nav,1282,542,316,152);
@@ -84,12 +132,23 @@ export async function run(){
     text('DISTANCE',1298,811,12,muted);text('SIM TIME',1465,811,12,muted);
     text(signed(-e.pitch*deg),1298,855,24);text(signed(e.roll*deg),1465,855,24);
     text('PITCH  /  NOSE UP +',1298,878,12,muted);text('BANK  /  LEFT UP +',1465,878,12,muted);
-    return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info:{
-      frame:s.frame,simSeconds:s.elapsed,miles,speedMph:speed,street,decision,
-      noseUpDeg:-e.pitch*deg,leftUpDeg:e.roll*deg,ahead:cars.length,
-      distanceToGoalM:Math.hypot(e.x-s.goal.x,e.z-s.goal.z),arrived:finished()
-    }};
+    if(endReason){
+      card(355,278,570,142);
+      text(s.arrived?'DESTINATION REACHED':'DRIVE ENDED BEFORE NIKE',379,312,18,mint,700);
+      text(endReason,379,350,23);
+      text(Math.round(e.odometer)+' m driven   ·   '+e.collisions+' collisions   ·   '+
+        s.safety.current.counts.peopleHit+' people hit',379,388,18,muted);
+    }
+    return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
+  if(modelDrive)return {observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside'))),end:(policy,reason)=>snapshot(policy,reason).jpeg,advance(policy){
+    s.command(policy.command);
+    for(let tick=0;tick<12&&!s.disabled&&!s.arrived;tick++){
+      s.step(DT);
+      samples.push(vehicleSample(s.ego,before,DT));
+    }
+    return snapshot(policy,null,s.frame%24===0||s.disabled||s.arrived);
+  }};
   return {snapshot,advance(){
     for(let n=0;n<40&&!finished();n++)s.step(1/60);
     return snapshot();
