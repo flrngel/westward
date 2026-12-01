@@ -146,6 +146,9 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
         ):
             label(max(X[0] + 0.5, min(x + 1, X[-1] - 7)), z + 0.5, actor["kind"].upper(), color)
     cv2.rectangle(canvas, pt(-0.99, 2.33), pt(0.99, -2.33), (224, 244, 243), -1)
+    for side in scene.get("occludedSides", {}):
+        x = -1.2 if side == "left" else 1.2
+        line([(x, -2.33), (x, 2.33)], (252, 176, 95), 3)
     cv2.fillConvexPoly(canvas, np.array([pt(0, 1.75), pt(-0.55, 0.65), pt(0.55, 0.65)]), (33, 67, 75))
     if choice == "yield":
         line([(-1.1, 2.7), (1.1, 2.7)], (255, 160, 103), 4)

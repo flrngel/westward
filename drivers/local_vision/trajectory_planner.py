@@ -146,6 +146,7 @@ class TrajectoryPlanner:
             self.lane_side, bias = 0, 0.0
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
         hazard = surround["cornerHazard"]
+        occluded_sides = surround.get("occludedSides", {})
         actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         junction = mapped_junction(route, grid)
@@ -227,10 +228,19 @@ class TrajectoryPlanner:
             and now - self.lane_change_time >= 6
             and not (controlled and light["aspect"] in ("red", "amber"))
         ):
-            sides = [0] if self.lane_side else ([-1, 1] if need_gap and not close_to_turn else [])
+            if self.lane_side:
+                # A through lane remains a valid route after an overtake.
+                # Returning merely because a timer expired can cut back into
+                # the same queue even with kilometres until the next turn.
+                lane_ends = lane_offset(options, self.lane_side, 55) is None
+                sides = [0] if need_gap or close_to_turn or lane_ends else []
+            else:
+                sides = [-1, 1] if need_gap and not close_to_turn else []
             for side in sides:
                 shift = lane_offset(options, side, 22)
                 if shift is None or abs(path_axes(lane, 0)[0] + shift) < 1.1:
+                    continue
+                if side and lane_offset(options, side, 55) is None:
                     continue
                 name = "change_right" if side > self.lane_side else "change_left"
                 self.lane_changes[name] = side
@@ -256,6 +266,8 @@ class TrajectoryPlanner:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
                 target = min(target, safe)
+            if occluded_sides and name != "yield":
+                target = math.copysign(min(abs(target), 1.15), target)
 
             def lateral(z):
                 if change:
@@ -279,6 +291,14 @@ class TrajectoryPlanner:
                 x = 0 if reverse else lateral(z)
                 heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
                 path.append([t, x, z, heading])
+                if name != "yield" and abs(z) < 4.5:
+                    # A side camera filled down to its lowest ray gives only
+                    # an upper bound on clearance. Check front AND tail swing.
+                    extent = 0.99 * abs(math.cos(heading)) + 2.33 * abs(math.sin(heading))
+                    if ("left" in occluded_sides and x - extent < -1.05) or (
+                        "right" in occluded_sides and x + extent > 1.05
+                    ):
+                        reason = "insufficient side clearance for steering"
                 if name == "yield" or reverse:
                     continue
                 nose = z + 2.33
@@ -415,6 +435,7 @@ class TrajectoryPlanner:
         return dict(
             schema="westward.road-scene.v2",
             map=vectors,
+            occludedSides=occluded_sides,
             road=nav["street"],
             location=location,
             lane=travel_lane,

@@ -55,8 +55,6 @@ def near_surfaces(name, image):
     result = []
     for code in np.flatnonzero(counts >= 320):
         bgr = np.median(thumb[ids == code], axis=0)
-        if np.ptp(bgr) < 20:
-            continue
         mask = (np.max(abs(thumb - bgr), axis=2) <= 14).astype(np.uint8)
         _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
         for i, (x, y, w, h, n) in enumerate(stats[1:], 1):
@@ -65,6 +63,10 @@ def near_surfaces(name, image):
             # Preserve the outer silhouette for accurate close-range geometry.
             # Textured pavement can share a paint colour, but lacks a flat face.
             if np.mean(texture[labels == i] < 5) < 0.50:
+                continue
+            lower_clip = np.count_nonzero(np.any(labels[-2:] == i, axis=0)) / 160
+            opaque_side = bool(name.endswith("pillar") and y < 36 and lower_clip > 0.24 and n > 1750)
+            if np.ptp(bgr) < 20 and not opaque_side:
                 continue
             points = []
             for u in range(x + 2, x + w - 2, 3):
@@ -78,7 +80,17 @@ def near_surfaces(name, image):
                 # intersection is an outer range estimate, including at the image edge.
                 near = min(points, key=clearance)
                 if clearance(near) < 3:
-                    result.append(dict(p=near, kind="surface", camera=name, score=0.5, color=bgr))
+                    result.append(
+                        dict(
+                            p=near,
+                            kind="surface",
+                            camera=name,
+                            score=0.5,
+                            color=bgr,
+                            opaqueSide=opaque_side,
+                            lowerCoverage=round(lower_clip, 2),
+                        )
+                    )
     return result
 
 
@@ -162,13 +174,28 @@ class SurroundScene:
         self.tracks = {}
         self.next_id = 1
         self.recent_hazard = None
+        self.covered_side = {"left": 0, "right": 0}
 
     def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=()):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
         origin = np.array([x, z])
-        groups = fuse(observations(cameras, detections))
+        hits = observations(cameras, detections)
+        side_visibility = {}
+        for side in self.covered_side:
+            view = side + "-pillar"
+            evidence = [h for h in hits if h["camera"] == view and h.get("opaqueSide")]
+            self.covered_side[side] = min(4, self.covered_side[side] + 1) if evidence else 0
+            if self.covered_side[side] >= 2:
+                nearest = min(evidence, key=lambda h: clearance(h["p"]))
+                side_visibility[side] = dict(
+                    view=view,
+                    source="upright surface clips the lower camera edge",
+                    groundRangeUpperBoundM=round(clearance(nearest["p"]), 2),
+                    bottomCoverage=nearest["lowerCoverage"],
+                )
+        groups = fuse(hits)
         lamps = lamp_components(cameras)
         # A long side can cover the right edge of one image and the left edge
         # of the next. Its two bottom-centre rays hit different parts of one
@@ -201,6 +228,13 @@ class SurroundScene:
                     g.update(p=p, weight=weight, boxes=boxes, views=g["views"] | other["views"], body=body)
                     groups[j] = None
         groups = [g for g in groups if g]
+        for g in groups:
+            if g["kind"] in VEHICLES:
+                if not g.get("body"):
+                    g["body"] = fit_body(
+                        g["kind"], g["p"], g["boxes"], RIG, semantic, road_heading(g["p"], roadbeds), lamps
+                    )
+                g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
         matches = []
         for tid, track in self.tracks.items():
@@ -208,6 +242,16 @@ class SurroundScene:
             pred = (track["pos"] + track["velocity"] * age - origin) @ rotation
             for j, g in enumerate(groups):
                 cost = gate(g, {**track, "p": pred})
+                # Bottom-centre rays hit different faces as a car passes a
+                # camera seam. Associate reconstructed body centres whenever
+                # both observations support an extent.
+                if track["worldCenter"] is not None and g.get("body") and compatible(g, track):
+                    predicted = (track["worldCenter"] + track["velocity"] * age - origin) @ rotation
+                    delta = np.asarray(g["body"]["center"]) - predicted
+                    radius = max(1, np.linalg.norm(predicted))
+                    along = delta @ predicted / radius
+                    across = (delta[0] * predicted[1] - delta[1] * predicted[0]) / radius
+                    cost = math.hypot(along / (1.8 + 0.07 * radius), across / (1.0 + 0.025 * radius))
                 if cost < 1.5:
                     matches.append((cost, tid, j))
         used, assigned = set(), {}
@@ -217,11 +261,17 @@ class SurroundScene:
                 assigned[j] = tid
         for j, group in enumerate(groups):
             pos = rotation @ group["p"] + origin
+            body = group.get("body")
+            world_center = rotation @ np.asarray(body["center"]) + origin if body else None
             if j in assigned:
                 track = self.tracks[assigned[j]]
                 dt = max(0.001, time - track["seen"])
                 innovation = pos - (track["pos"] + track["velocity"] * dt)
-                velocity = track["velocity"] + 0.26 * innovation / dt
+                if world_center is not None and track["worldCenter"] is not None:
+                    delta = world_center - (track["worldCenter"] + track["velocity"] * dt)
+                else:
+                    delta = innovation
+                velocity = track["velocity"] + 0.26 * delta / dt
                 pos = pos - 0.23 * innovation
                 velocity = np.clip(velocity, -36.0, 36.0)
                 seen_count = track["count"] + 1
@@ -244,26 +294,20 @@ class SurroundScene:
                 color=group["color"],
                 count=seen_count,
                 confirmed=confirmed,
-                body=group.get("body")
-                or fit_body(
-                    group["kind"],
-                    group["p"],
-                    group["boxes"],
-                    RIG,
-                    semantic,
-                    road_heading(group["p"], roadbeds),
-                    lamps,
-                )
-                if group["kind"] in VEHICLES
-                else None,
+                body=body,
+                worldCenter=world_center,
+                yawAtExposure=heading,
                 boxes=group["boxes"],
-                paint=paint_color(cameras, semantic, group["boxes"])
-                if semantic and group["kind"] in VEHICLES
-                else None,
+                paint=group.get("paint"),
             )
         rows, threats = [], []
         for tid, t in self.tracks.items():
             age = time - t["seen"]
+            if age > 0.001 and t["kind"] in VEHICLES and len(t["views"]) == 1:
+                if t["count"] < 3 and time - t["confirmed"] > 0.65:
+                    continue
+                if not t["body"] and age > 0.21:
+                    continue
             p = (t["pos"] + age * t["velocity"] - origin) @ rotation
             v = t["velocity"] @ rotation - [0, ego_speed]
             dx, dz = map(float, p)
@@ -315,8 +359,19 @@ class SurroundScene:
             row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
             if t["paint"] is not None:
                 row["paintRgb"] = t["paint"]
-            if age < 0.001 and t["body"] is not None:
-                row["body"] = t["body"]
+            if t["body"] is not None:
+                if age < 0.001:
+                    row["body"] = t["body"]
+                else:
+                    center = (t["worldCenter"] + age * t["velocity"] - origin) @ rotation
+                    row["body"] = {
+                        **t["body"],
+                        "center": np.round(center, 2).tolist(),
+                        "axisDeg": round(
+                            (t["body"]["axisDeg"] + math.degrees(t["yawAtExposure"] - heading)) % 180, 1
+                        ),
+                        "source": "last observed body, odometry prediction",
+                    }
                 if (
                     t["kind"] in ("bus", "truck")
                     and t["body"]["lengthM"] < 6
@@ -386,7 +441,11 @@ class SurroundScene:
         # reacquire the same body. Explain its old contact point with the newly
         # fitted footprint instead of drawing two collocated vehicles.
         bodies = [
-            r for r in rows if r.get("body", {}).get("cameraCount", 0) >= 2 and r["body"]["boxIoU"] >= 0.70
+            r
+            for r in rows
+            if r["ageS"] < 0.001
+            and r.get("body", {}).get("cameraCount", 0) >= 2
+            and r["body"]["boxIoU"] >= 0.70
         ]
         for stale in rows:
             if stale["ageS"] < 0.21 or len(stale["views"]) != 1 or stale["kind"] not in VEHICLES:
@@ -435,4 +494,6 @@ class SurroundScene:
         output = (local + [r for r in rows if r["id"] not in selected])[:48]
         if hazard and all(r["id"] != hazard["id"] for r in output):
             output[-1] = next(r for r in rows if r["id"] == hazard["id"])
-        return dict(tracks=output, trackedCount=len(rows), cornerHazard=hazard)
+        return dict(
+            tracks=output, trackedCount=len(rows), cornerHazard=hazard, occludedSides=side_visibility
+        )

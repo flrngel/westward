@@ -109,6 +109,7 @@ class SensorPolicy:
                     "rule",
                     "blockedForS",
                     "rearRoadSupport",
+                    "occludedSides",
                     "conflicts",
                 )
             },

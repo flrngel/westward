@@ -224,7 +224,11 @@ class SensorHarness:
         for view, detections in (("front-main", objects), ("front-wide", wide)):
             for obj in detections:
                 matched = next(
-                    (t for t in surround["tracks"] if t.get("imageBoxes", {}).get(view) == obj["imageBox"]),
+                    (
+                        t
+                        for t in surround["tracks"]
+                        if t["ageS"] == 0 and t.get("imageBoxes", {}).get(view) == obj["imageBox"]
+                    ),
                     None,
                 )
                 if not matched or "body" not in matched:
