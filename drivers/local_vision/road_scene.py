@@ -86,6 +86,8 @@ def visible_edges(name, labels):
 
 
 def footprint(track, vel, edges, used):
+    if "body" in track:
+        return track["body"]
     x, z = track["rightM"], track["forwardM"]
     pos = np.array([x, z])
     kind = track["kind"]
@@ -265,7 +267,7 @@ def mark_crossings(grid, direction):
     return crosswalk
 
 
-def lane_corridor(grid, route, speed):
+def lane_corridor(grid, route, speed, boundaries=()):
     """Fuse the pre-trip lane path with measured paint or curb on each cross-section."""
     s0 = route.station
     lane = []
@@ -278,6 +280,20 @@ def lane_corridor(grid, route, speed):
         sides = []
         for sign in (-1, 1):
             dist = (X - x) * sign
+            registered = []
+            for line in boundaries:
+                if not line["evidence"]:
+                    continue
+                (ax, az), (bx, bz) = line["points"]
+                if min(az, bz) <= z <= max(az, bz) and abs(bz - az) > abs(bx - ax):
+                    side = ax + (bx - ax) * (z - az) / (bz - az)
+                    if 0.75 < (side - x) * sign < 2.6:
+                        registered.append(side)
+            if registered:
+                sides.append(
+                    (min(registered, key=lambda v: abs(v - x - sign * 1.7)), "registered boundary")
+                )
+                continue
             idx = np.flatnonzero((dist > 0.65) & (dist < 3.1) & np.isin(row, [WHITE, YELLOW, WALK]))
             if idx.size:
                 j = idx[np.argmin(np.abs(dist[idx] - 1.7))]

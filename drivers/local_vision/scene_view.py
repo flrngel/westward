@@ -1,10 +1,9 @@
 """Render exactly the reconstructed road evidence used by the driving policy."""
 
-
 import cv2
 import numpy as np
 
-from .road_scene import CELL, X, Z
+from .road_scene import CELL, GROUND, WALK, X, Z
 
 # RGB. Unknown space stays dark; foreground occlusion is distinct from pavement.
 COLORS = np.array(
@@ -31,13 +30,48 @@ def draw_scene(grid, scene, choice=None):
     def line(points, color, width=1):
         if len(points) > 1:
             cv2.polylines(
-                canvas, [np.array([pt(x, z) for x, z in points], np.int32)], False, color, width, cv2.LINE_AA
+                canvas,
+                [np.array([pt(x, z) for x, z in points], np.int32)],
+                False,
+                color,
+                width,
+                cv2.LINE_AA,
             )
 
     def label(x, z, msg, color):
         cv2.putText(canvas, msg, pt(x, z), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (14, 20, 26), 3, cv2.LINE_AA)
         cv2.putText(canvas, msg, pt(x, z), cv2.FONT_HERSHEY_SIMPLEX, 0.38, color, 1, cv2.LINE_AA)
 
+    evidence = scene.get("map")
+    if evidence:
+        # Vector roadbed is an explicit navigation prior. Absence of a live
+        # ground return never promotes an occluded cell to traversable space.
+        palette = np.zeros_like(canvas)
+        palette[:] = (24, 34, 41)
+        for bed in evidence["roadbeds"]:
+            cv2.fillConvexPoly(palette, np.array([pt(*p) for p in bed], np.int32), (51, 64, 72))
+        visible = cv2.resize(
+            np.isin(grid, [*GROUND, WALK]).astype(np.uint8),
+            canvas.shape[1::-1],
+            interpolation=cv2.INTER_NEAREST,
+        ).astype(bool)
+        canvas = np.where(visible[:, :, None], canvas, palette)
+        for boundary in evidence["boundaries"]:
+            a, b = np.array(boundary["points"])
+            length = np.linalg.norm(b - a)
+            if length < 0.05:
+                continue
+            unit = (b - a) / length
+            color = (218, 177, 83) if boundary["kind"] == "median" else (149, 167, 173)
+            for d in np.arange(0, length, 1.7):
+                line([a + unit * d, a + unit * min(length, d + 0.85)], color, 1)
+            for p in boundary["evidence"]:
+                p = np.array(p)
+                line(
+                    [p - unit * 0.54, p + unit * 0.54],
+                    (255, 213, 100) if boundary["kind"] == "median" else (231, 242, 239),
+                    2,
+                )
     for arm in (scene["junction"] or {}).get("arms", []):
         a, b = np.array(arm["start"]), np.array(arm["end"])
         for t in np.arange(0, 1, 0.19):
@@ -46,7 +80,7 @@ def draw_scene(grid, scene, choice=None):
         for a, b in zip(scene["lane"], scene["lane"][1:]):
             if a[i + 2] != "route prior" and b[i + 2] != "route prior":
                 line([(a[i], a[1]), (b[i], b[1])], (200, 196, 152), 1)
-    line([(p[0], p[1]) for p in scene["lane"]], (111, 156, 182), 1)
+    line([(p[0], p[1]) for p in scene["lane"]], (114, 191, 191), 2)
     plan = next((p for p in scene["plans"] if p["name"] == choice), None)
     if plan and choice not in ("yield", "back_off"):
         line([(x, z) for _, x, z in plan["timed"]], (76, 247, 181), 4)
@@ -93,4 +127,6 @@ def draw_scene(grid, scene, choice=None):
     cv2.fillConvexPoly(canvas, np.array([pt(0, 1.75), pt(-0.55, 0.65), pt(0.55, 0.65)]), (33, 67, 75))
     if choice == "yield":
         line([(-1.1, 2.7), (1.1, 2.7)], (255, 160, 103), 4)
+    line([(-13, -8.3), (-8, -8.3)], (212, 226, 229), 2)
+    label(-13, -7.8, "5 m", (212, 226, 229))
     return canvas

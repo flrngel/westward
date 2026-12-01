@@ -125,11 +125,11 @@ class TrajectoryPlanner:
         self.last_retreat_station = data.get("lastRetreatStation")
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
 
-    def plan(self, raw, route, grid, crossing, edges, now, queue_hold):
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
-        lane = lane_corridor(grid, route, speed)
+        lane = lane_corridor(grid, route, speed, vectors["boundaries"])
         hazard = surround["cornerHazard"]
         actors = relate_tracks(surround["tracks"], lane, crossing, vehicle, hazard, edges)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
@@ -278,12 +278,16 @@ class TrajectoryPlanner:
                     if abs(speed) > 0.08 and vehicle["gear"] != "R":
                         reason = "brake before shifting"
                     if any(
-                        a["kind"] in ("pedestrian", "bicycle") and abs(a["at"][0]) < 3 and -9 < a["at"][1] < 2
+                        a["kind"] in ("pedestrian", "bicycle")
+                        and abs(a["at"][0]) < 3
+                        and -9 < a["at"][1] < 2
                         for a in actors
                     ):
                         reason = "vulnerable road user near reverse path"
                     if any(
-                        cell_at(grid, x, z) == CROSSWALK for x in (-0.85, 0, 0.85) for z in (-3.6, -4.2, -5.0)
+                        cell_at(grid, x, z) == CROSSWALK
+                        for x in (-0.85, 0, 0.85)
+                        for z in (-3.6, -4.2, -5.0)
                     ):
                         reason = "crosswalk behind car"
             proposals.append(
@@ -347,13 +351,16 @@ class TrajectoryPlanner:
             if visible >= 4 and creep["allowed"]:
                 creep.update(allowed=False, reason="travel lane visible")
         return dict(
-            schema="westward.road-scene.v1",
+            schema="westward.road-scene.v2",
+            map=vectors,
             road=nav["street"],
             location=location,
             lane=lane,
             junction=junction,
             crosswalk=crossing,
-            signal=dict(observed=light["aspect"] if light else None, mappedLineM=line, associated=controlled),
+            signal=dict(
+                observed=light["aspect"] if light else None, mappedLineM=line, associated=controlled
+            ),
             actors=actors,
             rule=rule,
             blockedForS=round(wait, 1),

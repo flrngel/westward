@@ -53,7 +53,8 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason) 
   text(policy.scene.road, 1044, 70, 27, '#f3f6f7', 650, 530);
   const junction = policy.scene.junction;
   text(
-    junction ? 'Intersection · ' + junction.streets.join(' / ') : policy.scene.location,
+    junction ? junction.streets.join(' / ') + '  ·  ' + Math.round(Math.abs(junction.distanceM)) +
+      (junction.distanceM < 0 ? ' m behind' : ' m ahead') : policy.scene.location,
     1044,
     98,
     16,
@@ -67,10 +68,10 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason) 
   text('FRONT', 1055, 141, 12, '#c7d9db');
   text('REAR', 1055, 671, 12, '#c7d9db');
   const legend = [
-    ['#4c5963', 'Road'],
-    ['#706761', 'Sidewalk'],
-    ['#e0b94e', 'Yellow line'],
-    ['#2e353f', 'Occluded'],
+    ['#4c5963', 'Visible road'],
+    ['#334048', 'Mapped road'],
+    ['#e7f2ef', 'Seen line'],
+    ['#95a7ad', 'Map prior'],
   ];
   let lx = 1047;
   for (const [color, name] of legend) {

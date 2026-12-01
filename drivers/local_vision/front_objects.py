@@ -130,6 +130,7 @@ class FrontObjects:
                 objects.append(
                     dict(
                         kind=CLASSES[label],
+                        imageBox=[round(float(v) / 2, 2) for v in (x, y, w, h)],
                         gapM=round(max(0.0, depth - 1.67), 2),
                         rightM=round(offset, 2),
                         inPath=bool(in_path),

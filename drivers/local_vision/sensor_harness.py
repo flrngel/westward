@@ -7,9 +7,12 @@ import cv2
 import numpy as np
 
 from .front_objects import FrontObjects
+from .camera_box import forward_clearance
 from .surround_scene import SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
+from .road_scene import RoadSurface
+from .local_map import LocalRoadMap
 
 DT = 1 / 60
 SENSOR_KEYS = {
@@ -157,6 +160,8 @@ class RouteEstimate:
 class SensorHarness:
     def __init__(self, itinerary):
         self.route = RouteEstimate(itinerary)
+        self.surface = RoadSurface()
+        self.local_map = LocalRoadMap(itinerary.get("mapWays", []))
         self.cameras = {}
         self.boxes = {}
         self.vision = RoadPerception()
@@ -200,6 +205,22 @@ class SensorHarness:
             signal = wide_signal
         elif wide_signal and signal["aspect"] != wide_signal["aspect"]:
             signal = None
+        for view, detections in (("front-main", objects), ("front-wide", wide)):
+            for obj in detections:
+                matched = next(
+                    (t for t in surround["tracks"] if t.get("imageBoxes", {}).get(view) == obj["imageBox"]),
+                    None,
+                )
+                if not matched:
+                    continue
+                body = matched["body"]
+                if body["boxIoU"] < 0.68 or body["cameraCount"] < 2:
+                    continue
+                gap = forward_clearance(body)
+                obj.update(monocularGapM=obj["gapM"], trackId=matched["id"], inPath=gap is not None)
+                if gap is not None:
+                    obj["gapM"] = rounded(gap)
+            detections.sort(key=lambda obj: obj["gapM"])
         wide_lead = next((o for o in wide if o["inPath"] and o["gapM"] < 18), None)
         # Repeated broad, light bands in the near field are crosswalk paint.
         # They may sit directly under the bumper without being an upright object.
@@ -236,6 +257,9 @@ class SensorHarness:
             gap, lead_speed = coast_gap, 0.0
         closing = None if lead_speed is None else speed - lead_speed
         ttc = gap / closing if gap is not None and closing is not None and closing > 0.25 else None
+        navigation = self.route.observe(speed)
+        self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes)
+        self.vectors = self.local_map.update(self.ground, self.route, self.time)
         return dict(
             vehicle={**bus, "speedMph": rounded(speed / MPS_PER_MPH)},
             vision=dict(
@@ -259,5 +283,5 @@ class SensorHarness:
                 ),
             ),
             surround=surround,
-            routeEstimate=self.route.observe(speed),
+            routeEstimate=navigation,
         )

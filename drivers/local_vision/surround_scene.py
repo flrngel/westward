@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .front_objects import CLASSES
+from .camera_box import fit_body
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -90,7 +91,16 @@ def observations(cameras, detections):
                 continue
             p = ground_point(name, width, np.clip(x + w / 2, 0, width - 1), min(y + h, height - 1))
             if p is not None and np.linalg.norm(p) <= 55:
-                hits.append(dict(p=p, kind=CLASSES[label], camera=name, score=score, color=None))
+                hits.append(
+                    dict(
+                        p=p,
+                        kind=CLASSES[label],
+                        camera=name,
+                        score=score,
+                        color=None,
+                        box=[round(float(v) * 320 / width, 2) for v in (x, y, w, h)],
+                    )
+                )
         if name in ("front-wide", "left-pillar", "right-pillar"):
             hits.extend(near_surfaces(name, cameras[name]))
     return hits
@@ -125,7 +135,14 @@ def fuse(hits):
             if d < cost:
                 best, cost = group, d
         if best is None:
-            groups.append({**hit, "views": {hit["camera"]}, "weight": hit["score"]})
+            groups.append(
+                {
+                    **hit,
+                    "views": {hit["camera"]},
+                    "weight": hit["score"],
+                    "boxes": {hit["camera"]: (hit["box"], hit["score"])} if "box" in hit else {},
+                }
+            )
         else:
             weight = best["weight"] + hit["score"]
             if hit["kind"] == "surface":
@@ -133,6 +150,8 @@ def fuse(hits):
             else:
                 best["p"] = (best["p"] * best["weight"] + hit["p"] * hit["score"]) / weight
             best["views"].add(hit["camera"])
+            if "box" in hit:
+                best["boxes"][hit["camera"]] = (hit["box"], hit["score"])
             best["weight"] = weight
     return groups
 
@@ -192,6 +211,10 @@ class SurroundScene:
                 color=group["color"],
                 count=seen_count,
                 confirmed=confirmed,
+                body=fit_body(group["kind"], group["p"], group["boxes"], RIG)
+                if group["kind"] in VEHICLES
+                else None,
+                boxes=group["boxes"],
             )
         rows, threats = [], []
         for tid, t in self.tracks.items():
@@ -244,6 +267,9 @@ class SurroundScene:
                 ageS=round(age, 2),
             )
             rows.append(row)
+            if age < 0.001 and t["body"] is not None:
+                row["body"] = t["body"]
+                row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
             if danger or crossing:
                 threats.append(
                     dict(

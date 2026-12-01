@@ -15,7 +15,7 @@ from .cruise import MPS_PER_MPH
 from .sensor_harness import SensorHarness
 from .memory_pressure import require_headroom
 
-from .road_scene import CODES, RoadSurface
+from .road_scene import CODES
 from .trajectory_planner import DESCRIPTIONS, TrajectoryPlanner
 from .scene_view import draw_scene
 
@@ -36,7 +36,6 @@ class SensorPolicy:
         mx.set_cache_limit(128 * 1024**2)
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
-        self.surface = RoadSurface()
         self.planner = TrajectoryPlanner()
         path = snapshot_download(
             MODEL,
@@ -56,17 +55,23 @@ class SensorPolicy:
             max(0.0, speed),
             max(0.0, speed - closing) if closing is not None else 0.0,
         )
-        grid, crossing, edges = self.surface.reconstruct(
-            self.harness.cameras, vision["crosswalkPaint"], self.harness.boxes
-        )
+        grid, crossing, edges = self.harness.ground, self.harness.crossing, self.harness.edges
         scene = self.planner.plan(
-            packet, self.harness.route, grid, crossing, edges, self.harness.time, self.queue_hold
+            packet,
+            self.harness.route,
+            grid,
+            crossing,
+            edges,
+            self.harness.time,
+            self.queue_hold,
+            self.harness.vectors,
         )
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
         inputs = {
             "task": "Drive toward Nike. Left image: synchronized cameras. Right image: ego-forward camera-derived road "
-            "surface. Gray is pavement, taupe sidewalk, dark is unknown or occluded. Select a feasible trajectory. "
+            "map. Bright lane marks are camera observations; dotted boundaries are pre-trip map priors. "
+            "A dark mapped lane may be occluded. Select a feasible trajectory. "
             "A sustained stationary vehicle across the front can be given room if the rear path is verified.",
             "vehicle": vehicle,
             "navigation": nav,
@@ -98,6 +103,9 @@ class SensorPolicy:
                     "rightSource",
                 ],
                 "sections": scene["lane"][::2],
+                "boundaries": [
+                    {k: v for k, v in b.items() if k != "evidence"} for b in scene["map"]["boundaries"]
+                ],
             },
             "forecastFrame": "Fixed at the current ego pose. Positions are [right m, forward m]. "
             "Actor forecasts and ego trajectory samples correspond to 1, 2 and 3 seconds.",
