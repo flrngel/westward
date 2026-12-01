@@ -1,0 +1,59 @@
+"""Evaluate a lane change against the pre-trip lane permissions and live camera observations."""
+
+import math
+
+from .road_scene import GROUND, WALK, YELLOW, cell_at, path_axes
+
+
+def lane_offset(options, side, reach):
+    if not side:
+        return 0.0
+    pieces = [p for p in options if p["range"][1] > 0.05 and p["range"][0] < reach]
+    if not pieces or any(side not in p["shifts"] for p in pieces) or pieces[-1]["range"][1] < reach:
+        return None
+    return side * min(p["pitch"] for p in pieces)
+
+
+def approach_x(lane, z, offset, speed):
+    # A lane change starts from the actual ego centre and heading. Replan the
+    # remaining displacement as the vehicle moves laterally.
+    center = path_axes(lane, z)[0] + offset
+    reach = max(6.0, min(24.0, 7.0 + 1.0 * abs(speed)), 4.0 * abs(path_axes(lane, 0)[0] + offset))
+    u = min(1.0, max(0.0, z / reach))
+    return center * u * u * (3.0 - 2.0 * u)
+
+
+def check_change(lane, offset, grid, actors, speed, forecast_intersection):
+    ahead = max(15.0, min(26.0, 10.0 + abs(speed)))
+    # Sightline from side/repeater views must cover the receiving lane.
+    # Several metres further ahead may be hidden by the very car being passed.
+    ground = 0
+    for z in (3, 5, 7, 9, 12):
+        x = path_axes(lane, z)[0] + offset
+        samples = [cell_at(grid, x + dx, z) for dx in (-0.75, 0, 0.75)]
+        if WALK in samples or YELLOW in samples:
+            return "protected lane boundary"
+        ground += all(c in GROUND for c in samples)
+    if ground < 3:
+        return "adjacent lane unverified"
+    target = path_axes(lane, 0)[0] + offset
+    if sum(cell_at(grid, target + dx, z) in GROUND for dx in (-0.6, 0, 0.6) for z in (-5, -7)) < 3:
+        return "rear visibility insufficient"
+    for a in actors:
+        x, z = a["at"]
+        if abs(x - target) > 2.35 or not -20 < z < 3:
+            continue
+        closing = (a["forecast"][0][1] - z - speed) if a["forecast"] else 0
+        if z > -7 - max(0.0, closing) * 2.2:
+            return "vehicle in adjacent gap"
+    sweep = []
+    for i in range(1, 19):
+        z = ahead * i / 18
+        x = approach_x(lane, z, offset, speed)
+        tangent = math.atan2(approach_x(lane, z + 0.5, offset, speed) - x, 0.5)
+        if any(cell_at(grid, x + dx, z) in (WALK, YELLOW) for dx in (-0.92, 0, 0.92)):
+            return "protected lane boundary"
+        sweep.append([min(3.0, z / max(2.0, speed)), x, z, tangent])
+    if forecast_intersection(sweep, actors):
+        return "lane change path occupied"
+    return None

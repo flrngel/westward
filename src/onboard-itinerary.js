@@ -1,6 +1,6 @@
 // Static route points relative to the named start. Construct at trip planning time.
 import {speedLimit} from './road-utils.js';
-import {laneCount,roadLayout} from './road-profile.js';
+import {allowedLanes,laneCount,roadLayout} from './road-profile.js';
 import {streetName} from './navigation.js';
 import {routePoint,routeStations} from './route-geometry.js';
 
@@ -54,7 +54,9 @@ export function onboardItinerary(route,start){
         s.left&&s.right&&(i===s.left||i===s.left+s.center)?'median':'divider';
       offsets.push([direction*(s.lo+i*s.pitch),kind]);
     }
-    mapWays.push({range:[fromStation,points.at(-1)?.[0]??fromStation],
+    const legal=allowedLanes(edge),part=route.geometry[index];
+    const shifts=part.from===part.to?[-1,1].filter(side=>legal.includes(part.from+side)):[];
+    mapWays.push({pitch:s.pitch,shifts,range:[fromStation,points.at(-1)?.[0]??fromStation],
       start:local(edge.a.x,edge.a.z),end:local(edge.b.x,edge.b.z),offsets});
   }
   return {points,lights,junctions,mapWays};

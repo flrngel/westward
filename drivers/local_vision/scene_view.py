@@ -50,6 +50,16 @@ def draw_scene(grid, scene, choice=None):
         palette[:] = (24, 34, 41)
         for bed in evidence["roadbeds"]:
             cv2.fillConvexPoly(palette, np.array([pt(*p) for p in bed], np.int32), (51, 64, 72))
+        for arm in (scene.get("junction") or {}).get("arms", []):
+            a, b = np.asarray(arm["start"]), np.asarray(arm["end"])
+            delta = b - a
+            distance = np.linalg.norm(delta)
+            if distance < 1:
+                continue
+            normal = np.array([delta[1], -delta[0]]) / distance
+            half = 1.6 * max(1, arm["inLanes"] + arm["outLanes"])
+            poly = [a - normal * half, b - normal * half, b + normal * half, a + normal * half]
+            cv2.fillConvexPoly(palette, np.array([pt(*v) for v in poly], np.int32), (51, 64, 72))
         visible = cv2.resize(
             np.isin(grid, [*GROUND, WALK]).astype(np.uint8),
             canvas.shape[1::-1],
@@ -72,6 +82,8 @@ def draw_scene(grid, scene, choice=None):
                     (255, 213, 100) if boundary["kind"] == "median" else (231, 242, 239),
                     2,
                 )
+        for mark in evidence.get("markings", []):
+            line(mark["points"], (247, 207, 93) if mark["kind"] == "yellow" else (223, 235, 233), 2)
     for arm in (scene["junction"] or {}).get("arms", []):
         a, b = np.array(arm["start"]), np.array(arm["end"])
         for t in np.arange(0, 1, 0.19):

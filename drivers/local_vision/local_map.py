@@ -40,12 +40,19 @@ class LocalRoadMap:
         s, c = math.sin(route.heading), math.cos(route.heading)
         origin = np.array([route.x, route.z])
         rotation = np.array([[c, s], [-s, c]])
-        result, roadbeds = [], []
+        result, roadbeds, options = [], [], []
         start = self.ends.searchsorted(route.station - 42)
         end = self.ends.searchsorted(route.station + 45) + 1
         for way in self.ways[start:end]:
             if way["range"][0] > route.station + 45:
                 break
+            options.append(
+                dict(
+                    range=[round(s - route.station, 2) for s in way["range"]],
+                    shifts=way.get("shifts", []),
+                    pitch=way.get("pitch", 3.2),
+                )
+            )
             a, b = (np.asarray(way[k]) - origin for k in ("start", "end"))
             a, b = a @ rotation, b @ rotation
             length = np.linalg.norm(b - a)
@@ -112,4 +119,4 @@ class LocalRoadMap:
                         evidence=np.round(points[observed], 2).tolist(),
                     )
                 )
-        return dict(boundaries=result, roadbeds=roadbeds)
+        return dict(boundaries=result, roadbeds=roadbeds, laneOptions=options)

@@ -8,6 +8,7 @@ import numpy as np
 
 from .front_objects import FrontObjects
 from .camera_box import forward_clearance
+from .camera_signal import small_signal
 from .surround_scene import SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
@@ -189,6 +190,14 @@ class SensorHarness:
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
         boxes = self.detector.detect_views(cameras)
+        # Repeated broad, light bands in the near field are crosswalk paint.
+        # They may sit directly under the bumper without being an upright object.
+        band = front[210:358:4]
+        gray_paint = (band.min(axis=2) > 142) & (np.ptp(band, axis=2) < 38)
+        bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
+        crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
+        self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes)
+        boxes = self.surface.boxes
         self.boxes = boxes
         objects, signal = self.detector.forward_ranges(front, boxes["front-main"])
         wide, wide_signal = self.detector.forward_ranges(
@@ -200,8 +209,11 @@ class SensorHarness:
             (self.route.x, self.route.z, self.route.heading),
             self.time,
             bus["wheelSpeedMps"],
+            self.surface.semantic,
         )
-        if signal is None:
+        if signal is None and wide_signal is None:
+            signal = small_signal(cameras)
+        elif signal is None:
             signal = wide_signal
         elif wide_signal and signal["aspect"] != wide_signal["aspect"]:
             signal = None
@@ -222,12 +234,6 @@ class SensorHarness:
                     obj["gapM"] = rounded(gap)
             detections.sort(key=lambda obj: obj["gapM"])
         wide_lead = next((o for o in wide if o["inPath"] and o["gapM"] < 18), None)
-        # Repeated broad, light bands in the near field are crosswalk paint.
-        # They may sit directly under the bumper without being an upright object.
-        band = front[210:358:4]
-        gray_paint = (band.min(axis=2) > 142) & (np.ptp(band, axis=2) < 38)
-        bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
-        crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
         lead = next((obj for obj in objects if obj["inPath"]), None)
         sources = {
             k: v
@@ -258,8 +264,8 @@ class SensorHarness:
         closing = None if lead_speed is None else speed - lead_speed
         ttc = gap / closing if gap is not None and closing is not None and closing > 0.25 else None
         navigation = self.route.observe(speed)
-        self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes)
         self.vectors = self.local_map.update(self.ground, self.route, self.time)
+        self.vectors["markings"] = self.surface.markings
         return dict(
             vehicle={**bus, "speedMph": rounded(speed / MPS_PER_MPH)},
             vision=dict(

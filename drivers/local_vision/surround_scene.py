@@ -162,7 +162,7 @@ class SurroundScene:
         self.next_id = 1
         self.recent_hazard = None
 
-    def update(self, cameras, detections, pose, time, ego_speed):
+    def update(self, cameras, detections, pose, time, ego_speed, semantic=None):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
@@ -211,7 +211,7 @@ class SurroundScene:
                 color=group["color"],
                 count=seen_count,
                 confirmed=confirmed,
-                body=fit_body(group["kind"], group["p"], group["boxes"], RIG)
+                body=fit_body(group["kind"], group["p"], group["boxes"], RIG, semantic)
                 if group["kind"] in VEHICLES
                 else None,
                 boxes=group["boxes"],
@@ -269,6 +269,9 @@ class SurroundScene:
             rows.append(row)
             if age < 0.001 and t["body"] is not None:
                 row["body"] = t["body"]
+                if t["kind"] == "bus" and t["body"]["lengthM"] < 6 and t["body"]["cameraCount"] >= 2:
+                    row["detectorClass"] = "bus"
+                    row["kind"] = "car" if t["body"]["lengthM"] < 5 else "truck"
                 row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
             if danger or crossing:
                 threats.append(
@@ -307,6 +310,26 @@ class SurroundScene:
                         views=surface["views"],
                         ageS=surface["ageS"],
                     )
+        # A single-view track can coast briefly while the three front cameras
+        # reacquire the same body. Explain its old contact point with the newly
+        # fitted footprint instead of drawing two collocated vehicles.
+        bodies = [
+            r for r in rows if r.get("body", {}).get("cameraCount", 0) >= 2 and r["body"]["boxIoU"] >= 0.70
+        ]
+        for stale in rows:
+            if stale["ageS"] < 0.21 or len(stale["views"]) != 1 or stale["kind"] not in VEHICLES:
+                continue
+            for fresh in bodies:
+                if stale["views"][0] not in fresh["views"] or stale["kind"] != fresh["kind"]:
+                    continue
+                body = fresh["body"]
+                dx, dz = np.array([stale["rightM"], stale["forwardM"]]) - body["center"]
+                angle = math.radians(body["axisDeg"])
+                side = dx * math.cos(angle) - dz * math.sin(angle)
+                along = dx * math.sin(angle) + dz * math.cos(angle)
+                if abs(side) <= body["widthM"] / 2 + 0.15 and abs(along) <= body["lengthM"] / 2 + 0.15:
+                    merged[stale["id"]] = fresh
+                    break
         for warning in threats:
             target = merged.get(warning["id"])
             if target:

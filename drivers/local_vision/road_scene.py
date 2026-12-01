@@ -8,6 +8,8 @@ import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
 from .surround_scene import RIG, ground_point
+from .lane_paint import camera_markings
+from .vehicle_masks import refine_vehicles
 
 SURFACE_MODEL = "Xenova/segformer-b0-finetuned-cityscapes-1024-1024"
 SURFACE_REVISION = "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048"
@@ -167,6 +169,9 @@ class RoadSurface:
 
     def reconstruct(self, cameras, crosswalk_paint, boxes):
         edges = []
+        strokes = []
+        self.boxes = {}
+        self.semantic = {}
         confidence = np.zeros(XX.shape, np.float32)
         grid = np.zeros(XX.shape, np.uint8)
         for name, (u, v, weight) in self.pixels.items():
@@ -178,10 +183,16 @@ class RoadSurface:
             logits = self.net.run(None, {"pixel_values": image.transpose(2, 0, 1)[None]})[0][0]
             ids = logits.argmax(axis=0)
             prob = 1 / np.exp(logits - logits.max(axis=0)).sum(axis=0)
+            semantic = cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
+            self.semantic[name] = semantic
+            self.boxes[name] = refine_vehicles(boxes[name], semantic, name)
             edges.extend(
                 visible_edges(
                     name, cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
                 )
+            )
+            strokes.extend(
+                camera_markings(name, cameras[name], (ids == 0) & (prob >= 0.48), self.boxes[name])
             )
             labels = np.full(ids.shape, OCCLUDED, np.uint8)
             labels[ids == 0] = ROAD
@@ -202,13 +213,13 @@ class RoadSurface:
             # this simulator. A supported foreground box occludes the road
             # underneath its interior; its colour cannot become a lane marking.
             factor = 0.5 if name in ("front-main", "front-wide") else 1.0
-            for (bx, by, bw, bh), category, confidence_score in boxes[name]:
+            for (bx, by, bw, bh), category, confidence_score in self.boxes[name]:
                 if category not in (0, 1, 2, 3, 5, 7) or confidence_score < 0.45:
                     continue
-                x0 = max(0, round((bx + 0.06 * bw) * factor))
-                x1 = min(320, round((bx + 0.94 * bw) * factor))
+                x0 = max(0, round((bx + 0.01 * bw) * factor))
+                x1 = min(320, round((bx + 0.99 * bw) * factor))
                 y0 = max(0, round((by + 0.09 * bh) * factor))
-                y1 = min(180, round((by + 0.94 * bh) * factor))
+                y1 = min(180, round((by + 1.0 * bh) * factor))
                 labels[y0:y1, x0:x1] = OCCLUDED
             observation = labels[v, u]
             score = weight * cv2.resize(prob, (320, 180))[v, u]
@@ -229,6 +240,16 @@ class RoadSurface:
         stripes = np.diff(np.pad(gray, ((0, 0), (1, 1))), axis=1).sum(axis=1)
         if np.count_nonzero((gray.mean(axis=1) > 0.20) & (stripes >= 6)) >= 3:
             mark_crossings(grid, -1)
+        # Sample coordinates alone can miss a ten-centimetre divider or
+        # stretch a bright body into "paint". Keep vector-supported paint.
+        grid[np.isin(grid, [WHITE, YELLOW])] = ROAD
+        marks = np.zeros_like(grid)
+        for stroke in strokes:
+            a, b = [(round(x / CELL + 47.5), round(111.5 - z / CELL)) for x, z in stroke["points"]]
+            cv2.line(marks, a, b, YELLOW if stroke["kind"] == "yellow" else WHITE, 1)
+        visible = (grid == ROAD) & (marks != 0)
+        grid[visible] = marks[visible]
+        self.markings = strokes
         return grid, crosswalk, edges
 
 

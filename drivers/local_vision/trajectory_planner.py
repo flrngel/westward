@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
+from .lane_change import approach_x, check_change, lane_offset
 from .road_scene import (
     CROSSWALK,
     GROUND,
@@ -19,6 +20,8 @@ from .road_scene import (
 
 DESCRIPTIONS = {
     "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
+    "change_left": "Enter the verified adjacent left lane to pass slow traffic or rejoin the navigation lane.",
+    "change_right": "Enter the verified adjacent right lane to pass slow traffic or rejoin the navigation lane.",
     "follow": "Match a lead road user's pace and preserve stopping distance.",
     "creep": "Advance slowly to improve visibility while keeping room to stop.",
     "ease_left": "Move gently left within the current lane to give right-side traffic space.",
@@ -103,6 +106,9 @@ def forecast_intersection(path, actors):
 
 class TrajectoryPlanner:
     def __init__(self):
+        self.lane_side = 0
+        self.lane_change_time = -1000.0
+        self.lane_changes = {}
         self.blocked_since = None
         self.retreat_station = None
         self.last_retreat = -1000.0
@@ -111,6 +117,8 @@ class TrajectoryPlanner:
 
     def state(self):
         return dict(
+            laneSide=self.lane_side,
+            laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
             retreatStation=self.retreat_station,
             lastRetreat=self.last_retreat,
@@ -119,6 +127,8 @@ class TrajectoryPlanner:
         )
 
     def restore(self, data):
+        self.lane_side = data.get("laneSide", 0)
+        self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
         self.retreat_station = data["retreatStation"]
         self.last_retreat = data["lastRetreat"]
@@ -192,11 +202,39 @@ class TrajectoryPlanner:
             and (self.last_retreat_station is None or nav["stationM"] > self.last_retreat_station + 3)
             and not (controlled and light["aspect"] in ("red", "amber"))
         )
+        options = vectors.get("laneOptions", [])
+        # The itinerary describes legal neighbouring lanes before departure.
+        # Use a short remaining section to return toward the navigation lane.
+        bias = lane_offset(options, self.lane_side, 6)
+        if bias is None:
+            self.lane_side, bias = 0, 0.0
+        self.lane_changes.clear()
         choices = [("yield", 0.0, 0.0), ("proceed", cap, 0.0), ("creep", min(1.25, cap), 0.0)]
         if gap is not None:
             choices.append(("follow", safe, 0.0))
         if block:
             choices.extend([("ease_left", min(1.1, cap), -0.42), ("ease_right", min(1.1, cap), 0.42)])
+        upcoming = nav.get("nextTurn")
+        close_to_turn = upcoming is not None and upcoming["distanceM"] < 55
+        need_gap = gap is not None and gap < 27 and lead_speed < 6 and speed < 10
+        room_to_change = (
+            not crossing
+            and (line is None or line > 18)
+            and (junction is None or not -6 < junction["distanceM"] < 18)
+        )
+        if (
+            room_to_change
+            and now - self.lane_change_time >= 6
+            and not (controlled and light["aspect"] in ("red", "amber"))
+        ):
+            sides = [0] if self.lane_side else ([-1, 1] if need_gap and not close_to_turn else [])
+            for side in sides:
+                shift = lane_offset(options, side, 22)
+                if shift is None or abs(path_axes(lane, 0)[0] + shift) < 1.1:
+                    continue
+                name = "change_right" if side > self.lane_side else "change_left"
+                self.lane_changes[name] = side
+                choices.append((name, min(3.4, cap), 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -0.5, 0.0))
         proposals = []
@@ -205,12 +243,29 @@ class TrajectoryPlanner:
             collision = None
             flanks = set()
             reverse = name == "back_off"
-            if name != "yield" and not reverse:
+            change = name in self.lane_changes
+            aim = lane_offset(options, self.lane_changes[name], 22) if change else bias
+            shifting_lane = bool(
+                change
+                or ((bias or now - self.lane_change_time < 18) and abs(path_axes(lane, 0)[0] + bias) > 0.8)
+            )
+            if shifting_lane and not reverse and name != "yield":
+                reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
+                target = min(target, 3.4)
+                if controlled and light["aspect"] in ("red", "amber"):
+                    target = min(target, safe)
+            elif name != "yield" and not reverse:
                 target = min(target, safe)
+
+            def lateral(z):
+                if shifting_lane or bias or abs(path_axes(lane, 0)[0]) > 0.8:
+                    return approach_x(lane, z, aim + offset, speed)
+                return xy(path_axes(lane, z)[0], offset, z)[0]
+
             path = []
             d = 0.0
             v = abs(speed)
-            preview = [xy(path_axes(lane, z)[0], offset, z) for z in (0, 2, 4, 6, 9, 12, 16, 20, 25, 30)]
+            preview = [[round(lateral(z), 2), z] for z in (0, 2, 4, 6, 9, 12, 16, 20, 25, 30)]
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
@@ -219,8 +274,8 @@ class TrajectoryPlanner:
                 v = vnew
                 z = -min(1.0, d) if reverse else d
                 center, left, right = path_axes(lane, z)
-                x = 0 if reverse else xy(center, offset, z)[0]
-                heading = 0 if reverse else math.atan2(path_axes(lane, z + 0.5)[0] - center, 0.5)
+                x = 0 if reverse else lateral(z)
+                heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
                 path.append([t, x, z, heading])
                 if name == "yield" or reverse:
                     continue
@@ -228,7 +283,7 @@ class TrajectoryPlanner:
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
                     reason = reason or "boundary in swept path"
-                if offset and (x - 0.98 < left or x + 0.98 > right):
+                if offset and (x - 0.98 < left + aim or x + 0.98 > right + aim):
                     reason = reason or "outside estimated lane"
             if name != "yield":
                 relevant = (
@@ -256,10 +311,7 @@ class TrajectoryPlanner:
                 # Unseen space must not authorize a fast maneuver. Check the
                 # near lane surface ahead, outside the vehicle's camera blind area.
                 if not reverse and not reason:
-                    support = [
-                        cell_at(grid, xy(path_axes(lane, z)[0], offset, z)[0], z) in GROUND
-                        for z in (4, 5, 6, 7, 8)
-                    ]
+                    support = [cell_at(grid, lateral(z), z) in GROUND for z in (4, 5, 6, 7, 8)]
                     if sum(support) < 2 and (target > 1.25 or name != "creep"):
                         reason = "insufficient visible road"
                     if not any(support):
@@ -293,6 +345,10 @@ class TrajectoryPlanner:
             proposals.append(
                 dict(
                     name=name,
+                    targetLaneSide=self.lane_changes.get(name, self.lane_side),
+                    indicator=("right" if path_axes(lane, 0)[0] + aim > 0 else "left")
+                    if shifting_lane
+                    else "off",
                     allowed=reason is None,
                     reason=reason,
                     conflict=collision,
@@ -398,6 +454,9 @@ class TrajectoryPlanner:
         return max(scores, key=lambda k: scores[k]["score"]), scores
 
     def accept(self, name, now, station):
+        if name in self.lane_changes:
+            self.lane_side = self.lane_changes[name]
+            self.lane_change_time = now
         if name == "back_off" and self.retreat_station is None:
             self.retreat_station = station
             self.last_retreat = now

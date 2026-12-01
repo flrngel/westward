@@ -134,7 +134,7 @@ class SensorPolicy:
                 "instructions": "Select the trajectory for the next interval. The planner has already checked each "
                 "offered path against predicted traffic and limited its speed for braking distance and signals. "
                 "On a visible lane choose proceed, or follow when speed is limited by a lead. Choose creep for "
-                "uncertain visibility. Yield when entering the path would interfere with another road user or a stop control.",
+                "uncertain visibility. To pass a slow queue, choose an offered lane change when its gap is verified. Yield when entering the path would interfere with another road user or a stop control.",
                 "criteria": criteria,
             }
         }
@@ -181,6 +181,8 @@ class SensorPolicy:
         if shifting:
             throttle, brake = 0.0, 0.92
         command = dict(steer=round(steer, 4), throttle=round(throttle, 4), brake=round(brake, 4))
+        if plan["indicator"] != "off":
+            command["indicator"] = plan["indicator"]
         if wanted != gear:
             command["gear"] = wanted
         label = choice.replace("_", " ").title()
