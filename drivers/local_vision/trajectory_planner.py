@@ -107,6 +107,7 @@ class TrajectoryPlanner:
         self.retreat_station = None
         self.last_retreat = -1000.0
         self.last_retreat_station = None
+        self.last_rear_corner = -1000.0
 
     def state(self):
         return dict(
@@ -114,6 +115,7 @@ class TrajectoryPlanner:
             retreatStation=self.retreat_station,
             lastRetreat=self.last_retreat,
             lastRetreatStation=self.last_retreat_station,
+            lastRearCorner=self.last_rear_corner,
         )
 
     def restore(self, data):
@@ -121,6 +123,7 @@ class TrajectoryPlanner:
         self.retreat_station = data["retreatStation"]
         self.last_retreat = data["lastRetreat"]
         self.last_retreat_station = data.get("lastRetreatStation")
+        self.last_rear_corner = data.get("lastRearCorner", -1000.0)
 
     def plan(self, raw, route, grid, crossing, edges, now, queue_hold):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
@@ -165,6 +168,8 @@ class TrajectoryPlanner:
             rule = "unassigned signal; approach with caution"
             safe = min(safe, 1.25)
         rear = [a for a in actors if -10 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9]
+        if any(-4.5 < a["at"][1] < 0 and abs(a["at"][0]) < 2.7 for a in actors):
+            self.last_rear_corner = now
         rear_clear = all(
             a["at"][1] < -5 and a["forecast"] and all(z < -4.8 for _, z in a["forecast"][:2]) for a in rear
         )
@@ -260,9 +265,16 @@ class TrajectoryPlanner:
                     if not any(support):
                         reason = "unseen path"
                 if reverse:
+                    queued = queue_hold and any(
+                        a["relation"] == "ahead in lane" and 3 < a["at"][1] < 18 for a in actors
+                    )
                     other_rear_risk = any(-5 < a["at"][1] < -0.5 and abs(a["at"][0]) < 2.0 for a in actors)
                     if rear_road < 0.65 or not rear_clear or other_rear_risk:
                         reason = "rear corridor unverified"
+                    if now - self.last_rear_corner < 1.2:
+                        reason = "rear corner clearance unverified"
+                    if queued:
+                        reason = "hold position in traffic queue"
                     if abs(speed) > 0.08 and vehicle["gear"] != "R":
                         reason = "brake before shifting"
                     if any(
