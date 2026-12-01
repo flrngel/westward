@@ -93,6 +93,15 @@ def footprint(track, vel, edges, used):
     x, z = track["rightM"], track["forwardM"]
     pos = np.array([x, z])
     kind = track["kind"]
+    if kind == "vegetation":
+        return dict(
+            center=[x, z],
+            lengthM=1.0,
+            widthM=1.0,
+            axisDeg=None,
+            source="static vegetation in two overlapping cameras; approximate ground range",
+            view=None,
+        )
     length, width = {
         "bus": (9.0, 2.4),
         "truck": (6.0, 2.2),

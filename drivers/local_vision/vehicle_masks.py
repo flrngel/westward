@@ -1,7 +1,56 @@
 """Use independent image semantics to split foreground vehicles from the skyline."""
 
+import math
+
 import cv2
 import numpy as np
+
+
+def vegetation_in_other_lenses(group, semantic, rig):
+    """Verify an oversized single-person detection against the other forward focal lengths."""
+    if group["kind"] != "pedestrian" or len(group["boxes"]) != 1 or not semantic:
+        return False
+    source, (box, _) = next(iter(group["boxes"].items()))
+    forward = ("front-wide", "front-main", "front-narrow")
+    if source not in forward or any(name not in semantic for name in forward):
+        return False
+    spec = rig[source]
+    x, y, width, height = box
+    if y + height > 176:
+        return False  # The feet and therefore the ground range are unobservable.
+    focal = 160 / math.tan(math.radians(spec["hfov"] / 2))
+    pitch = math.radians(spec["pitch"])
+    depth = (group["p"][1] - spec["position"][2]) * math.cos(pitch) - spec["position"][1] * math.sin(pitch)
+    if depth < 8 or width * depth / focal < 1.35 or height * depth / focal < 2.45:
+        return False
+    # These cameras have the same forward axis but different positions, pitch
+    # and optics. Transfer an interior patch in metres at the measured range.
+    u, v = np.meshgrid(
+        np.linspace(x + 0.16 * width, x + 0.84 * width, 9),
+        np.linspace(y + 0.10 * height, y + 0.88 * height, 13),
+    )
+    up = (90 - v) * depth / focal
+    right = (u - 160) * depth / focal - spec["position"][0]
+    vertical = depth * math.sin(pitch) + up * math.cos(pitch) + spec["position"][1]
+    ahead = depth * math.cos(pitch) - up * math.sin(pitch) + spec["position"][2]
+    for name in forward:
+        if name == source:
+            continue
+        other = rig[name]
+        tilt = math.radians(other["pitch"])
+        f = 160 / math.tan(math.radians(other["hfov"] / 2))
+        z, h = ahead - other["position"][2], vertical - other["position"][1]
+        distance = z * math.cos(tilt) + h * math.sin(tilt)
+        col = np.rint(160 + f * (right + other["position"][0]) / distance).astype(int)
+        row = np.rint(90 - f * (h * math.cos(tilt) - z * math.sin(tilt)) / distance).astype(int)
+        if col.min() < 0 or col.max() >= 320 or row.min() < 0 or row.max() >= 180:
+            return False
+        if np.ptp(col) < 4 or np.ptp(row) < 6:
+            return False
+        classes = semantic[name][row, col]
+        if np.mean(classes == 8) < 0.63 or np.mean(np.isin(classes, [11, 12, 17, 18])) > 0.05:
+            return False
+    return True
 
 
 def paint_color(cameras, semantic, boxes):

@@ -9,7 +9,7 @@ import numpy as np
 
 from .front_objects import CLASSES
 from .camera_box import fit_body, lamp_components, road_heading
-from .vehicle_masks import paint_color
+from .vehicle_masks import paint_color, vegetation_in_other_lenses
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -196,6 +196,11 @@ class SurroundScene:
                     bottomCoverage=nearest["lowerCoverage"],
                 )
         groups = fuse(hits)
+        for group in groups:
+            if vegetation_in_other_lenses(group, semantic, RIG):
+                # Preserve the observed obstruction for path checks, without
+                # extrapolating detector-box jitter as a person running into traffic.
+                group["kind"] = "vegetation"
         lamps = lamp_components(cameras)
         # A long side can cover the right edge of one image and the left edge
         # of the next. Its two bottom-centre rays hit different parts of one
@@ -284,6 +289,8 @@ class SurroundScene:
                 confirmed = -math.inf
             if len(group["views"]) > 1:
                 confirmed = time
+            if group["kind"] == "vegetation":
+                velocity = np.zeros(2)
             self.tracks[tid] = dict(
                 pos=pos,
                 velocity=velocity,

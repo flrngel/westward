@@ -115,6 +115,8 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
             color = (255, 142, 105)
         elif actor["kind"] in ("pedestrian", "bicycle"):
             color = (255, 212, 113)
+        elif actor["kind"] == "vegetation":
+            color = (116, 173, 128)
         else:
             color = (132, 194, 236)
         if actor["ageS"] > 0:
