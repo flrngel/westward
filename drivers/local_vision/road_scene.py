@@ -1,0 +1,393 @@
+"""Reconstruct the local road surface from RGB and relate moving agents to a route."""
+
+import math
+
+import cv2
+import numpy as np
+import onnxruntime as ort
+from huggingface_hub import hf_hub_download
+
+from .surround_scene import RIG, ground_point
+
+SURFACE_MODEL = "Xenova/segformer-b0-finetuned-cityscapes-1024-1024"
+SURFACE_REVISION = "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048"
+CELL = 0.30
+X = (np.arange(96) - 47.5) * CELL
+Z = (111.5 - np.arange(144)) * CELL
+XX, ZZ = np.meshgrid(X, Z)
+UNKNOWN, ROAD, WALK, OCCLUDED, WHITE, YELLOW, CROSSWALK = range(7)
+CODES = "?asowyc"
+GROUND = (ROAD, WHITE, YELLOW, CROSSWALK)
+NAMES = tuple(RIG)
+
+
+def ground_pixels(name):
+    """Inverse of the renderer's calibrated pinhole projection; positive X is ego-right."""
+    mount = RIG[name]
+    yaw, pitch = np.radians([mount["yaw"], mount["pitch"]])
+    x, z = XX + mount["position"][0], ZZ - mount["position"][2]
+    y = -mount["position"][1]
+    forward = np.sin(yaw) * x + np.cos(yaw) * z
+    depth = np.maximum(0.001, np.cos(pitch) * forward + np.sin(pitch) * y)
+    focal = 160 / math.tan(math.radians(mount["hfov"] / 2))
+    u = 160 + focal * (np.cos(yaw) * x - np.sin(yaw) * z) / depth
+    v = 90 - focal * (np.cos(pitch) * y - np.sin(pitch) * forward) / depth
+    inside = (depth > 0.15) & (u >= 1) & (u < 319) & (v >= 1) & (v < 179)
+    weight = inside * np.sqrt(np.maximum(0, 1 - ((u - 160) / 161) ** 2)) * min(focal / 160, 2)
+    return np.clip(u.round(), 0, 319).astype(int), np.clip(v.round(), 0, 179).astype(int), weight
+
+
+def cell_at(grid, x, z):
+    col, row = round(x / CELL + 47.5), round(111.5 - z / CELL)
+    return int(grid[row, col]) if 0 <= row < len(Z) and 0 <= col < len(X) else UNKNOWN
+
+
+def visible_edges(name, labels):
+    """Project only the lower silhouette. Vertical pixels above tires occlude the road."""
+    edges = []
+    for kind, mask in (
+        ("vehicle", (labels >= 13) & (labels <= 16)),
+        ("rider", labels >= 17),
+        ("person", (labels == 11) | (labels == 12)),
+    ):
+        count, ids, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+        for i in range(1, count):
+            x, y, w, h, area = stats[i]
+            if w < 6 or h < 5 or area < 35:
+                continue
+            pts = []
+            for u in range(x + 1, x + w - 1, max(1, w // 12)):
+                ys = np.flatnonzero(ids[y : y + h, u] == i)
+                if not len(ys):
+                    continue
+                v = y + ys[-1] + 0.5
+                if v > 178:
+                    continue
+                pos = ground_point(name, 320, u + 0.5, v)
+                if pos is not None and np.linalg.norm(pos) < 40:
+                    pts.append(pos)
+            if len(pts) < 3:
+                continue
+            pts = np.array(pts)
+            cen = np.median(pts, axis=0)
+            # Trim isolated far pixels at thin mirrors and adjacent silhouettes.
+            dist = np.linalg.norm(pts - cen, axis=1)
+            pts = pts[dist <= max(1.2, np.quantile(dist, 0.75) * 1.35)]
+            if len(pts) < 3:
+                continue
+            center = pts.mean(axis=0)
+            _, _, axes = np.linalg.svd(pts - center, full_matrices=False)
+            q = (pts - center) @ axes[0]
+            span = float(np.ptp(q))
+            residual = float(np.max(np.abs((pts - center) @ axes[-1])))
+            if 0.35 <= span <= 12 and residual < 0.60:
+                edges.append((name, kind, center, axes[0], span, pts))
+    return edges
+
+
+def footprint(track, vel, edges, used):
+    x, z = track["rightM"], track["forwardM"]
+    pos = np.array([x, z])
+    kind = track["kind"]
+    length, width = {
+        "bus": (9.0, 2.4),
+        "truck": (6.0, 2.2),
+        "car": (4.3, 1.85),
+        "bicycle": (1.7, 0.65),
+        "motorcycle": (1.9, 0.8),
+        "pedestrian": (0.55, 0.55),
+        "surface": (0.4, 0.4),
+    }.get(kind, (1.0, 1.0))
+    family = "vehicle" if kind in ("car", "bus", "truck") else "person" if kind == "pedestrian" else "rider"
+    candidates = []
+    for index, (cam, fam, center, axis, span, pts) in enumerate(edges):
+        if index in used:
+            continue
+        if cam not in track["views"] or fam != family or kind == "surface" or track["ageS"] > 0.25:
+            continue
+        d = float(np.min(np.linalg.norm(pts - pos, axis=1)))
+        if d < min(2.1, 1.45 + 0.08 * np.linalg.norm(pos)):
+            candidates.append((d, cam, center, axis, span, index))
+    motion = np.array(vel) if vel is not None and np.linalg.norm(vel) > 1.1 else None
+    unit = None
+    origin = pos
+    source = "orientation unknown"
+    cam = None
+    if candidates:
+        _, cam, edge, axis, span, index = min(candidates, key=lambda item: item[0])
+        used.add(index)
+        normal = np.array([-axis[1], axis[0]])
+        mount = RIG[cam]["position"]
+        away = edge - np.array([-mount[0], mount[2]])
+        if np.dot(away, normal) < 0:
+            normal = -normal
+        side_face = (
+            span > width * 1.25 if motion is None else abs(axis @ motion) / np.linalg.norm(motion) > 0.65
+        )
+        unit = axis if side_face else normal
+        origin = edge + normal * (width if side_face else length) * 0.5
+        source = "camera ground edge"
+    elif motion is not None:
+        unit = motion / np.linalg.norm(motion)
+        source = "track motion"
+        # The contact point is on the visible near face. Approximate its
+        # midpoint offset along the bearing; never substitute an actor pose.
+        direction = pos / max(0.1, np.linalg.norm(pos))
+        origin = pos + direction * 0.5 * (width + (length - width) * abs(direction @ unit))
+    if unit is not None and motion is not None and unit @ motion < 0:
+        unit = -unit
+    return dict(
+        center=np.round(origin, 2).tolist(),
+        lengthM=length,
+        widthM=width,
+        axisDeg=round(math.degrees(math.atan2(unit[0], unit[1])), 1) if unit is not None else None,
+        source=source,
+        view=cam,
+    )
+
+
+class RoadSurface:
+    def __init__(self):
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2
+        opts.inter_op_num_threads = 1
+        model = hf_hub_download(SURFACE_MODEL, "onnx/model_quantized.onnx", revision=SURFACE_REVISION)
+        self.net = ort.InferenceSession(model, sess_options=opts, providers=["CPUExecutionProvider"])
+        self.pixels = {name: ground_pixels(name) for name in NAMES}
+
+    def reconstruct(self, cameras, crosswalk_paint, boxes):
+        edges = []
+        confidence = np.zeros(XX.shape, np.float32)
+        grid = np.zeros(XX.shape, np.uint8)
+        for name, (u, v, weight) in self.pixels.items():
+            rgb = cv2.cvtColor(cv2.resize(cameras[name], (320, 180)), cv2.COLOR_BGR2RGB)
+            image = cv2.resize(rgb, (320, 192)).astype(np.float32) / 255
+            image = (image - np.array([0.485, 0.456, 0.406], np.float32)) / np.array(
+                [0.229, 0.224, 0.225], np.float32
+            )
+            logits = self.net.run(None, {"pixel_values": image.transpose(2, 0, 1)[None]})[0][0]
+            ids = logits.argmax(axis=0)
+            prob = 1 / np.exp(logits - logits.max(axis=0)).sum(axis=0)
+            edges.extend(
+                visible_edges(
+                    name, cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
+                )
+            )
+            labels = np.full(ids.shape, OCCLUDED, np.uint8)
+            labels[ids == 0] = ROAD
+            labels[ids == 1] = WALK
+            labels[(ids == 10) | (prob < 0.55)] = UNKNOWN
+            labels = cv2.resize(labels, (320, 180), interpolation=cv2.INTER_NEAREST)
+            colors = rgb.astype(np.int16)
+            asphalt = labels == ROAD
+            labels[asphalt & (colors.min(axis=2) > 150) & (np.ptp(colors, axis=2) < 40)] = WHITE
+            labels[
+                asphalt
+                & (colors[:, :, 0] > 145)
+                & (colors[:, :, 1] > 115)
+                & (colors[:, :, 1] - colors[:, :, 2] > 40)
+                & (colors[:, :, 0] - colors[:, :, 1] < 85)
+            ] = YELLOW
+            # Near-field vehicle paint is frequently classified as asphalt in
+            # this simulator. A supported foreground box occludes the road
+            # underneath its interior; its colour cannot become a lane marking.
+            factor = 0.5 if name in ("front-main", "front-wide") else 1.0
+            for (bx, by, bw, bh), category, confidence_score in boxes[name]:
+                if category not in (0, 1, 2, 3, 5, 7) or confidence_score < 0.45:
+                    continue
+                x0 = max(0, round((bx + 0.06 * bw) * factor))
+                x1 = min(320, round((bx + 0.94 * bw) * factor))
+                y0 = max(0, round((by + 0.09 * bh) * factor))
+                y1 = min(180, round((by + 0.94 * bh) * factor))
+                labels[y0:y1, x0:x1] = OCCLUDED
+            observation = labels[v, u]
+            score = weight * cv2.resize(prob, (320, 180))[v, u]
+            valid = (observation != UNKNOWN) & (score > confidence)
+            grid[valid] = observation[valid]
+            confidence[valid] = score[valid]
+        grid[(np.abs(XX) < 1.0) & (np.abs(ZZ) < 2.35)] = UNKNOWN
+        yellow = (grid == YELLOW).astype(np.uint8)
+        count, components, _, _ = cv2.connectedComponentsWithStats(yellow)
+        thickness = cv2.distanceTransform(yellow, cv2.DIST_L2, 5)
+        for i in range(1, count):
+            component = components == i
+            if thickness[component].max() * CELL > 0.66:
+                grid[component] = UNKNOWN
+        crosswalk = mark_crossings(grid, 1) if crosswalk_paint else None
+        rear = cameras["rear"][104::2]
+        gray = (rear.min(axis=2) > 142) & (np.ptp(rear, axis=2) < 38)
+        stripes = np.diff(np.pad(gray, ((0, 0), (1, 1))), axis=1).sum(axis=1)
+        if np.count_nonzero((gray.mean(axis=1) > 0.20) & (stripes >= 6)) >= 3:
+            mark_crossings(grid, -1)
+        return grid, crosswalk, edges
+
+
+def mark_crossings(grid, direction):
+    """Require aligned stripe groups across the lane and independent image-space paint evidence."""
+    crosswalk = None
+    rows = []
+    for i in np.flatnonzero((direction * Z > 1.0) & (direction * Z < 28)):
+        white = (grid[i] == WHITE) & (np.abs(X) < 8)
+        runs = np.flatnonzero(np.diff(np.r_[False, white, False])).reshape(-1, 2)
+        bars = [(a, b) for a, b in runs if 1 <= b - a <= 6]
+        if len(bars) >= 3 and (bars[-1][1] - bars[0][0]) * CELL >= 3.0:
+            rows.append((i, bars[0][0], bars[-1][1]))
+    groups = []
+    for row in rows:
+        if not groups or row[0] > groups[-1][-1][0] + 1:
+            groups.append([])
+        groups[-1].append(row)
+    for group in reversed(groups) if direction > 0 else groups:
+        if len(group) < 5:
+            continue
+        left = min(X[a] for _, a, _ in group)
+        right = max(X[b - 1] for _, _, b in group)
+        if left > -0.5 or right < 0.5 or right - left < 4.0:
+            continue
+        for i, a, b in group:
+            sl = grid[i, a:b]
+            sl[sl == WHITE] = CROSSWALK
+        if crosswalk is None:
+            crosswalk = dict(
+                nearM=round(float(Z[group[-1][0]]), 2),
+                farM=round(float(Z[group[0][0]]), 2),
+                leftM=round(float(X[min(a for _, a, _ in group)]), 2),
+                rightM=round(float(X[max(b for _, _, b in group) - 1]), 2),
+            )
+    return crosswalk
+
+
+def lane_corridor(grid, route, speed):
+    """Fuse the pre-trip lane path with measured paint or curb on each cross-section."""
+    s0 = route.station
+    lane = []
+    for ahead in (0, 3, 6, 9, 12, 16, 20, 25, 30):
+        station = min(route.path[-1, 0], s0 + ahead)
+        dx, dz = route.point(station) - [route.x, route.z]
+        c, s = math.cos(route.heading), math.sin(route.heading)
+        x, z = dx * c - dz * s, dx * s + dz * c
+        row = grid[min(len(Z) - 1, max(0, round(111.5 - z / CELL)))]
+        sides = []
+        for sign in (-1, 1):
+            dist = (X - x) * sign
+            idx = np.flatnonzero((dist > 0.65) & (dist < 3.1) & np.isin(row, [WHITE, YELLOW, WALK]))
+            if idx.size:
+                j = idx[np.argmin(np.abs(dist[idx] - 1.7))]
+                sides.append((float(X[j]), {WHITE: "paint", YELLOW: "yellow", WALK: "sidewalk"}[row[j]]))
+            else:
+                sides.append((x + sign * 1.7, "route prior"))
+        observed = all(k != "route prior" for _, k in sides) and 2.5 <= sides[1][0] - sides[0][0] <= 4.7
+        center = x + (np.clip((sides[0][0] + sides[1][0]) / 2 - x, -0.45, 0.45) if observed else 0)
+        lane.append(
+            [round(float(v), 2) for v in (center, z, sides[0][0], sides[1][0])] + [sides[0][1], sides[1][1]]
+        )
+        if station >= route.path[-1, 0]:
+            break
+    return lane
+
+
+def path_axes(lane, z):
+    # The route can bend back around the vehicle. Interpolate on the first
+    # forward-monotone branch only.
+    points = [lane[0]]
+    for p in lane[1:]:
+        if p[1] <= points[-1][1]:
+            break
+        points.append(p)
+    return [float(np.interp(z, [p[1] for p in points], [p[k] for p in points])) for k in (0, 2, 3)]
+
+
+def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
+    actors = []
+    used = set()
+    for t in tracks:
+        x, z = t["rightM"], t["forwardM"]
+        vx, vz = t["relativeRightMps"], t["relativeForwardMps"]
+        # Tracker velocities are world-relative translational differences
+        # expressed in the current car frame. Freeze this frame for forecasts.
+        vel = None if vx is None or vz is None else [vx, vz + vehicle["wheelSpeedMps"]]
+        forecast = (
+            []
+            if vel is None
+            else [[round(x + dt * vel[0], 2), round(z + dt * vel[1], 2)] for dt in (1, 2, 3)]
+        )
+        center, left, right = path_axes(lane, z)
+        radius = 0.38 if t["kind"] in ("pedestrian", "bicycle", "motorcycle") else 0.85
+        crossing = bool(
+            vel
+            and abs(vel[0]) > 0.65
+            and (x - center) * vel[0] < 0
+            and any(abs(fx - path_axes(lane, fz)[0]) < 1.4 + radius for fx, fz in forecast)
+        )
+        side = "left" if x < center else "right"
+        if hazard and t["id"] == hazard["id"]:
+            relation = "crossing path" if crossing else "blocking front " + hazard["side"]
+        elif (
+            t["kind"] in ("pedestrian", "bicycle")
+            and crosswalk
+            and crosswalk["nearM"] - 1 < z < crosswalk["farM"] + 1
+            and crosswalk["leftM"] - 1 < x < crosswalk["rightM"] + 1
+        ):
+            relation = "in crosswalk"
+        elif crossing and z > 0:
+            relation = "crossing path"
+        elif z < -2.3:
+            relation = "behind" if left <= x <= right else "rear " + side
+        elif left <= x <= right and z > 2:
+            relation = "ahead in lane"
+        else:
+            relation = "alongside " + side
+        actors.append(
+            dict(
+                id=t["id"],
+                kind=t["kind"],
+                at=[x, z],
+                relation=relation,
+                forecast=forecast,
+                ageS=t["ageS"],
+                views=t["views"],
+                confidence=t["confidence"],
+                footprint=footprint(t, vel, edges, used),
+            )
+        )
+    return actors
+
+
+def mapped_junction(route, grid):
+    """Register static map branches using onboard odometry and report their visible surface support."""
+    import bisect
+
+    i = bisect.bisect_left(route.junction_stations, route.station - 10)
+    visible = []
+    for j in route.junctions[i:]:
+        delta = j["station"] - route.station
+        if delta > 34:
+            break
+        visible.append((abs(delta), delta, j))
+    if not visible:
+        return None
+    _, delta, j = min(visible, key=lambda v: v[0])
+    s, c = math.sin(route.heading), math.cos(route.heading)
+
+    def local(point):
+        x, z = point[0] - route.x, point[1] - route.z
+        return [round(x * c - z * s, 2), round(x * s + z * c, 2)]
+
+    arms = []
+    for arm in j.get("arms", []):
+        start, end = local(arm["start"]), local(arm["end"])
+        points = np.linspace(start, end, 8)
+        support = sum(cell_at(grid, x, z) in GROUND for x, z in points) / len(points)
+        arms.append(
+            dict(
+                street=arm["street"],
+                start=start,
+                end=end,
+                inLanes=arm["inLanes"],
+                outLanes=arm["outLanes"],
+                visibleRoadFraction=round(support, 2),
+            )
+        )
+    return dict(
+        distanceM=round(delta, 1), streets=j["crossing"], arms=arms, source="pre-trip map and odometry"
+    )

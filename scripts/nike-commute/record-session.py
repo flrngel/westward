@@ -1,7 +1,6 @@
 """Run the local recorder in releasable processes and join the verified drive segments."""
 
 import argparse
-import ctypes
 import hashlib
 import json
 import shutil
@@ -12,27 +11,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from drivers.local_vision.memory_pressure import pressure_reason
-
-# Includes the browser helpers, inference, decoder and encoder in this job.
-FOOTPRINT_LIMIT = 7 * 1024**3
-
-
-def footprint(root):
-    children = {}
-    for line in subprocess.check_output(["ps", "-axo", "pid=,ppid="], text=True).splitlines():
-        pid, parent = map(int, line.split())
-        children.setdefault(parent, []).append(pid)
-    todo, total = [root], 0
-    libproc = ctypes.CDLL("/usr/lib/libproc.dylib")
-    while todo:
-        pid = todo.pop()
-        todo.extend(children.get(pid, []))
-        # Darwin rusage_info_v0 has a 16-byte UUID followed by 10 uint64s.
-        usage = (ctypes.c_uint64 * 12)()
-        if libproc.proc_pid_rusage(pid, 0, ctypes.byref(usage)) == 0:
-            total += usage[9]
-    return total
+from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
 def join(parts, output, work, result):

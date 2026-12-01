@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless>=4.8,<5"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless>=4.8,<5", "onnxruntime>=1.20,<2"]
 # ///
 """Use local D1-2B and reconstructed onboard inputs to drive one training worker."""
 
@@ -48,7 +48,11 @@ def run(manifest, seed, ticks):
                     decision=choice,
                     command=action,
                     modelInput=detail["modelInput"],
+                    modelViewSHA256=detail["modelViewSHA256"],
+                    answers=detail["answers"],
                     guard=detail["guard"],
+                    roadScene=detail["roadScene"],
+                    plannerState=detail["plannerState"],
                 )
             ),
             flush=True,

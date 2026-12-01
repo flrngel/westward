@@ -1,39 +1,23 @@
 """D1 chooses a maneuver from reconstructed road observations and vehicle instruments."""
 
 import io
+import hashlib
 import math
 
 from PIL import Image
 from huggingface_hub import snapshot_download
+import numpy as np
 import mlx.core as mx
 from mlx_vlm import load
 
 from .drive import MODEL, REVISION
-from .cruise import MPS_PER_MPH, following_target
+from .cruise import MPS_PER_MPH
 from .sensor_harness import SensorHarness
 from .memory_pressure import require_headroom
 
-QUESTIONS = {
-    "pace": {
-        "type": "choice",
-        "instructions": "Choose immediate motion for the ego vehicle. Use the fused surround tracks, cornerHazard, wheel speed, in-path gap, signal and people. Brake for a road user entering the swept path. Ease into a moving queue. A light on the itinerary is a location, not a red indication. An object outside the path does not require a stop.",
-        "criteria": {
-            "cruise": "The path is clear. Travel at the planned speed for this road.",
-            "follow": "A vehicle or a cyclist is ahead in our lane. Match its pace at a safe distance.",
-            "caution": "A bend, crossing or uncertain visibility calls for a slow approach.",
-            "stop": "Stop for an imminent obstacle, a crossing person, or a visible red light at our stop line.",
-        },
-    },
-    "path": {
-        "type": "choice",
-        "instructions": "Choose the lateral path while following the estimated navigation route. Stay within our lane. Use the surround tracks. Give an encroaching flank clearance only if the opposite side is free.",
-        "criteria": {
-            "center": "Track the middle of the planned lane.",
-            "ease_left": "Give an obstruction on our right extra clearance inside our lane.",
-            "ease_right": "Give an obstruction on our left extra clearance inside our lane.",
-        },
-    },
-}
+from .road_scene import CODES, RoadSurface
+from .trajectory_planner import DESCRIPTIONS, TrajectoryPlanner
+from .scene_view import draw_scene
 
 
 def queue_hold(previous, gap, speed, lead_speed):
@@ -52,6 +36,8 @@ class SensorPolicy:
         mx.set_cache_limit(128 * 1024**2)
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
+        self.surface = RoadSurface()
+        self.planner = TrajectoryPlanner()
         path = snapshot_download(
             MODEL,
             revision=REVISION,
@@ -61,78 +47,162 @@ class SensorPolicy:
 
     def decide(self, jpeg, samples):
         packet = self.harness.observe(jpeg, samples)
-        with Image.open(io.BytesIO(jpeg)) as image:
-            rgb = image.convert("RGB").resize((640, 270), Image.Resampling.BILINEAR)
+        vehicle, vision, nav = packet["vehicle"], packet["vision"], packet["routeEstimate"]
+        speed = vehicle["wheelSpeedMps"]
+        closing = vision["closingMps"]
+        self.queue_hold = queue_hold(
+            self.queue_hold,
+            vision["frontGapM"],
+            max(0.0, speed),
+            max(0.0, speed - closing) if closing is not None else 0.0,
+        )
+        grid, crossing, edges = self.surface.reconstruct(
+            self.harness.cameras, vision["crosswalkPaint"], self.harness.boxes
+        )
+        scene = self.planner.plan(
+            packet, self.harness.route, grid, crossing, edges, self.harness.time, self.queue_hold
+        )
+        allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
+        criteria = {k: DESCRIPTIONS[k] for k in allowed}
         inputs = {
-            "task": "Drive from Burnside Bridge to Nike. Front camera is upper left. Distances in metres. "
-            "Surround tracks are visible ground-contact estimates in ego coordinates. Positive rightM is right; positive forwardM is forward. Older tracks are predicted. Null means unobserved.",
-            **packet,
+            "task": "Drive toward Nike. Left image: synchronized cameras. Right image: ego-forward camera-derived road "
+            "surface. Gray is pavement, taupe sidewalk, dark is unknown or occluded. Select a feasible trajectory. "
+            "A sustained stationary vehicle across the front can be given room if the rear path is verified.",
+            "vehicle": vehicle,
+            "navigation": nav,
+            "road": {
+                k: scene[k]
+                for k in (
+                    "road",
+                    "location",
+                    "junction",
+                    "crosswalk",
+                    "signal",
+                    "rule",
+                    "blockedForS",
+                    "rearRoadSupport",
+                    "conflicts",
+                )
+            },
+            "interactions": [
+                {k: a[k] for k in ("id", "kind", "at", "relation", "forecast", "footprint", "ageS")}
+                for a in scene["actors"]
+            ],
+            "corridor": {
+                "columns": [
+                    "centerRightM",
+                    "forwardM",
+                    "leftEdgeRightM",
+                    "rightEdgeRightM",
+                    "leftSource",
+                    "rightSource",
+                ],
+                "sections": scene["lane"][::2],
+            },
+            "forecastFrame": "Fixed at the current ego pose. Positions are [right m, forward m]. "
+            "Actor forecasts and ego trajectory samples correspond to 1, 2 and 3 seconds.",
+            "maneuvers": [
+                {
+                    "name": p["name"],
+                    "allowed": p["allowed"],
+                    "targetMps": p["targetMps"],
+                    "egoForecast": [[x, z] for _, x, z in p["timed"][3::4]],
+                    "reason": p["reason"],
+                    "conflict": p["conflict"],
+                }
+                for p in scene["plans"]
+            ],
         }
-        answers = self.model.system_one(inputs, QUESTIONS, media=[rgb])["answers"]
-        pace, path = answers["pace"]["choice"], answers["path"]["choice"]
-        vehicle, scene, route = (
-            packet["vehicle"],
-            packet["vision"],
-            packet["routeEstimate"],
-        )
-        speed = max(0.0, vehicle["wheelSpeedMps"])
-        cap = route["curveSpeedMph"] * MPS_PER_MPH
-        gap = scene["frontGapM"]
-        closing = scene["closingMps"]
-        lead_speed = max(0.0, speed - closing) if closing is not None else 0.0
-        target = cap
-        if pace == "stop":
-            target = 0.0
-        elif pace == "caution":
-            target = min(cap, 12 * MPS_PER_MPH)
-        elif pace == "follow":
-            target = following_target(cap, speed, lead_speed, gap) if gap is not None else cap * 0.80
-        # Physical stopping envelope for all maneuvers, logged independently of the model choice.
-        guard = None
-        if gap is not None:
-            safe = following_target(cap, speed, lead_speed, gap)
-            if safe < target:
-                target, guard = safe, "visual headway"
-        self.queue_hold = queue_hold(self.queue_hold, gap, speed, lead_speed)
-        if self.queue_hold:
-            target, guard = 0.0, "stopped lead"
-        signal, line = scene["signal"], route["signalAheadM"]
-        if signal and signal["aspect"] in ("red", "amber") and line is not None and line < 40:
-            stop_speed = math.sqrt(2 * 2.7 * max(0.0, line - 3.0))
-            if stop_speed < target:
-                target, guard = stop_speed, "camera signal"
-        hazard = packet["surround"]["cornerHazard"]
-        if hazard:
-            target, guard = 0.0, "surround clearance"
-        if route["crossTrackM"] > 6 or route["aheadM"] < 0.1:
-            target, guard = 0.0, "route estimate lost"
-        right = route["rightM"] + {"center": 0.0, "ease_left": -0.30, "ease_right": 0.30}[path]
-        curve = 2 * right / max(1.0, right**2 + route["aheadM"] ** 2)
-        steer = min(1.0, max(-1.0, math.degrees(math.atan(2.8 * curve)) * 14.5 / 450))
-        force = (
-            1.20 * (target - speed)
-            - 9.81 * math.sin(math.radians(vehicle["pitchDeg"]))
-            + 0.92
-            + 0.0024 * speed**2
-        )
+        # D1 accepts a single image with all camera tiles and an orthographic
+        # reconstruction. The reconstruction contains no operator pixels.
+        with Image.open(io.BytesIO(jpeg)) as sheet:
+            media = Image.new("RGB", (864, 360), (20, 27, 33))
+            media.paste(sheet.convert("RGB").resize((624, 264), Image.Resampling.BILINEAR), (0, 48))
+        view = Image.fromarray(draw_scene(grid, scene))
+        media.paste(view.resize((240, 360), Image.Resampling.BILINEAR), (624, 0))
+        query = {
+            "maneuver": {
+                "type": "choice",
+                "instructions": "Select the immediate feasible driving trajectory. Yield to occupied space. "
+                "When open, progress along the lane. Use slow creep for limited visibility and follow a moving lead.",
+                "criteria": criteria,
+            }
+        }
+        if len(allowed) == 1:
+            query = {
+                "priority": {
+                    "type": "choice",
+                    "instructions": "What explains the need to hold here?",
+                    "criteria": {
+                        "road_user": "A road user occupies the intended path.",
+                        "control": "A traffic control calls for stopping.",
+                        "visibility": "The drivable path cannot be verified.",
+                    },
+                }
+            }
+        answers = self.model.system_one(inputs, query, media=[media])["answers"]
+        preference = answers.get("maneuver", {}).get("choice")
+        choice, scores = self.planner.rank(allowed, answers, scene)
+        plan = allowed[choice]
+        self.planner.accept(choice, self.harness.time, nav["stationM"])
+        target = plan["targetMps"]
+        gear = vehicle["gear"]
+        # Come to rest before shifting; continue to hold the brake during a shift.
+        wanted = "R" if choice == "back_off" else "D"
+        shifting = gear != wanted
+        if shifting and abs(speed) > 0.055:
+            wanted = gear
+        look = max(4.5, min(13.0, 4.2 + 0.52 * abs(speed)))
+        path = plan["path"]
+        if choice in ("back_off", "yield") or shifting:
+            steer = 0.0
+        else:
+            right = float(np.interp(look, [p[1] for p in path], [p[0] for p in path]))
+            curve = 2 * right / max(1.0, right**2 + look**2)
+            steer = min(1.0, max(-1.0, math.degrees(math.atan(2.8 * curve)) * 14.5 / 450))
+        uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
+        force = 1.20 * (abs(target) - abs(speed)) + uphill + 0.92 + 0.0024 * speed**2
         throttle = (
-            min(0.78, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - speed / 54)))) if target > 0.10 else 0.0
+            min(0.78, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))
+            if abs(target) > 0.10
+            else 0.0
         )
-        brake = min(1.0, max(0.0, -force / 8.5)) if target > 0.10 else 0.92
+        brake = min(1.0, max(0.0, -force / 8.5)) if abs(target) > 0.10 else 0.92
+        if shifting:
+            throttle, brake = 0.0, 0.92
         command = dict(steer=round(steer, 4), throttle=round(throttle, 4), brake=round(brake, 4))
-        label = f"{pace.title()} / {path.replace('_', ' ').title()}"
-        lane = scene["laneOffsetM"]
-        gap_text = f"{gap:.1f} m" if gap is not None else "unknown"
-        lane_text = f"{lane:+.2f} m" if lane is not None else "unknown"
-        summary = f"Tracks {packet['surround']['trackedCount']}    Lane {lane_text}    Gap {gap_text}    Target {target / MPS_PER_MPH:.0f} mph    {guard or 'Model control'}"
-        return (
-            command,
-            label,
-            summary,
-            dict(
-                modelInput=inputs,
-                answers=answers,
-                guard=guard,
-                targetMph=target / MPS_PER_MPH,
+        if wanted != gear:
+            command["gear"] = wanted
+        label = choice.replace("_", " ").title()
+        summary = scene["rule"] or ("Follow " + nav["street"])
+        png = io.BytesIO()
+        Image.fromarray(draw_scene(grid, scene, choice)).save(png, format="PNG")
+        scene["surfaceRows"] = ["".join(CODES[v] for v in row) for row in grid]
+        scene["selected"] = choice
+        scene["modelPreference"] = preference
+        scene["trajectoryScores"] = scores
+        scene["gridSpec"] = {
+            "cellM": 0.30,
+            "topLeftCellCenter": [-14.25, 33.45],
+            "columnAxis": "right",
+            "rowAxis": "backward",
+            "classes": dict(
+                zip(
+                    CODES,
+                    ("unknown", "road", "sidewalk", "occluded", "white paint", "yellow paint", "crosswalk"),
+                )
             ),
+        }
+        scene["forecastSeconds"] = [1, 2, 3]
+        detail = dict(
+            modelInput=inputs,
+            modelViewSHA256=hashlib.sha256(media.tobytes()).hexdigest(),
+            answers=answers,
+            observation=packet,
+            roadScene=scene,
+            plannerState=self.planner.state(),
+            guard=scene["rule"] if len(allowed) == 1 else None,
+            targetMph=target / MPS_PER_MPH,
         )
+        self.scene_png = png.getvalue()
+        return command, label, summary, detail

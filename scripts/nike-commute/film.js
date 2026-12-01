@@ -1,3 +1,4 @@
+import {sceneFrame} from './scene-film.js';
 import {loadMap} from '/src/load-map.js';
 import {Graphics} from '/src/graphics.js';
 import {Simulation} from '/src/simulation.js';
@@ -19,7 +20,7 @@ const views=[
   ['right-pillar',640,720,320,180],['right-repeater',960,720,320,180]
 ].map(([id,x,y,w,h])=>({camera:CAMERAS.find(c=>c.id===id),x,y,w,h}));
 
-export async function run({modelDrive=false}={}){
+export async function run({modelDrive=false,captureTicks=24}={}){
   const {data,net,walking}=await loadMap();
   const g=new Graphics(document.querySelector('canvas'),data,'studio');
   const s=new Simulation(data,g.city,net,walking,{ephemeral:true});
@@ -52,31 +53,6 @@ export async function run({modelDrive=false}={}){
   }
   function card(x,y,w,h){
     c.fillStyle='rgba(12,24,23,.90)';c.beginPath();c.roundRect(x,y,w,h,6);c.fill();
-  }
-  function drawTracks(scene){
-    const x=1030,y=473,w=229,h=226,cx=x+w/2,cy=y+150,scale=7;
-    card(x,y,w,h);
-    text('CAMERA TRACKS',x+12,y+23,14,mint,650);
-    text('FRONT ↑',x+w-71,y+23,12,muted);
-    c.save();c.beginPath();c.rect(x+6,y+30,w-12,h-40);c.clip();
-    c.strokeStyle='#4d6560';c.lineWidth=1;
-    for(const metres of [5,10,15]){
-      c.beginPath();c.arc(cx,cy,metres*scale,0,2*Math.PI);c.stroke();
-    }
-    c.fillStyle='#f6faf7';c.fillRect(cx-7,cy-16,14,32);
-    for(const t of scene.tracks){
-      const px=cx+t.rightM*scale,py=cy-t.forwardM*scale;
-      const alert=t.id===scene.cornerHazard?.id;
-      c.globalAlpha=t.ageS>0?.48:1;
-      c.fillStyle=alert?'#ff9a70':t.kind==='surface'?'#d8c593':mint;
-      c.beginPath();c.arc(px,py,alert?5:3.5,0,2*Math.PI);c.fill();
-      if(t.relativeRightMps!=null){
-        c.strokeStyle=c.fillStyle;c.beginPath();c.moveTo(px,py);
-        c.lineTo(px+t.relativeRightMps*scale*.6,py-t.relativeForwardMps*scale*.6);c.stroke();
-      }
-      text(String(t.id),px+5,py-4,11,c.fillStyle);
-    }
-    c.restore();text('Rings 5 m',x+11,y+h-8,11,muted);
   }
   const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   const signed=n=>(n>=0?'+':'')+n.toFixed(1)+'°';
@@ -125,7 +101,7 @@ export async function run({modelDrive=false}={}){
       distanceToGoalM:Math.hypot(e.x-s.goal.x,e.z-s.goal.z),arrived:finished(),
       ...(modelDrive?{collisions:e.collisions,contacts:{...s.safety.current.counts},motion:e.motion,
         disabled:s.disabled,remainingM:s.remaining(),atGoal:s.arrived,odometerM:e.odometer,
-        actualCommand:{...s.actions},traffic:s.actors.length,episodeId:s.safety.current.episodeId}:{})
+        actualCommand:{...s.actions,...(policy?.command.gear?{gear:e.gear}:{})},traffic:s.actors.length,episodeId:s.safety.current.episodeId}:{})
     };
     if(!render)return {info};
     expose();
@@ -144,7 +120,6 @@ export async function run({modelDrive=false}={}){
     text(modelDrive?'LIQUID AI  D1-2B   /   VISION + VEHICLE SENSORS':'RULE-BASED DRIVER',33,629,14,muted,650);
     text(Math.round(speed)+' mph',33,661,26);text(decision,154,660,19,mint);
     text(policy?'Steer '+policy.command.steer.toFixed(2)+'     Gas '+Math.round(100*policy.command.throttle)+'%     Brake '+Math.round(100*policy.command.brake)+'%':s.arrived?'Bowerman Drive entrance':street,33,685,17);
-    if(policy?.surround)drawTracks(policy.surround);
     if(policy?.summary){
       card(18,542,685,57);text('RECONSTRUCTED FROM SENSORS',33,563,12,muted,650);
       text(policy.summary,33,585,17);
@@ -177,10 +152,19 @@ export async function run({modelDrive=false}={}){
     }
     return {
       observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside'))),
-      end:(policy,reason)=>snapshot(policy,reason).jpeg,
-      advance(policy){
+      async end(policy,reason){
+        const {info}=snapshot(policy,reason,false);
+        renderMap(nav,s,'follow',null,{width:316,height:152});
+        return sceneFrame(film,sensors,nav,policy,info,reason);
+      },
+      async advance(policy){
         step(policy.command);
-        return snapshot(policy,null,s.frame%24===0||s.disabled||s.arrived);
+        const shot=snapshot(policy,null,false);
+        if(s.frame%captureTicks===0||s.disabled||s.arrived){
+          renderMap(nav,s,'follow',null,{width:316,height:152});
+          shot.jpeg=await sceneFrame(film,sensors,nav,policy,shot.info);
+        }
+        return shot;
       },
       replay(rows){
         for(const row of rows){

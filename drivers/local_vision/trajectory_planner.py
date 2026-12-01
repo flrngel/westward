@@ -1,0 +1,325 @@
+"""Generate lane-constrained motion proposals and check their swept paths against road evidence."""
+
+import math
+
+import numpy as np
+
+from .cruise import MPS_PER_MPH, following_target
+from .road_scene import (
+    CROSSWALK,
+    GROUND,
+    WALK,
+    YELLOW,
+    cell_at,
+    lane_corridor,
+    mapped_junction,
+    path_axes,
+    relate_tracks,
+)
+
+DESCRIPTIONS = {
+    "proceed": "Travel along the observed lane at the route speed.",
+    "follow": "Match a lead road user's pace and preserve stopping distance.",
+    "creep": "Advance slowly to improve visibility while keeping room to stop.",
+    "ease_left": "Move gently left within the current lane to give right-side traffic space.",
+    "ease_right": "Move gently right within the current lane to give left-side traffic space.",
+    "yield": "Brake and wait for the controlling signal, crossing traffic, or visible space.",
+    "back_off": "Back straight at walking pace to give the stationary front obstruction room. Stop within one metre.",
+}
+
+
+def xy(center, offset, distance):
+    return [round(float(center + offset * min(1.0, max(0.0, distance / 5))), 2), round(float(distance), 2)]
+
+
+def forecast_intersection(path, actors):
+    """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
+    for t, x, z, heading in path:
+        for a in actors:
+            shape = a["footprint"]
+            ax, az = shape["center"]
+            if a["forecast"]:
+                vx, vz = np.subtract(a["forecast"][0], a["at"])
+                ax += vx * t
+                az += vz * t
+            delta = np.array([ax - x, az - z])
+            uncertainty = min(0.48, 0.09 * t + 0.3 * a["ageS"])
+            right = np.array([math.cos(heading), -math.sin(heading)])
+            forward = np.array([math.sin(heading), math.cos(heading)])
+            if shape["axisDeg"] is None:
+                rad = 0.5 * shape["widthM"] + uncertainty
+                overlaps = abs(delta @ right) < 0.99 + rad and abs(delta @ forward) < 2.33 + rad
+            else:
+                angle = math.radians(shape["axisDeg"])
+                long = np.array([math.sin(angle), math.cos(angle)])
+                side = np.array([long[1], -long[0]])
+                # Separating-axis test for the oriented body and the ego footprint.
+                overlaps = all(
+                    abs(delta @ n)
+                    <= abs(right @ n) * 0.99
+                    + abs(forward @ n) * 2.33
+                    + abs(long @ n) * shape["lengthM"] / 2
+                    + abs(side @ n) * shape["widthM"] / 2
+                    + uncertainty
+                    for n in (right, forward, long, side)
+                )
+            if overlaps:
+                return {"actor": a["id"], "timeS": round(t, 1), "relation": a["relation"]}
+    return None
+
+
+class TrajectoryPlanner:
+    def __init__(self):
+        self.blocked_since = None
+        self.retreat_station = None
+        self.last_retreat = -1000.0
+        self.last_retreat_station = None
+
+    def state(self):
+        return dict(
+            blockedSince=self.blocked_since,
+            retreatStation=self.retreat_station,
+            lastRetreat=self.last_retreat,
+            lastRetreatStation=self.last_retreat_station,
+        )
+
+    def restore(self, data):
+        self.blocked_since = data["blockedSince"]
+        self.retreat_station = data["retreatStation"]
+        self.last_retreat = data["lastRetreat"]
+        self.last_retreat_station = data.get("lastRetreatStation")
+
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold):
+        vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
+        nav = raw["routeEstimate"]
+        speed = vehicle["wheelSpeedMps"]
+        lane = lane_corridor(grid, route, speed)
+        hazard = surround["cornerHazard"]
+        actors = relate_tracks(surround["tracks"], lane, crossing, vehicle, hazard, edges)
+        block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
+        junction = mapped_junction(route, grid)
+        light = vision["signal"]
+        line = nav["signalAheadM"]
+        controlled = bool(light and line is not None and 0 <= line < 40)
+        conflict = block is not None and abs(speed) < 0.35
+        if conflict and self.blocked_since is None:
+            self.blocked_since = now
+        if not conflict:
+            self.blocked_since = None
+        wait = 0 if self.blocked_since is None else now - self.blocked_since
+        gap = vision["frontGapM"]
+        closing = vision["closingMps"]
+        lead_speed = max(0, speed - closing) if closing is not None else 0.0
+        cap = max(0, nav["curveSpeedMph"] * MPS_PER_MPH)
+        safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
+        rule = None
+        if controlled and light["aspect"] in ("red", "amber"):
+            safe = min(safe, math.sqrt(2 * 2.7 * max(0.0, line - 3)))
+            rule = "stop at signal"
+        if queue_hold:
+            safe = 0.0
+        if block:
+            rule = "yield to " + block["kind"] + " " + block["relation"]
+        if not rule and any(a["relation"] == "in crosswalk" for a in actors):
+            rule = "yield at crosswalk"
+        if (
+            not rule
+            and light
+            and not controlled
+            and light["aspect"] in ("red", "amber")
+            and (crossing or junction)
+        ):
+            rule = "unassigned signal; approach with caution"
+            safe = min(safe, 1.25)
+        rear = [a for a in actors if -10 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9]
+        rear_clear = all(
+            a["at"][1] < -5 and a["forecast"] and all(z < -4.8 for _, z in a["forecast"][:2]) for a in rear
+        )
+        rear_road = np.mean(
+            [cell_at(grid, x, z) in GROUND for x in (-0.85, 0, 0.85) for z in (-3.6, -4.2, -5.0)]
+        )
+        reverse_active = (
+            self.retreat_station is not None
+            and abs(nav["stationM"] - self.retreat_station) < 1.0
+            and now - self.last_retreat < 3
+        )
+        reverse_reason = (
+            wait >= 5
+            and now - self.last_retreat > 20
+            and block
+            and block["kind"] in ("car", "truck", "bus")
+            and block["relation"] in ("blocking front left", "blocking front right")
+            and block["forecast"]
+            and math.dist(block["at"], block["forecast"][0]) < 1.0
+            and (self.last_retreat_station is None or nav["stationM"] > self.last_retreat_station + 3)
+            and not (controlled and light["aspect"] in ("red", "amber"))
+        )
+        choices = [("yield", 0.0, 0.0), ("proceed", cap, 0.0), ("creep", min(1.25, cap), 0.0)]
+        if gap is not None:
+            choices.append(("follow", safe, 0.0))
+        if block:
+            choices.extend([("ease_left", min(1.1, cap), -0.42), ("ease_right", min(1.1, cap), 0.42)])
+        if reverse_reason or reverse_active:
+            choices.append(("back_off", -0.5, 0.0))
+        proposals = []
+        for name, target, offset in choices:
+            reason = None
+            collision = None
+            reverse = name == "back_off"
+            if name != "yield" and not reverse:
+                target = min(target, safe)
+            path = []
+            d = 0.0
+            v = abs(speed)
+            preview = [xy(path_axes(lane, z)[0], offset, z) for z in (0, 2, 4, 6, 9, 12, 16, 20, 25, 30)]
+            for step in range(1, 13):
+                dt = 0.25
+                t = step * dt
+                vnew = max(v - 3.2 * dt, min(abs(target), v + 1.8 * dt))
+                d += (v + vnew) * dt / 2
+                v = vnew
+                z = -min(1.0, d) if reverse else d
+                center, left, right = path_axes(lane, z)
+                x = 0 if reverse else xy(center, offset, z)[0]
+                heading = 0 if reverse else math.atan2(path_axes(lane, z + 0.5)[0] - center, 0.5)
+                path.append([t, x, z, heading])
+                if name == "yield" or reverse:
+                    continue
+                nose = z + 2.33
+                samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
+                if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
+                    reason = reason or "boundary in swept path"
+                if offset and (x - 0.98 < left or x + 0.98 > right):
+                    reason = reason or "outside estimated lane"
+            if name != "yield":
+                relevant = (
+                    [a for a in actors if a["at"][1] < 0 or any(z < 0 for _, z in a["forecast"])]
+                    if reverse
+                    else actors
+                )
+                collision = forecast_intersection(path, relevant)
+                if collision:
+                    reason = "path occupied"
+                if not reverse and block and not reason:
+                    reason = "front corner occupied"
+                if not reverse and rule == "yield at crosswalk":
+                    reason = "occupied crosswalk"
+                if not reverse and target < 0.12:
+                    reason = reason or rule or "standing queue"
+                if nav["crossTrackM"] > 6 or nav["aheadM"] <= 0.1:
+                    reason = "route localization uncertain"
+                # Unseen space must not authorize a fast maneuver. Check the
+                # near lane surface ahead, outside the vehicle's camera blind area.
+                if not reverse and not reason:
+                    support = [
+                        cell_at(grid, xy(path_axes(lane, z)[0], offset, z)[0], z) in GROUND
+                        for z in (4, 5, 6, 7, 8)
+                    ]
+                    if sum(support) < 2 and (target > 1.25 or name != "creep"):
+                        reason = "insufficient visible road"
+                    if not any(support):
+                        reason = "unseen path"
+                if reverse:
+                    other_rear_risk = any(-5 < a["at"][1] < -0.5 and abs(a["at"][0]) < 2.0 for a in actors)
+                    if rear_road < 0.65 or not rear_clear or other_rear_risk:
+                        reason = "rear corridor unverified"
+                    if abs(speed) > 0.08 and vehicle["gear"] != "R":
+                        reason = "brake before shifting"
+                    if any(
+                        a["kind"] in ("pedestrian", "bicycle") and abs(a["at"][0]) < 3 and -9 < a["at"][1] < 2
+                        for a in actors
+                    ):
+                        reason = "vulnerable road user near reverse path"
+                    if any(
+                        cell_at(grid, x, z) == CROSSWALK for x in (-0.85, 0, 0.85) for z in (-3.6, -4.2, -5.0)
+                    ):
+                        reason = "crosswalk behind car"
+            proposals.append(
+                dict(
+                    name=name,
+                    allowed=reason is None,
+                    reason=reason,
+                    conflict=collision,
+                    targetMps=round(target, 2),
+                    path=preview
+                    if name not in ("yield", "back_off")
+                    else ([[0, 0], [0, -1]] if reverse else [[0, 0]]),
+                    timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
+                )
+            )
+        location = (
+            "intersection"
+            if junction and abs(junction["distanceM"]) < 13
+            else "crosswalk approach"
+            if crossing
+            else "road segment"
+        )
+        blockers = [
+            a
+            for a in actors
+            if a["relation"] in ("crossing path", "in crosswalk") or a["relation"].startswith("blocking")
+        ]
+        conflicts = [
+            dict(
+                actor=a["id"],
+                relation=a["relation"],
+                maneuvers=[
+                    p["name"] for p in proposals if p["conflict"] and p["conflict"]["actor"] == a["id"]
+                ],
+            )
+            for a in actors
+            if a in blockers or any(p["conflict"] and p["conflict"]["actor"] == a["id"] for p in proposals)
+        ]
+        if not rule and conflicts:
+            rule = (
+                "check "
+                + next(a["kind"] for a in actors if a["id"] == conflicts[0]["actor"])
+                + " near the planned path"
+            )
+        return dict(
+            schema="westward.road-scene.v1",
+            road=nav["street"],
+            location=location,
+            lane=lane,
+            junction=junction,
+            crosswalk=crossing,
+            signal=dict(observed=light["aspect"] if light else None, mappedLineM=line, associated=controlled),
+            actors=actors,
+            rule=rule,
+            blockedForS=round(wait, 1),
+            rearRoadSupport=round(float(rear_road), 2),
+            conflicts=conflicts,
+            plans=proposals,
+        )
+
+    def rank(self, allowed, answers, scene):
+        """Use D1's preference among collision-checked paths; credit space made for cross traffic.
+
+        The bounded one-metre reposition earns a benefit only after another
+        vehicle occupies the front corner, the car is stopped and the complete
+        rear corridor has passed the physical checks.
+        """
+        prior = answers.get("maneuver", {}).get("probabilities", {"yield": 1.0})
+        scores = {}
+        for name in allowed:
+            benefit = 0.0
+            if name == "back_off":
+                benefit = (
+                    1.5
+                    if self.retreat_station is not None
+                    else min(1.8, max(0.0, (scene["blockedForS"] - 5) * 0.22))
+                )
+            scores[name] = {
+                "modelProbability": prior[name],
+                "clearanceBenefit": round(benefit, 3),
+                "score": round(math.log(max(0.000001, prior[name])) + benefit, 4),
+            }
+        return max(scores, key=lambda k: scores[k]["score"]), scores
+
+    def accept(self, name, now, station):
+        if name == "back_off" and self.retreat_station is None:
+            self.retreat_station = station
+            self.last_retreat = now
+            self.last_retreat_station = station
+        if name != "back_off":
+            self.retreat_station = None

@@ -16,6 +16,7 @@ def restore(page, harness, parts, check_memory):
     from drivers.local_vision.direct_policy import MODEL, REVISION, queue_hold
 
     frame, hold, recent = 0, False, deque()
+    planner_state = None
     for part in parts:
         batch = []
         with part.with_suffix(".jsonl").open() as log, ZipFile(part.with_suffix(".inputs.zip")) as inputs:
@@ -29,7 +30,9 @@ def restore(page, harness, parts, check_memory):
                 if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:
                     raise ValueError(f"Checkpoint camera mismatch at {frame}")
                 packet = harness.observe(jpeg, row["samples"])
-                if packet != {k: row["modelInput"][k] for k in packet}:
+                recorded = row.get("observation", row["modelInput"])
+                planner_state = row.get("plannerState")
+                if packet != {k: recorded[k] for k in packet}:
                     raise ValueError(f"Checkpoint perception mismatch at {frame}")
                 speed = max(0.0, packet["vehicle"]["wheelSpeedMps"])
                 vision = packet["vision"]
@@ -56,4 +59,56 @@ def restore(page, harness, parts, check_memory):
             if batch:
                 page.evaluate("rows => window.rec.replay(rows)", batch)
         print(f"Restored through frame {frame} from {part.name}", flush=True)
-    return frame, hold, recent
+    return frame, hold, recent, planner_state
+
+
+def branch_from(page, harness, source, stop, check_memory):
+    """Replay accepted physics, integrate onboard odometry and warm new perception for 3 s.
+
+    A policy comparison starts new track identities. It never copies the
+    archived policy's scene or choices into the replacement model.
+    """
+    batch = []
+    frame = 0
+    with source.with_suffix(".jsonl").open() as log, ZipFile(source.with_suffix(".inputs.zip")) as archive:
+        for line in log:
+            if frame == stop:
+                break
+            check_memory()
+            row = json.loads(line)
+            s = row["operator"]
+            if row["observationFrame"] != frame or s["frame"] > stop:
+                raise ValueError(f"Invalid branch boundary at {frame}")
+            if frame >= stop - 180:
+                image = archive.read(f"{frame:07}.jpg")
+                if hashlib.sha256(image).hexdigest() != row["inputSHA256"]:
+                    raise ValueError("Branch image mismatch")
+                harness.observe(image, row["samples"])
+            else:
+                for sample in row["samples"]:
+                    if harness.started:
+                        harness.route.integrate(sample)
+                        harness.time += 1 / 60
+                    harness.started = True
+                harness.route.observe(row["samples"][-1]["wheelSpeedMps"])
+            batch.append(
+                dict(
+                    start=frame,
+                    end=s["frame"],
+                    odometerM=s["odometerM"],
+                    speedMph=s["speedMph"],
+                    command=row["command"],
+                    collisions=s["collisions"],
+                    peopleHit=s["contacts"]["peopleHit"],
+                    episodeId=s["episodeId"],
+                )
+            )
+            frame = s["frame"]
+            if len(batch) == 32:
+                page.evaluate("rows=>window.rec.replay(rows)", batch)
+                batch.clear()
+        if batch:
+            page.evaluate("rows=>window.rec.replay(rows)", batch)
+    if frame != stop:
+        raise ValueError("Branch extends beyond source drive")
+    return frame

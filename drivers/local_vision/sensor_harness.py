@@ -62,6 +62,8 @@ class RouteEstimate:
         self.path = np.asarray([p[:4] for p in plan["points"]])
         self.names = [p[4] for p in plan["points"]]
         self.lights = sorted(set(plan["lights"]))
+        self.junctions = plan.get("junctions", [])
+        self.junction_stations = [j["station"] for j in self.junctions]
         # Report sustained changes of direction on the route, merging adjacent
         # samples belonging to the same bend. Positive angles turn right.
         self.turns = []
@@ -155,6 +157,8 @@ class RouteEstimate:
 class SensorHarness:
     def __init__(self, itinerary):
         self.route = RouteEstimate(itinerary)
+        self.cameras = {}
+        self.boxes = {}
         self.vision = RoadPerception()
         self.detector = FrontObjects()
         self.surround = SurroundScene()
@@ -176,9 +180,11 @@ class SensorHarness:
         if sheet is None or sheet.shape[:2] != (540, 1280):
             raise ValueError("Incomplete synchronized eight-camera observation")
         cameras = {name: sheet[y : y + h, x : x + w] for name, (x, y, w, h) in CAMERA_TILES.items()}
+        self.cameras = cameras
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
         boxes = self.detector.detect_views(cameras)
+        self.boxes = boxes
         objects, signal = self.detector.forward_ranges(front, boxes["front-main"])
         wide, wide_signal = self.detector.forward_ranges(
             cameras["front-wide"], boxes["front-wide"], wide=True

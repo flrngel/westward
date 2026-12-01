@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "playwright", "opencv-python-headless>=4.8,<5"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "playwright", "opencv-python-headless>=4.8,<5", "onnxruntime>=1.20,<2"]
 # ///
 """Record a closed-loop, onboard-sensor D1-2B drive to a new MP4 and its matching evidence files."""
 
@@ -8,18 +8,22 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from zipfile import ZipFile
 
 from playwright.sync_api import sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from drivers.local_vision.memory_pressure import pressure_reason
+from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
-def record(output, url, history=(), pressure_flag=None):
+def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None):
+    if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
+        raise ValueError("Invalid evaluation range")
     if output.suffix.lower() != ".mp4":
         raise ValueError("Choose an .mp4 filename")
     log_path = output.with_suffix(".jsonl")
@@ -29,10 +33,22 @@ def record(output, url, history=(), pressure_flag=None):
     if any(p.exists() for p in (output, log_path, inputs_path, result_path)):
         raise FileExistsError("Choose a new recording filename")
 
+    next_sample = 0.0
+
     def memory_stop():
-        return pressure_reason() or (
-            "Recorder memory budget reached" if pressure_flag and pressure_flag.exists() else None
-        )
+        nonlocal next_sample
+        pressure = pressure_reason()
+        if pressure:
+            return pressure
+        if pressure_flag:
+            if pressure_flag.exists():
+                return "Recorder memory budget reached"
+        elif sys.platform == "darwin" and time.monotonic() >= next_sample:
+            # Direct comparison runs have no external supervisor.
+            next_sample = time.monotonic() + 1
+            if footprint(os.getpid()) >= FOOTPRINT_LIMIT:
+                return "Recorder memory budget reached"
+        return None
 
     def check_memory():
         reason = memory_stop()
@@ -45,7 +61,8 @@ def record(output, url, history=(), pressure_flag=None):
     from drivers.local_vision.front_objects import DETECTOR, DETECTOR_REVISION
     from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
     from drivers.local_vision.sensor_harness import SensorHarness
-    from drive_history import remember, restore
+    from drivers.local_vision.road_scene import SURFACE_MODEL, SURFACE_REVISION
+    from drive_history import branch_from, remember, restore
 
     cv2.setNumThreads(3)
     with sync_playwright() as pw:
@@ -57,16 +74,26 @@ def record(output, url, history=(), pressure_flag=None):
                 lambda route: route.fulfill(content_type="text/html", body="<canvas></canvas>"),
             )
             page.goto(url.rstrip("/") + "/model-film")
-            itinerary = page.evaluate("""async () => {
+            playback = 2 if branch is not None else 8
+            capture_ticks = 12 if branch is not None else 24
+            fps = playback * 60 // capture_ticks
+            itinerary = page.evaluate(
+                """async captureTicks => {
                 const {run} = await import('/scripts/nike-commute/film.js');
-                window.rec = await run({modelDrive:true});
+                window.rec = await run({modelDrive:true,captureTicks});
                 return window.rec.itinerary;
-            }""")
+            }""",
+                capture_ticks,
+            )
             harness = SensorHarness(itinerary)
-            first_frame, hold, recent = restore(page, harness, history, check_memory)
+            first_frame, hold, recent, planner_state = restore(page, harness, history, check_memory)
+            if branch:
+                first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
             policy = SensorPolicy(itinerary, harness=harness)
             policy.queue_hold = hold
+            if planner_state:
+                policy.planner.restore(planner_state)
             check_memory()
             encode = [
                 "ffmpeg",
@@ -76,7 +103,7 @@ def record(output, url, history=(), pressure_flag=None):
                 "-f",
                 "image2pipe",
                 "-framerate",
-                "20",
+                str(fps),
                 "-c:v",
                 "mjpeg",
                 "-threads",
@@ -111,7 +138,15 @@ def record(output, url, history=(), pressure_flag=None):
                         command=command,
                         label=label,
                         summary=summary,
-                        surround=inference["modelInput"]["surround"],
+                        sceneImage=base64.b64encode(policy.scene_png).decode("ascii"),
+                        scene={
+                            k: inference["roadScene"][k]
+                            for k in ("road", "location", "junction", "crosswalk", "rule", "signal")
+                        },
+                        playback=playback,
+                        preference=inference["roadScene"]["modelPreference"],
+                        observationSpeed=inference["modelInput"]["vehicle"]["speedMph"],
+                        allowed=[p["name"] for p in inference["roadScene"]["plans"] if p["allowed"]],
                     )
                     shot = page.evaluate("p => window.rec.advance(p)", decision)
                     state = shot["info"]
@@ -151,6 +186,8 @@ def record(output, url, history=(), pressure_flag=None):
                         reason = "Less than 2 m traveled in 90 seconds"
                     elif state["simSeconds"] >= 4200:
                         reason = "episode time limit"
+                    if not reason and seconds is not None and first_frame - start_frame >= seconds * 60:
+                        reason = "Evaluation window complete"
                     if first_frame % 120 == 0 or reason:
                         print(
                             first_frame,
@@ -166,7 +203,7 @@ def record(output, url, history=(), pressure_flag=None):
                         if reason != host_stop:
                             last = page.evaluate("([p, why]) => window.rec.end(p, why)", [decision, reason])
                             still = base64.b64decode(last)
-                            for _ in range(40):
+                            for _ in range(2 * fps):
                                 encoder.stdin.write(still)
                         break
                 encoder.stdin.close()
@@ -179,15 +216,19 @@ def record(output, url, history=(), pressure_flag=None):
                     json.dumps(
                         dict(
                             simulatorVersion=version,
+                            startFrame=start_frame,
+                            branchedFrom=branch.name if branch else None,
                             seed=8421,
                             routeIndex=2,
                             policy=MODEL,
                             policyRevision=REVISION,
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
+                            roadSurfaceModel=SURFACE_MODEL,
+                            roadSurfaceRevision=SURFACE_REVISION,
                             instrumentHz=60,
                             decisionHz=5,
-                            playbackSpeed=8,
+                            playbackSpeed=playback,
                             reason=reason,
                             paused=bool(host_stop and reason == host_stop),
                             final=state,
@@ -205,5 +246,16 @@ if __name__ == "__main__":
     parser.add_argument("--url", default="http://127.0.0.1:5173")
     parser.add_argument("--resume-from", type=Path, action="append", default=[])
     parser.add_argument("--pressure-flag", type=Path)
+    parser.add_argument("--branch-from", type=Path)
+    parser.add_argument("--start-frame", type=int, default=0)
+    parser.add_argument("--seconds", type=float)
     args = parser.parse_args()
-    record(args.output, args.url, args.resume_from, args.pressure_flag)
+    record(
+        args.output,
+        args.url,
+        args.resume_from,
+        args.pressure_flag,
+        args.branch_from,
+        args.start_frame,
+        args.seconds,
+    )
