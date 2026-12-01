@@ -33,6 +33,30 @@ function clipCircle(e,x,z,r){
   const half=Math.sqrt(r*r-off*off);
   return [c-half,c+half];
 }
+// Follow legal through movements on the driver's carriageway. A parallel road,
+// an opposing carriageway and an overpass can all have the same street name.
+function throughRoad(sim){
+  const edges=new Map(),initial=[],inlets=[];
+  let e=sim.ego.edge,station=-sim.ego.t*e.length;
+  while(e && station<270 && !edges.has(e)){
+    edges.set(e,station);
+    for(const [from,to,list] of [[22,145,initial],[184,228,inlets]]){
+      const lo=Math.max(0,from-station),hi=Math.min(e.length,to-station);
+      addWeight(list,{e,lo,hi},(hi-lo)*laneCount(e));
+    }
+    station+=e.length;
+    let next=null,best=-Infinity;
+    for(const candidate of e.b.out){
+      const alignment=e.ux*candidate.ux+e.uz*candidate.uz;
+      if(!candidate.drivable||candidate.b===e.a||alignment<.35||!sim.net.turnAllowed(e,candidate))continue;
+      const named=e.road.name && candidate.road.name===e.road.name;
+      const score=alignment+(named ? .35 : 0)+(candidate.road.kind===e.road.kind ? .15 : 0);
+      if(score>best){next=candidate;best=score;}
+    }
+    e=next;
+  }
+  return {edges,initial,inlets};
+}
 // Traffic enters the local scene from inbound lanes on its perimeter. Road length
 // and lane count determine demand, so short OSM geometry pieces get no extra cars.
 class Sources{
@@ -131,6 +155,39 @@ export function populate(sim){
     if(isMotor(a)&&Math.hypot(a.x-x,a.z-z)<62)counts.near++;
     return true;
   };
+  // Reserve some existing motor demand for drivers travelling ahead of us.
+  // The usual inbound perimeter sends traffic toward the center of the scene,
+  // so cars moving in the ego's direction mostly enter behind it.
+  const throughTarget=Math.min(Math.ceil(preset.near*.55),Math.floor(preset.motors*.20));
+  const replenish=!initial && sim.elapsed>=sim.feedAt;
+  if(replenish)sim.feedAt=sim.elapsed+.8;
+  if(throughTarget && (initial||replenish)){
+    const road=throughRoad(sim),path=[...road.edges.keys()];
+    const ahead=a=>{
+      if(!road.edges.has(a.edge))return false;
+      const station=road.edges.get(a.edge)+a.t*a.edge.length;
+      return station>0 && station<228;
+    };
+    let count=sim.actors.filter(a=>isMotor(a)&&ahead(a)).length;
+    const sources=initial?road.initial:road.inlets;
+    const attempts=initial?throughTarget*12:12;
+    for(let i=0;i<attempts && count<throughTarget && sources.length;i++){
+      const source=chooseWeighted(sources,()=>sim.random());
+      const a=newVehicle(sim,source,false,initial);
+      if(!a || (!initial && (Math.hypot(a.x-x,a.z-z)<155 || Math.hypot(a.x-x,a.z-z)>240)))continue;
+      let retire=-1;
+      if(counts.motors>=preset.motors){
+        retire=sim.actors.findIndex(b=>isMotor(b)&&!ahead(b)&&Math.hypot(b.x-x,b.z-z)>168&&
+          (b.x-x)*Math.sin(b.yaw)+(b.z-z)*Math.cos(b.yaw)>0);
+        if(retire<0)break;
+      }
+      if(!add(a))continue;
+      a.plan=path.slice(path.indexOf(a.edge)+1);
+      if(retire>=0){sim.actors.splice(retire,1);counts.motors--;}
+      count++;
+      if(!initial)break;
+    }
+  }
   const budget=initial?preset.motors*11:60;
   for(let i=0;i<budget&&counts.motors<preset.motors;i++){
     const local=initial && counts.near<preset.near && i<preset.near*12;
@@ -138,17 +195,14 @@ export function populate(sim){
     const s=chooseWeighted(list,()=>sim.random());
     add(newVehicle(sim,s,false,initial));
   }
-  // Keep the main corridor supplied even if parked queues on other streets
-  // occupy the regional budget. Recycle only distant, outbound vehicles.
-  if(!initial && counts.near<preset.near*.75 && sim.elapsed>sim.feedAt){
-    sim.feedAt=sim.elapsed+.7;
+  if(replenish && counts.near<preset.near*.75){
     const inlets=src.inlets.filter(s=>s.same);
     if(inlets.length){
-      const s=inlets[Math.floor(sim.random()*inlets.length)];
-      const a=newVehicle(sim,s,false,false);
-      const index=sim.actors.findIndex(b=>isMotor(b)&&Math.hypot(b.x-x,b.z-z)>148&&
+      const source=inlets[Math.floor(sim.random()*inlets.length)];
+      const car=newVehicle(sim,source,false,false);
+      const retire=sim.actors.findIndex(b=>isMotor(b)&&Math.hypot(b.x-x,b.z-z)>148&&
         (b.x-x)*Math.sin(b.yaw)+(b.z-z)*Math.cos(b.yaw)>0);
-      if(index>=0 && add(a))sim.actors.splice(index,1);
+      if(retire>=0 && add(car)){sim.actors.splice(retire,1);counts.motors--;}
     }
   }
   for(let i=0;i<(initial?100:12)&&counts.bikes<preset.bikes;i++){
@@ -294,7 +348,9 @@ export function drive(sim,a,dt){
     if(!next){a.t=1;a.speed=0;a.brake=1;a.deadEnd=true;return;}
     if(a.edge.light)a.yellowChoices?.delete(a.edge.light);
     a.edge=next;
-    const lanes=allowedLanes(next,a.kind);
+    const legal=allowedLanes(next,a.kind);
+    const open=legal.filter(lane=>laneFits(next,0,lane));
+    const lanes=open.length?open:legal;
     a.lane=lanes.reduce((best,l)=>Math.abs(l-a.lane)<Math.abs(best-a.lane)?l:best,lanes[0]);
     if(a.merge&&(!lanes.includes(a.merge.to)||a.merge.to===a.lane))a.merge=null;
     a.decisionAt=0;

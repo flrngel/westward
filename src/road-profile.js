@@ -109,6 +109,10 @@ export function prepareRoadProfiles(roads){
     const candidates=[];
     for(let i=0;i<arms.length;i++)for(let j=i+1;j<arms.length;j++){
       const a=arms[i],b=arms[j],sign=a.end===b.end?-1:1;
+      // At a multi-arm junction one one-way exit cannot account for both
+      // streams of a two-way approach. Keep both mouths open to the junction.
+      // Paired one-way forks are fitted to each side of the stem above.
+      if(Boolean(a.road.oneway)!==Boolean(b.road.oneway))continue;
       const dot=sign*(a.s.nx*b.s.nx+a.s.nz*b.s.nz);
       const named=a.road===b.road||Boolean(a.road.name&&a.road.name===b.road.name)||Boolean(a.road.ref&&a.road.ref===b.road.ref);
       if(!reserved.has(a)&&!reserved.has(b)&&((named&&dot>.50)||(!named&&dot>.97&&a.road.kind===b.road.kind)))

@@ -11,7 +11,7 @@ import {locations,ll} from '../src/road-utils.js';
 import {routeChoices} from '../src/navigation.js';
 import {routeRoadLegs} from '../src/route-legs.js';
 import {routeStations,routePoint} from '../src/route-geometry.js';
-import {allowedLanes,laneOffset,pointAt,pavementHeight} from '../src/road-profile.js';
+import {allowedLanes,laneFits,laneOffset,pointAt,pavementHeight} from '../src/road-profile.js';
 import {createRoadHeights} from '../src/city-roads.js';
 import {terrainElevation} from '../src/terrain-profile.js';
 
@@ -38,6 +38,11 @@ for(const [a,b] of [[1186134761,1186134762],[58690325,58690361],[58690286,586903
     'Opposing through lanes overlap on OSM ways '+a+' and '+b);
 }
 const deck=net.edges.find(e=>e.road.wayId===425464044);
+// The eastbound Walker lane carries on across the freeway ramp junction.
+// Joining the westbound one-way branch used to pinch this lane shut.
+const walker=net.edges.find(e=>e.road.wayId===23552896 && !e.forward);
+assert.ok(walker && [0,.1,.5,1].every(t=>laneFits(walker,t,0)),
+  'Walker must keep its opposing through lane at the OR 217 ramps');
 const overFirst=pavementHeight(deck,671.5,-350.3,height);
 assert.ok(overFirst-terrain(671.5,-350.3)>3,'Burnside deck must clear the NW 1st Avenue sidewalk');
 const startPoints=new Map(locations.map(place=>[place.id,net.spawn(place)]));
