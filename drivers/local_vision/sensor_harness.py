@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from .front_objects import FrontObjects
+from .surround_scene import SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
 
@@ -100,7 +101,9 @@ class RouteEstimate:
         delta = path[start + 1 : end, 1:3] - a
         origin = np.array([self.x, self.z])
         ratio = np.clip(
-            np.sum((origin - a) * delta, axis=1) / np.maximum(0.0001, np.sum(delta**2, axis=1)), 0, 1
+            np.sum((origin - a) * delta, axis=1) / np.maximum(0.0001, np.sum(delta**2, axis=1)),
+            0,
+            1,
         )
         error = np.linalg.norm(a + ratio[:, None] * delta - origin, axis=1)
         nearest = int(error.argmin())
@@ -113,9 +116,15 @@ class RouteEstimate:
         cap = min(40.0, path[i, 3]) * MPS_PER_MPH
         for extra in (0, 5, 12, 24, 36):
             s = self.station + extra
-            ab, bc = self.point(s + 3) - self.point(s), self.point(s + 6) - self.point(s + 3)
+            ab, bc = (
+                self.point(s + 3) - self.point(s),
+                self.point(s + 6) - self.point(s + 3),
+            )
             turn = math.atan2(ab[0] * bc[1] - ab[1] * bc[0], ab @ bc)
-            cap = min(cap, math.sqrt(2.1 / max(abs(turn) / 3, 0.001) + 2 * 2.1 * max(0, extra - 3)))
+            cap = min(
+                cap,
+                math.sqrt(2.1 / max(abs(turn) / 3, 0.001) + 2 * 2.1 * max(0, extra - 3)),
+            )
         remaining = max(0.0, path[-1, 0] - self.station)
         cap = min(cap, math.sqrt(2 * 1.8 * max(0, remaining - 2)))
         light = bisect.bisect_left(self.lights, self.station)
@@ -148,6 +157,7 @@ class SensorHarness:
         self.route = RouteEstimate(itinerary)
         self.vision = RoadPerception()
         self.detector = FrontObjects()
+        self.surround = SurroundScene()
         self.lead = VisualLead()
         self.time = 0.0
         self.started = False
@@ -165,16 +175,21 @@ class SensorHarness:
         sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         if sheet is None or sheet.shape[:2] != (540, 1280):
             raise ValueError("Incomplete synchronized eight-camera observation")
-        cameras = {
-            "front-main": sheet[:360, :640],
-            "rear": sheet[180:360, 640:960],
-            "left-pillar": sheet[360:, 0:320],
-            "right-pillar": sheet[360:, 320:640],
-        }
+        cameras = {name: sheet[y : y + h, x : x + w] for name, (x, y, w, h) in CAMERA_TILES.items()}
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
-        objects, signal = self.detector.detect(front)
-        wide, wide_signal = self.detector.detect(sheet[:180, 640:960], wide=True)
+        boxes = self.detector.detect_views(cameras)
+        objects, signal = self.detector.forward_ranges(front, boxes["front-main"])
+        wide, wide_signal = self.detector.forward_ranges(
+            cameras["front-wide"], boxes["front-wide"], wide=True
+        )
+        surround = self.surround.update(
+            cameras,
+            boxes,
+            (self.route.x, self.route.z, self.route.heading),
+            self.time,
+            bus["wheelSpeedMps"],
+        )
         if signal is None:
             signal = wide_signal
         elif wide_signal and signal["aspect"] != wide_signal["aspect"]:
@@ -237,5 +252,6 @@ class SensorHarness:
                     None if vision["speedMps"] is None else vision["speedMps"] / MPS_PER_MPH
                 ),
             ),
+            surround=surround,
             routeEstimate=self.route.observe(speed),
         )

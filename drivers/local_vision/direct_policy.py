@@ -14,7 +14,7 @@ from .sensor_harness import SensorHarness
 QUESTIONS = {
     "pace": {
         "type": "choice",
-        "instructions": "Choose immediate motion for the ego vehicle. Use wheel speed, the in-path gap and closing rate, the visible signal and people. Ease into a moving queue. A light on the itinerary is a location, not a red indication. An object outside the path does not require a stop.",
+        "instructions": "Choose immediate motion for the ego vehicle. Use the fused surround tracks, cornerHazard, wheel speed, in-path gap, signal and people. Brake for a road user entering the swept path. Ease into a moving queue. A light on the itinerary is a location, not a red indication. An object outside the path does not require a stop.",
         "criteria": {
             "cruise": "The path is clear. Travel at the planned speed for this road.",
             "follow": "A vehicle or a cyclist is ahead in our lane. Match its pace at a safe distance.",
@@ -24,7 +24,7 @@ QUESTIONS = {
     },
     "path": {
         "type": "choice",
-        "instructions": "Choose the lateral path while following the estimated navigation route. Stay within our lane. Offset only for an object encroaching into our lane.",
+        "instructions": "Choose the lateral path while following the estimated navigation route. Stay within our lane. Use the surround tracks. Give an encroaching flank clearance only if the opposite side is free.",
         "criteria": {
             "center": "Track the middle of the planned lane.",
             "ease_left": "Give an obstruction on our right extra clearance inside our lane.",
@@ -39,7 +39,9 @@ class SensorPolicy:
         self.harness = SensorHarness(itinerary)
         self.queue_hold = False
         path = snapshot_download(
-            MODEL, revision=REVISION, allow_patterns=["*.safetensors", "*.json", "*.jinja"]
+            MODEL,
+            revision=REVISION,
+            allow_patterns=["*.safetensors", "*.json", "*.jinja"],
         )
         self.model = load(path)[0]
 
@@ -49,12 +51,16 @@ class SensorPolicy:
             rgb = image.convert("RGB").resize((640, 270), Image.Resampling.BILINEAR)
         inputs = {
             "task": "Drive from Burnside Bridge to Nike. Front camera is upper left. Distances in metres. "
-            "Null means unobserved. Positive offset is right. Use the latest measurements.",
+            "Surround tracks are visible ground-contact estimates in ego coordinates. Positive rightM is right; positive forwardM is forward. Older tracks are predicted. Null means unobserved.",
             **packet,
         }
         answers = self.model.system_one(inputs, QUESTIONS, media=[rgb])["answers"]
         pace, path = answers["pace"]["choice"], answers["path"]["choice"]
-        vehicle, scene, route = packet["vehicle"], packet["vision"], packet["routeEstimate"]
+        vehicle, scene, route = (
+            packet["vehicle"],
+            packet["vision"],
+            packet["routeEstimate"],
+        )
         speed = max(0.0, vehicle["wheelSpeedMps"])
         cap = route["curveSpeedMph"] * MPS_PER_MPH
         gap = scene["frontGapM"]
@@ -84,6 +90,9 @@ class SensorPolicy:
             stop_speed = math.sqrt(2 * 2.7 * max(0.0, line - 3.0))
             if stop_speed < target:
                 target, guard = stop_speed, "camera signal"
+        hazard = packet["surround"]["cornerHazard"]
+        if hazard:
+            target, guard = 0.0, "surround clearance"
         if route["crossTrackM"] > 6 or route["aheadM"] < 0.1:
             target, guard = 0.0, "route estimate lost"
         right = route["rightM"] + {"center": 0.0, "ease_left": -0.30, "ease_right": 0.30}[path]
@@ -104,10 +113,15 @@ class SensorPolicy:
         lane = scene["laneOffsetM"]
         gap_text = f"{gap:.1f} m" if gap is not None else "unknown"
         lane_text = f"{lane:+.2f} m" if lane is not None else "unknown"
-        summary = f"Lane {lane_text}    Gap {gap_text}    Target {target / MPS_PER_MPH:.0f} mph    {guard or 'Model control'}"
+        summary = f"Tracks {packet['surround']['trackedCount']}    Lane {lane_text}    Gap {gap_text}    Target {target / MPS_PER_MPH:.0f} mph    {guard or 'Model control'}"
         return (
             command,
             label,
             summary,
-            dict(modelInput=inputs, answers=answers, guard=guard, targetMph=target / MPS_PER_MPH),
+            dict(
+                modelInput=inputs,
+                answers=answers,
+                guard=guard,
+                targetMph=target / MPS_PER_MPH,
+            ),
         )

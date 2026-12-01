@@ -1,0 +1,308 @@
+"""Associate camera ground-contact observations in metres using wheel/IMU odometry."""
+
+import json
+import math
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .front_objects import CLASSES
+
+RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
+HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
+VEHICLES = {"car", "bus", "truck"}
+
+
+def ground_point(name, width, u, v):
+    """Intersect the calibrated pixel ray with the locally level road in the car frame."""
+    spec = RIG[name]
+    focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
+    x, up = (u - width / 2) / focal, (width * 9 / 32 - v) / focal
+    yaw, pitch = map(math.radians, (spec["yaw"], spec["pitch"]))
+    vertical = math.sin(pitch) + up * math.cos(pitch)
+    if vertical >= -0.015:
+        return None
+    depth = spec["position"][1] / -vertical
+    forward = math.cos(pitch) - up * math.sin(pitch)
+    return np.array(
+        [
+            -spec["position"][0] + depth * (x * math.cos(yaw) + forward * math.sin(yaw)),
+            spec["position"][2] + depth * (forward * math.cos(yaw) - x * math.sin(yaw)),
+        ]
+    )
+
+
+def clearance(point):
+    return math.hypot(max(0.0, abs(point[0]) - HALF_WIDTH), max(0.0, abs(point[1]) - HALF_LENGTH))
+
+
+def near_surfaces(name, image):
+    """Unclassified upright faces can fill a camera and lose their detector box.
+
+    Measure the visible lower boundary of a large uniform coloured face. Using
+    several columns retains the near corner when a long side is seen obliquely.
+    """
+    thumb = cv2.resize(image, (160, 90), interpolation=cv2.INTER_AREA).astype(np.int16)
+    colors = thumb // 24
+    ids = colors[:, :, 0] * 121 + colors[:, :, 1] * 11 + colors[:, :, 2]
+    counts = np.bincount(ids.ravel())
+    kernel = np.ones((3, 3), np.uint8)
+    texture = (cv2.dilate(thumb, kernel) - cv2.erode(thumb, kernel)).max(axis=2)
+
+    result = []
+    for code in np.flatnonzero(counts >= 320):
+        bgr = np.median(thumb[ids == code], axis=0)
+        if np.ptp(bgr) < 20:
+            continue
+        mask = (np.max(abs(thumb - bgr), axis=2) <= 14).astype(np.uint8)
+        _, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        for i, (x, y, w, h, n) in enumerate(stats[1:], 1):
+            if y > 40 or y + h < 65 or w < 13 or h < 36 or n < 0.43 * w * h:
+                continue
+            # Preserve the outer silhouette for accurate close-range geometry.
+            # Textured pavement can share a paint colour, but lacks a flat face.
+            if np.mean(texture[labels == i] < 5) < 0.50:
+                continue
+            points = []
+            for u in range(x + 2, x + w - 2, 3):
+                ys = np.flatnonzero(labels[:, u] == i)
+                if len(ys) >= 30 and ys[0] <= 36 and ys[-1] >= 63:
+                    point = ground_point(name, 160, u + 0.5, ys[-1] + 0.5)
+                    if point is not None:
+                        points.append(point)
+            if len(points) >= 3:
+                # The painted body typically ends above its tires. Its ground
+                # intersection is an outer range estimate, including at the image edge.
+                near = min(points, key=clearance)
+                if clearance(near) < 3:
+                    result.append(dict(p=near, kind="surface", camera=name, score=0.5, color=bgr))
+    return result
+
+
+def observations(cameras, detections):
+    hits = []
+    for name, boxes in detections.items():
+        width = 640 if name in ("front-main", "front-wide") else 320
+        height = width * 9 / 16
+        for (x, y, w, h), label, score in boxes:
+            if label not in CLASSES or y >= height or w < 3 or h < 5:
+                continue
+            p = ground_point(name, width, np.clip(x + w / 2, 0, width - 1), min(y + h, height - 1))
+            if p is not None and np.linalg.norm(p) <= 55:
+                hits.append(dict(p=p, kind=CLASSES[label], camera=name, score=score, color=None))
+        if name in ("front-wide", "left-pillar", "right-pillar"):
+            hits.extend(near_surfaces(name, cameras[name]))
+    return hits
+
+
+def compatible(a, b):
+    if a["kind"] == b["kind"] == "surface":
+        return np.max(abs(a["color"] - b["color"])) <= 30
+    return a["kind"] == b["kind"] or {a["kind"], b["kind"]} <= VEHICLES
+
+
+def gate(a, b):
+    if not compatible(a, b):
+        return float("inf")
+    delta = a["p"] - b["p"]
+    # Depth is less certain than lateral position in the viewing direction.
+    dist = max(1.0, np.linalg.norm(b["p"]))
+    radial = float(delta @ b["p"]) / dist
+    lateral = abs(delta[0] * b["p"][1] - delta[1] * b["p"][0]) / dist
+    return math.hypot(radial / (1.4 + 0.09 * dist), lateral / (1.15 + 0.015 * dist))
+
+
+def fuse(hits):
+    groups = []
+    for hit in sorted(hits, key=lambda h: -h["score"]):
+        best = None
+        cost = 1.0
+        for group in groups:
+            if hit["camera"] in group["views"]:
+                continue
+            d = gate(hit, group)
+            if d < cost:
+                best, cost = group, d
+        if best is None:
+            groups.append({**hit, "views": {hit["camera"]}, "weight": hit["score"]})
+        else:
+            weight = best["weight"] + hit["score"]
+            if hit["kind"] == "surface":
+                best["p"] = min((hit["p"], best["p"]), key=clearance)
+            else:
+                best["p"] = (best["p"] * best["weight"] + hit["p"] * hit["score"]) / weight
+            best["views"].add(hit["camera"])
+            best["weight"] = weight
+    return groups
+
+
+class SurroundScene:
+    def __init__(self):
+        self.tracks = {}
+        self.next_id = 1
+        self.recent_hazard = None
+
+    def update(self, cameras, detections, pose, time, ego_speed):
+        x, z, heading = pose
+        sn, cs = math.sin(heading), math.cos(heading)
+        rotation = np.array([[cs, sn], [-sn, cs]])
+        origin = np.array([x, z])
+        groups = fuse(observations(cameras, detections))
+        self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
+        matches = []
+        for tid, track in self.tracks.items():
+            age = time - track["seen"]
+            pred = (track["pos"] + track["velocity"] * age - origin) @ rotation
+            for j, g in enumerate(groups):
+                cost = gate(g, {**track, "p": pred})
+                if cost < 1.5:
+                    matches.append((cost, tid, j))
+        used, assigned = set(), {}
+        for _, tid, j in sorted(matches):
+            if tid not in used and j not in assigned:
+                used.add(tid)
+                assigned[j] = tid
+        for j, group in enumerate(groups):
+            pos = rotation @ group["p"] + origin
+            if j in assigned:
+                track = self.tracks[assigned[j]]
+                dt = max(0.001, time - track["seen"])
+                innovation = pos - (track["pos"] + track["velocity"] * dt)
+                velocity = track["velocity"] + 0.26 * innovation / dt
+                pos = pos - 0.23 * innovation
+                velocity = np.clip(velocity, -36.0, 36.0)
+                seen_count = track["count"] + 1
+                confirmed = track["confirmed"]
+                tid = assigned[j]
+            else:
+                velocity = np.zeros(2)
+                tid, self.next_id = self.next_id, self.next_id + 1
+                seen_count = 1
+                confirmed = -math.inf
+            if len(group["views"]) > 1:
+                confirmed = time
+            self.tracks[tid] = dict(
+                pos=pos,
+                velocity=velocity,
+                kind=group["kind"],
+                seen=time,
+                views=sorted(group["views"]),
+                score=group["score"],
+                color=group["color"],
+                count=seen_count,
+                confirmed=confirmed,
+            )
+        rows, threats = [], []
+        for tid, t in self.tracks.items():
+            age = time - t["seen"]
+            p = (t["pos"] + age * t["velocity"] - origin) @ rotation
+            v = t["velocity"] @ rotation - [0, ego_speed]
+            dx, dz = map(float, p)
+            gap = clearance(p)
+            projected = min(clearance(p + v * horizon) for horizon in (0.3, 0.6, 0.9))
+            known_motion = t["count"] >= 3
+            # A single ambiguous coloured patch cannot command the car to stop.
+            supported = time - t["confirmed"] <= 0.6 or (t["kind"] != "surface" and known_motion)
+            if t["kind"] == "surface" and not supported:
+                continue
+            side = ("right" if dx > 0 else "left") if abs(dx) > 0.65 else "center"
+            radius = 0.30 if t["kind"] in ("pedestrian", "bicycle", "motorcycle") else 0.80
+            if t["kind"] == "surface":
+                radius = 0.0  # This point is already on the visible face.
+            near_side = abs(dx) > 0.60 and -1.6 < dz < 7 and gap - radius < 1.30
+            danger = (
+                supported
+                and age <= 0.25
+                and near_side
+                and (
+                    gap - radius < 0.38
+                    or (known_motion and projected - radius < 0.30 and projected < gap - 0.12)
+                )
+            )
+            # Crossing traffic can enter ahead of the bumper without first
+            # entering the close side band. Require observed lateral movement.
+            crossing = (
+                known_motion
+                and t["kind"] != "surface"
+                and age <= 0.25
+                and 2.3 < dz < 18
+                and abs(dx) > HALF_WIDTH
+                and dx * v[0] < -0.7
+                and gap - radius > 0.4
+                and projected - radius < 0.30
+            )
+            row = dict(
+                id=tid,
+                kind=t["kind"],
+                rightM=round(dx, 2),
+                forwardM=round(dz, 2),
+                relativeRightMps=round(float(v[0]), 2) if known_motion else None,
+                relativeForwardMps=round(float(v[1]), 2) if known_motion else None,
+                confidence=round(t["score"], 2),
+                views=t["views"],
+                ageS=round(age, 2),
+            )
+            rows.append(row)
+            if danger or crossing:
+                threats.append(
+                    dict(
+                        id=tid,
+                        side=side,
+                        clearanceM=round(max(0.0, gap - radius), 2),
+                        views=t["views"],
+                        kind=t["kind"],
+                        crossing=bool(crossing),
+                    )
+                )
+        # An unclassified visible flank is supporting geometry, not a second
+        # vehicle, when a nearby semantic track sees it through a common view.
+        merged = {}
+        for surface in (r for r in rows if r["kind"] == "surface" and r["ageS"] <= 0.25):
+            candidates = [
+                (
+                    math.hypot(
+                        surface["rightM"] - r["rightM"],
+                        surface["forwardM"] - r["forwardM"],
+                    ),
+                    r["id"],
+                    r,
+                )
+                for r in rows
+                if r["kind"] in VEHICLES and set(r["views"]) & set(surface["views"])
+            ]
+            if candidates:
+                distance, tid, target = min(candidates)
+                if distance <= 1.5:
+                    merged[surface["id"]] = target
+                    target["boundary"] = dict(
+                        rightM=surface["rightM"],
+                        forwardM=surface["forwardM"],
+                        views=surface["views"],
+                        ageS=surface["ageS"],
+                    )
+        for warning in threats:
+            target = merged.get(warning["id"])
+            if target:
+                warning.update(id=target["id"], kind=target["kind"])
+        rows = [r for r in rows if r["id"] not in merged]
+        rows.sort(key=lambda r: clearance((r["rightM"], r["forwardM"])))
+        hazard = min(threats, key=lambda h: h["clearanceM"], default=None)
+        if hazard:
+            self.recent_hazard = (time, hazard)
+        elif self.recent_hazard:
+            seen, last = self.recent_hazard
+            current = next((r for r in rows if r["id"] == last["id"]), None)
+            if time - seen <= 0.65 and current and current["ageS"] > 0:
+                # A nearby body that drops out of view still occupies the swept
+                # path until the short prediction expires or fresh evidence clears it.
+                margin = (
+                    0.0 if current["kind"] == "surface" else (0.80 if current["kind"] in VEHICLES else 0.30)
+                )
+                gap = clearance((current["rightM"], current["forwardM"])) - margin
+                if gap < 1.3:
+                    hazard = {**last, "clearanceM": round(max(0.0, gap), 2), "predicted": True}
+        output = rows[:10]
+        if hazard and all(r["id"] != hazard["id"] for r in output):
+            output[-1] = next(r for r in rows if r["id"] == hazard["id"])
+        return dict(tracks=output, trackedCount=len(rows), cornerHazard=hazard)

@@ -86,7 +86,12 @@ def record(output, url):
                     jpeg = base64.b64decode(observation["jpeg"], validate=True)
                     inputs.writestr(f"{first_frame:07}.jpg", jpeg)
                     command, label, summary, inference = policy.decide(jpeg, observation["samples"])
-                    decision = {"command": command, "label": label, "summary": summary}
+                    decision = dict(
+                        command=command,
+                        label=label,
+                        summary=summary,
+                        surround=inference["modelInput"]["surround"],
+                    )
                     shot = page.evaluate("p => window.rec.advance(p)", decision)
                     state = shot["info"]
                     if any(state["actualCommand"][key] != value for key, value in command.items()):
