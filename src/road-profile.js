@@ -183,6 +183,20 @@ export function prepareRoadProfiles(roads){
     s.cuts=[...new Set([...s.cuts,end===0?reach/s.length:1-reach/s.length])].sort((a,b)=>a-b);
   }
   for(let i=0;i<forks.length;i+=2)separateCarriageways(forks[i].arm,forks[i+1].arm);
+  for(const arms of ends.values()){
+    if(arms.length<3||!arms[0].s.junctions?.[arms[0].end])continue;
+    for(let i=0;i<arms.length;i++)for(let j=i+1;j<arms.length;j++){
+      const a=arms[i],b=arms[j],orientation=a.end===b.end?1:-1;
+      const cosine=orientation*(a.s.nx*b.s.nx+a.s.nz*b.s.nz);
+      if(cosine<0.70)continue;
+      // At a shallow fork the inside sidewalk can cut across the other
+      // carriageway beyond several short map segments. Test both actual
+      // pavement outlines, including tapers, before placing either curb.
+      const reach=Math.min(130,(a.s.base.half+b.s.base.half+3)/Math.max(.08,Math.sqrt(Math.max(0,1-cosine*cosine)))+12);
+      const first=sidewalkBranch(a,reach),second=sidewalkBranch(b,reach);
+      trimOverlappingSidewalk(first,second);trimOverlappingSidewalk(second,first);
+    }
+  }
   function phase(s,entry){
     let distance=0;
     while(s&&s.phase===null){
@@ -194,6 +208,47 @@ export function prepareRoadProfiles(roads){
   for(const s of segments)if(!s.next[0]||!s.next[1])phase(s,s.next[0]?1:0);
   for(const s of segments)if(s.phase===null)phase(s,0);
   return new Map([...aliases].map(([id])=>[id,canonical(id)]));
+}
+
+function sidewalkBranch(arm,reach){
+  const result=[],visited=new Set();
+  let {s,end}=arm,remaining=reach;
+  while(s&&remaining>0&&!visited.has(s)&&!s.road.bridge&&!s.road.tunnel&&s.road.layer===arm.road.layer){
+    const length=Math.min(s.length,remaining);
+    result.push({s,end,length});visited.add(s);remaining-=length;
+    if(s.junctions?.[1-end])break;
+    const next=s.next[1-end];s=next?.s;end=next?.end;
+  }
+  return result;
+}
+
+function trimOverlappingSidewalk(branch,neighbor){
+  const pavement=[];
+  for(const {s} of neighbor){
+    const rows=s.cuts.map(t=>[-s.base.half,s.base.half].map(off=>{
+      const [x,z]=sectionPoint(s,t,off);return [x,0,z];
+    }));
+    for(let i=1;i<rows.length;i++)pavement.push([...rows[i-1],rows[i][1],rows[i][0]]);
+  }
+  for(const {s,end,length} of branch){
+    for(const side of [-1,1]){
+      let through=0;
+      const count=Math.ceil(length/.75);
+      for(let i=0;i<=count;i++){
+        const distance=i*length/count,t=end+(end?-1:1)*distance/s.length;
+        const inside=[-.08,.85,1.85].some(width=>{
+          const [x,z]=sectionPoint(s,t,side*(s.base.half+width));
+          return pavement.some(([a,b,c,d])=>triangleHeight(x,z,a,b,c)!==null||triangleHeight(x,z,a,c,d)!==null);
+        });
+        if(inside)through=Math.min(s.length,distance+length/count);
+      }
+      if(through>s.trim[end]){
+        s.sidewalkTrim??=[[0,0],[0,0]];
+        const slot=side>0?1:0;
+        s.sidewalkTrim[end][slot]=Math.max(s.sidewalkTrim[end][slot],through);
+      }
+    }
+  }
 }
 
 // Closely traced OSM carriageway centers can be less than one road width

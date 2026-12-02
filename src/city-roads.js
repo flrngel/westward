@@ -188,7 +188,9 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   if(urban || road.bridge) {
     const sidewalk=road.bridge?BRIDGE_WALKWAY:1.85;
     for(const side of [-1,1]){
-      const [low,high]=railRange(segment,side),begin=Math.max(marginA,low),finish=Math.min(len-marginB,high);
+      const [low,high]=railRange(segment,side),slot=side>0?1:0;
+      const begin=Math.max(marginA,low,segment.sidewalkTrim?.[0][slot]||0);
+      const finish=Math.min(len-marginB,high,len-(segment.sidewalkTrim?.[1][slot]||0));
       const offsets=[side*hw,side*(hw+sidewalk)].sort((a,b)=>a-b);
       strip(begin,finish,...offsets,.095,0xc9c4b4,SURFACE.concrete);
       const kerb=[side*(hw-.08),side*(hw+.2)].sort((a,b)=>a-b);
@@ -267,7 +269,8 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   if(urban && !road.bridge && !road.tunnel && len>27) {
     const seed=hash(a[0],a[1]), side=seed>.5?1:-1;
     const at= len*.5;
-    if(at>=start && at<end) {
+    const slot=side>0?1:0;
+    if(at>=start && at<end && at>=(segment.sidewalkTrim?.[0][slot]||0) && at<=len-(segment.sidewalkTrim?.[1][slot]||0)) {
       const [px,py,pz]=point(at,side*(hw+1.22),.1);
       if(seed>.51) {
         batch.box(px,py,pz,.16,5.6,.16,0x63716a);
