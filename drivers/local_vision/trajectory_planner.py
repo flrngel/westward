@@ -28,6 +28,7 @@ DESCRIPTIONS = {
     "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
     "approach_stop": "Roll toward the stop line and progressively brake, leaving the front bumper behind it.",
     "approach_crosswalk": "Approach the occupied crossing at the offered braking speed and stop before the stripes.",
+    "approach_junction": "Stop at the near edge of the occupied intersection and leave the cross street clear.",
     "change_left": "Enter the verified adjacent left lane to pass slow traffic or rejoin the navigation lane.",
     "change_right": "Enter the verified adjacent right lane to pass slow traffic or rejoin the navigation lane.",
     "abort_change": "A gap closed during the merge. Settle back into the lane you still occupy.",
@@ -115,6 +116,45 @@ def crossing_priority(actor, lane, crossing):
     if abs(dz) > 1.0 and abs(dx) < abs(dz) * 0.25:
         return False
     return dx * math.copysign(1, side) <= 0.10
+
+
+def occupied_junction(junction, lane, actors, pitch):
+    """Find the near curb line when an observed stopped vehicle blocks our exit."""
+    if not junction or not 2.5 < junction["distanceM"] < 35:
+        return None
+    center = junction["distanceM"]
+    heading = math.atan2(path_axes(lane, center)[0] - path_axes(lane, center - 3)[0], 3)
+    setback = 0.0
+    for arm in junction["arms"]:
+        dx, dz = np.subtract(arm["end"], arm["start"])
+        sine = abs(math.sin(math.atan2(dx, dz) - heading))
+        if sine > 0.5:
+            setback = max(setback, min(11.0, (arm["inLanes"] + arm["outLanes"]) * pitch * 0.5 / sine))
+    entry = center - setback - 0.6
+    if not setback or entry < 2.33:
+        return None
+    for actor in actors:
+        shape = actor["footprint"]
+        if (
+            actor["kind"] not in ("car", "bus", "truck") or actor["ageS"] > 0.21
+            or not actor["forecast"] or shape["axisDeg"] is None
+            or shape.get("cameraCount", 0) < 2 or shape.get("boxIoU", 0) < 0.68
+        ):
+            continue
+        vx, vz = np.subtract(actor["forecast"][0], actor["at"])
+        if math.hypot(vx, vz) > 1.1:
+            continue
+        x, z = shape["center"]
+        angle = math.radians(shape["axisDeg"]) - heading
+        side = abs(math.sin(angle)) * shape["lengthM"] / 2 + abs(math.cos(angle)) * shape["widthM"] / 2
+        end = abs(math.cos(angle)) * shape["lengthM"] / 2 + abs(math.sin(angle)) * shape["widthM"] / 2
+        # The exit needs room for our whole car. A queue still upstream of
+        # the junction remains an ordinary following-distance constraint.
+        if z + end < center or z - end > center + setback + 4.65:
+            continue
+        if all(abs(x + vx * t - path_axes(lane, z + vz * t)[0]) < side + 0.99 for t in (0, 1)):
+            return entry
+    return None
 
 
 def meeting_clearance(actor, path):
@@ -359,6 +399,11 @@ class TrajectoryPlanner:
         crossing_first = crossing_line is not None and (stop_line is None or crossing_line < stop_line)
         if crossing_first:
             stop_line = crossing_line
+        pitch = next((p["pitch"] for p in options if p["range"][0] <= 0 <= p["range"][1]), 3.2)
+        junction_line = occupied_junction(intersection, travel_lane, actors, pitch)
+        junction_first = junction_line is not None and (stop_line is None or junction_line < stop_line)
+        if junction_first:
+            stop_line = junction_line
         conflict = block is not None and abs(speed) < 0.35
         if conflict and self.blocked_since is None:
             self.blocked_since = now
@@ -376,6 +421,7 @@ class TrajectoryPlanner:
             if signal_cap <= safe:
                 safe = signal_cap
                 rule = (
+                    "keep blocked junction clear" if junction_first else
                     "yield at crosswalk" if crossing_first else "stop at " + light["aspect"] + " signal"
                     if light["associated"]
                     else "approach mapped stop line until signal is verified"
@@ -415,7 +461,9 @@ class TrajectoryPlanner:
         # The same goal (stop at the bar) applies at 50 m and 5 m. Renaming
         # the distant approach "proceed" made D1 stop at the current position.
         forward_name = "approach_stop" if stop_required and not light["clearingIntersection"] else "proceed"
-        if crossing_first:
+        if junction_first:
+            forward_name = "approach_junction"
+        elif crossing_first:
             forward_name = "approach_crosswalk"
         choices = [("yield", 0.0, 0.0), (forward_name, cap, 0.0), ("creep", min(1.25, cap), 0.0)]
         if self.change_from is None and abs(speed) <= 1.25 and any(
@@ -547,7 +595,8 @@ class TrajectoryPlanner:
                     continue
                 nose = z + 2.33
                 if stop_line is not None and nose > stop_line:
-                    reason = "occupied crosswalk" if crossing_first else "brake before stop line"
+                    reason = ("occupied junction" if junction_first else
+                              "occupied crosswalk" if crossing_first else "brake before stop line")
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if name == "keep_right":
                     # Both bumpers must stay in this lane throughout the move.

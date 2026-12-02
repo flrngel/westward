@@ -188,6 +188,13 @@ class SensorPolicy:
                 " Wait behind the crossing for a road user with priority. If its stopping position is still ahead "
                 "and your approach is clear, close the distance at the offered braking speed."
             )
+        if "approach_junction" in allowed:
+            remaining = max(0.0, scene["stopPositionM"] - 3.0)
+            criteria["approach_junction"] = f"Advance to the near curb {remaining:.1f} m ahead and wait outside."
+            query["maneuver"]["instructions"] += (
+                " A stopped vehicle occupies your path through the intersection. Keep the junction clear "
+                "until there is space for your whole vehicle beyond it."
+            )
         if len(allowed) == 1:
             query = {
                 "priority": {
