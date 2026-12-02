@@ -154,7 +154,10 @@ def refine_vehicles(boxes, labels, name):
     if name.endswith(("pillar", "repeater")):
         # A nearby vehicle can fill an edge camera and lose its detector box.
         # Recover the visible flank from a large connected motor silhouette.
-        vehicle = (labels >= 13) & (labels <= 15)
+        # The windows of an edge-filling bus can be labelled as rail stock.
+        # Use the connected silhouette only when road-vehicle pixels also
+        # cover a substantial part of it; rail pixels cannot create a track.
+        vehicle = (labels >= 13) & (labels <= 16)
         _, parts, stats, _ = cv2.connectedComponentsWithStats(vehicle.astype(np.uint8))
         for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
             if (
@@ -169,7 +172,10 @@ def refine_vehicles(boxes, labels, name):
                 for _, (bx, by, bw, bh), _, _ in motors
             ):
                 continue
-            kind = np.bincount(labels[parts == index]).argmax()
+            counts = np.bincount(labels[parts == index], minlength=17)[13:16]
+            if counts.sum() < 0.35 * area:
+                continue
+            kind = 13 + counts.argmax()
             motors.append((0.60, tuple(map(float, (x, y, w, h))), {13: 2, 14: 7, 15: 5}[kind], 0.60))
     if motors:
         # A large false bus box can surround a separately detected sedan.

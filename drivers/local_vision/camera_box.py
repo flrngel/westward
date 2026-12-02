@@ -117,6 +117,21 @@ def contact_profile(labels, box):
     return samples if len(samples) >= 3 else ()
 
 
+def clipped_panel(labels, box):
+    """Include the connected vehicle panel when a side detector finds only its wheel."""
+    x, y, r, b = np.rint(box).astype(int)
+    if b < 177 or (x > 3 and r < 317) or r <= x or b <= y:
+        return box
+    motor = ((labels >= 13) & (labels <= 16)).astype(np.uint8)
+    _, ids, stats, _ = cv2.connectedComponentsWithStats(motor)
+    for label, (left, top, width, height, area) in enumerate(stats[1:], 1):
+        if area < 0.45 * motor.size or top + height < 177 or (left > 3 and left + width < 317):
+            continue
+        if (ids[y:b, x:r] == label).mean() >= 0.38:
+            return np.array([min(x, left), min(y, top), max(r, left + width), max(b, top + height)])
+    return box
+
+
 def road_heading(point, roadbeds):
     """Axis of the mapped carriageways at a detection. Intersections can be ambiguous."""
     x, z = point
@@ -150,7 +165,15 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
     # masks can merge the same cars; avoid counting that silhouette repeatedly.
     headings = [math.radians(rig[name]["yaw"]) for name in images]
     angular_baseline = any(math.cos(a - b) < 0.9 for a in headings for b in headings)
-    panel_axis = panel_axes(images, directions, rig) if angular_baseline and directions else None
+    # A car alongside can clip the bottom of every detector rectangle even
+    # though several columns still show a tire or sill meeting the road.
+    partial = (
+        len(images) >= 2 and np.linalg.norm(point) < 14
+        and all(b[1] + b[3] > 177 for b, _ in images.values())
+        and any(b[2] < 280 and b[3] > 32 for b, _ in images.values())
+    )
+    use_contours = angular_baseline or partial
+    panel_axis = panel_axes(images, directions, rig) if use_contours and directions else None
     cameras = []
     profiles = []
     rear_lamps = []
@@ -163,8 +186,10 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         target = np.clip([x, y, x + w, y + h], 0, [320, 180, 320, 180])
         if target[2] - target[0] < 6 or target[3] - target[1] < 6:
             continue
+        if partial and semantic is not None and abs(spec["yaw"]) > 45:
+            target = clipped_panel(semantic[name], target)
         profiles.append(
-            contact_profile(semantic[name], target) if angular_baseline and semantic is not None else ()
+            contact_profile(semantic[name], target) if use_contours and semantic is not None else ()
         )
         rear_lamps.append(rear_pair(lamps[name], target) if lamps else None)
         cameras.append(
@@ -179,7 +204,10 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
                 score,
             )
         )
-    if not cameras or all(c[6][3] > 177 for c in cameras):
+    if not cameras:
+        return None
+    clipped_floor = all(c[6][3] > 177 for c in cameras)
+    if clipped_floor and not (partial and len(cameras) >= 2 and any(profiles)):
         return None
     angles = np.arange(0, 180, 15)
     # The ground hit is a near contact, not the centre of the box. Candidate
@@ -390,7 +418,7 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
     if kind == "bus":
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
-        if angular_baseline and radius < 18:
+        if use_contours and radius < 18:
             sizes.append((12.0, 2.55, 3.2))
     if kind == "car" and angular_baseline and radius < 14 and any(
         box[0] < 4 or box[2] > 316 for *_, box, _ in cameras
@@ -399,6 +427,9 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
     fits = []
     for length, width, height in sizes:
         depths = [-1, 0, 1.2, 2.4, 3.6]
+        if clipped_floor:
+            # The range of the bottom image ray is an upper bound.
+            depths.extend([-2.5, -4.0, -5.5])
         ranges = []
         for mount, sy, cy, sp, cp, f, box, score in cameras:
             if min(box[0], box[1]) < 2 or box[2] > 318 or box[3] > 177:
@@ -420,7 +451,7 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
     _, quality, center, angle, length, width, height, elevation, worst = max(
         fits, key=lambda result: result[0]
     )
-    if quality < 0.58:
+    if quality < 0.58 or (clipped_floor and (quality < 0.70 or worst < 0.45)):
         return None
     return dict(
         center=np.round(center, 2).tolist(),

@@ -503,21 +503,35 @@ class SurroundScene:
                 other = groups[j]
                 if not other or other["kind"] not in VEHICLES or g["views"] & other["views"]:
                     continue
-                if np.linalg.norm(g["p"] - other["p"]) > 5.2 or not (
-                    at_seam(g["boxes"]) or at_seam(other["boxes"])
-                ):
+                if not (at_seam(g["boxes"]) or at_seam(other["boxes"])):
                     continue
+                separation = np.linalg.norm(g["p"] - other["p"])
+                long_side = separation > 5.2
+                if long_side:
+                    if separation > 9 or "bus" not in (g["kind"], other["kind"]) or not semantic:
+                        continue
+                    # On a close bus, rays in the front and side lenses may
+                    # land near different axles. Require agreeing paint before
+                    # testing one long body against all the current images.
+                    a = paint_color(cameras, semantic, g["boxes"])
+                    b = paint_color(cameras, semantic, other["boxes"])
+                    if a is None or b is None or np.max(np.abs(np.subtract(a, b))) >= 22:
+                        continue
                 weight = g["weight"] + other["weight"]
                 p = (g["weight"] * g["p"] + other["weight"] * other["p"]) / weight
                 boxes = g["boxes"] | other["boxes"]
-                body = fit_body(g["kind"], p, boxes, RIG, semantic, road_heading(p, roadbeds), lamps, directions)
+                kind = "bus" if long_side else g["kind"]
+                body = fit_body(kind, p, boxes, RIG, semantic, road_heading(p, roadbeds), lamps, directions)
                 similar = False
                 if body and semantic and body["worstViewIoU"] >= 0.61 and body["boxIoU"] >= 0.66:
                     a = paint_color(cameras, semantic, g["boxes"])
                     b = paint_color(cameras, semantic, other["boxes"])
                     similar = a is not None and b is not None and np.max(np.abs(np.subtract(a, b))) < 27
-                if body and body["cameraCount"] >= 2 and (body["worstViewIoU"] >= 0.67 or similar):
-                    g.update(p=p, weight=weight, boxes=boxes, views=g["views"] | other["views"], body=body)
+                matches = body and (body["worstViewIoU"] >= 0.67 or similar)
+                if long_side:
+                    matches = body and body["lengthM"] >= 8 and body["worstViewIoU"] >= 0.74
+                if matches and body["cameraCount"] >= 2:
+                    g.update(kind=kind, p=p, weight=weight, boxes=boxes, views=g["views"] | other["views"], body=body)
                     groups[j] = None
         groups = [g for g in groups if g]
         for g in groups:
