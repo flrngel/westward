@@ -6,6 +6,7 @@
 
 from collections import Counter
 import argparse
+import base64
 import json
 import math
 from pathlib import Path
@@ -83,9 +84,31 @@ def signal_sample(scene, reference):
     return light["aspect"], reading or "unknown", min(errors, default=None)
 
 
+def surface_counts(scene, pavement):
+    live = np.array([list(row) for row in scene["surfaceRows"]])[11:112]
+    road_codes = list("awyc")
+    observed = np.isin(live, road_codes)
+    supported = observed.copy()
+    recent = scene["map"].get("recentSurfacePng")
+    if recent is not None:
+        history = cv2.imdecode(np.frombuffer(base64.b64decode(recent), np.uint8), cv2.IMREAD_GRAYSCALE)[
+            11:112
+        ]
+        supported |= np.isin(history, [1, 4, 5, 6]) & np.isin(live, list("?o"))
+    truth = road_mask(pavement).astype(bool)
+    return np.array([[np.sum(mask & truth), mask.sum(), truth.sum()] for mask in (observed, supported)])
+
+
+def surface_metrics(counts):
+    hit, seen, truth = map(int, counts)
+    return dict(precision=ratio(hit, seen), recall=ratio(hit, truth), iou=ratio(hit, seen + truth - hit))
+
+
 def audit(path):
     truth = estimates = matches = samples = intersection = union = known = 0
     distance_sum = heading_sum = 0.0
+    camera_counts = np.zeros((2, 3), dtype=np.int64)
+    surface_samples = history_samples = 0
     aspects = Counter()
     head_error_sum = paired_heads = 0
     for line in path.open():
@@ -103,6 +126,10 @@ def audit(path):
             if error is not None:
                 head_error_sum += error
                 paired_heads += 1
+        if "surfaceRows" in row["roadScene"]:
+            camera_counts += surface_counts(row["roadScene"], reference["pavement"])
+            surface_samples += 1
+            history_samples += "recentSurfacePng" in row["roadScene"]["map"]
         truth += n
         estimates += p
         matches += len(distances)
@@ -126,7 +153,14 @@ def audit(path):
         ),
         region="Motor vehicles within 11 m lateral, from 2 m behind to 25 m ahead. One-to-one centres within 3 m.",
         mapRegion="Mapped road footprint versus simulator pavement in the forward 30 m, 28.8 m wide.",
-        roadIoU=ratio(intersection, union),
+        roadIoU=ratio(intersection, union),  # Historical name for pre-trip map footprint IoU.
+        pretripMapPavementIoU=ratio(intersection, union),
+        cameraPavement=dict(
+            samples=surface_samples,
+            recentHistorySamples=history_samples,
+            live=surface_metrics(camera_counts[0]),
+            withRecentObservations=surface_metrics(camera_counts[1]),
+        ),
         actualVehicleObservations=truth,
         predictedVehicleObservations=estimates,
         matchedObservations=matches,

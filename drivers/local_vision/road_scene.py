@@ -167,6 +167,37 @@ def footprint(track, vel, edges, used):
     )
 
 
+def refine_curb(grid, texture):
+    """Resolve similar road and sidewalk labels with colors measured on this exposure."""
+    # Work in metric cells so a large near-camera pixel region does not dominate
+    # the appearance model. Paint and vehicle cells never train either material.
+    road, walk = grid == ROAD, grid == WALK
+    if road.sum() < 100 or walk.sum() < 24:
+        return
+    lab = cv2.cvtColor(texture, cv2.COLOR_RGB2LAB)
+    # Luminance and both opponent colors preserve asphalt through shadow.
+    bins = (lab.astype(int) // [8, 4, 4]).clip(0, [31, 63, 63])
+    ids = (bins[:, :, 0] * 64 + bins[:, :, 1]) * 64 + bins[:, :, 2]
+    kernel = np.ones((3, 3), np.uint8)
+    scores = []
+    for mask in (road, walk):
+        seeds = cv2.erode(mask.astype(np.uint8), kernel) > 0
+        if seeds.sum() < 12:
+            return
+        hist = np.bincount(ids[seeds], minlength=32 * 64 * 64).reshape(32, 64, 64).astype(np.float32)
+        # Smooth the quantization in Lab without mixing spatial neighbors across curbs.
+        adjacent = hist.copy()
+        adjacent[1:] += 0.5 * hist[:-1]
+        adjacent[:-1] += 0.5 * hist[1:]
+        hist = cv2.GaussianBlur(adjacent.transpose(1, 2, 0).copy(), (3, 3), 0.7).transpose(2, 0, 1).ravel()
+        scores.append(hist[ids] / seeds.sum())
+    road_like, walk_like = scores
+    near_walk = cv2.distanceTransform((~walk).astype(np.uint8), cv2.DIST_L2, 3) * CELL < 2.4
+    near_road = cv2.distanceTransform((~road).astype(np.uint8), cv2.DIST_L2, 3) * CELL < 1.2
+    grid[road & near_walk & (walk_like > 4 * road_like + 0.002)] = WALK
+    grid[walk & near_road & (road_like > 6 * walk_like + 0.004)] = ROAD
+
+
 class RoadSurface:
     def __init__(self):
         opts = ort.SessionOptions()
@@ -196,11 +227,7 @@ class RoadSurface:
             semantic = cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
             self.semantic[name] = semantic
             self.boxes[name] = refine_vehicles(boxes[name], semantic, name)
-            edges.extend(
-                visible_edges(
-                    name, cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
-                )
-            )
+            edges.extend(visible_edges(name, semantic))
             strokes.extend(
                 camera_markings(name, cameras[name], (ids == 0) & (prob >= 0.48), self.boxes[name])
             )
@@ -238,6 +265,7 @@ class RoadSurface:
             texture[valid] = rgb[v[valid], u[valid]]
             confidence[valid] = score[valid]
         grid[(np.abs(XX) < 1.0) & (np.abs(ZZ) < 2.35)] = UNKNOWN
+        refine_curb(grid, texture)
         yellow = (grid == YELLOW).astype(np.uint8)
         count, components, _, _ = cv2.connectedComponentsWithStats(yellow)
         thickness = cv2.distanceTransform(yellow, cv2.DIST_L2, 5)

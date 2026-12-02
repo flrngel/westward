@@ -99,6 +99,29 @@ def refine_vehicles(boxes, labels, name):
             continue
         roi = labels[top:bottom, left:right]
         vehicle = (roi >= 13) & (roi <= 16)
+        # Wide-angle detections sometimes enclose several cars and the entire
+        # facade above them. Keep the separately resolved cars. A single large
+        # foreground vehicle can also be poorly segmented, so require positive
+        # background evidence and a second, contained image detection.
+        if (right - left) * (bottom - top) > width * height * 0.10 and vehicle.mean() < 0.10:
+            upper = roi[: max(1, int(roi.shape[0] * 0.55))]
+            background = np.isin(upper, [2, 7, 8, 10]).mean()
+            if background > 0.65:
+                contains_car = False
+                for other, other_label, confidence in boxes:
+                    if other_label not in (2, 5, 7) or confidence < 0.35:
+                        continue
+                    ox, oy, ow, oh = np.asarray(other) * scale
+                    if (
+                        ow * oh < 0.45 * roi.size
+                        and left <= ox + ow / 2 <= right
+                        and top + 0.6 * roi.shape[0] <= oy + oh / 2 <= bottom
+                        and min(right, ox + ow) - max(left, ox) >= 0.8 * ow
+                    ):
+                        contains_car = True
+                        break
+                if contains_car:
+                    continue
         revised = False
         if vehicle.sum() >= max(18, roi.size * 0.08):
             # Only contract an implausibly large detector edge when the

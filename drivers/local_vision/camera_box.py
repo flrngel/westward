@@ -228,7 +228,10 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         overlap = total / weight
         # Retain alternatives with different orientations when the cameras are
         # nearly collocated; box agreement alone cannot resolve their yaw.
-        order = overlap.reshape(len(directions), -1)
+        # Parallel windshield rays constrain bearing but have almost no depth
+        # baseline. Prefer solutions consistent with the visible wheel plane.
+        height_penalty = (0.06 if angular_baseline else 0.17) * np.abs(elevation) / (0.18 + 0.025 * dist)
+        order = (overlap - height_penalty).reshape(len(directions), -1)
         keep = np.argsort(order, axis=1)[:, -min(3, order.shape[1]) :]
         idx = (keep + np.arange(len(directions))[:, None] * order.shape[1]).ravel()
         loss = np.zeros(len(idx))
@@ -245,7 +248,7 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
                 errs.append(np.minimum(0.5, abs(edge - y) / max(8, box[3] - box[1])))
             loss += score * np.mean(errs, axis=0)
         evidence = overlap[idx] - 2.2 * loss / weight
-        evidence -= 0.035 * np.abs(elevation[idx]) / (0.15 + 0.04 * dist[idx])
+        evidence -= height_penalty[idx]
         if road_axis is not None:
             # Weak lane-direction prior breaks ties in projected boxes.
             # Strong image evidence still supports diagonal or crossing traffic.
@@ -343,8 +346,10 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         center, angle, quality, evidence, elevation, worst = search(
             center, angle + np.arange(-12, 13, 6), [-0.5, 0, 0.5], [-0.3, 0, 0.3]
         )
-        fits.append((evidence, quality, center, angle, length, width, elevation, worst))
-    _, quality, center, angle, length, width, elevation, worst = max(fits, key=lambda result: result[0])
+        fits.append((evidence, quality, center, angle, length, width, height, elevation, worst))
+    _, quality, center, angle, length, width, height, elevation, worst = max(
+        fits, key=lambda result: result[0]
+    )
     if quality < 0.58:
         return None
     return dict(
@@ -352,6 +357,7 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         axisDeg=round(float(angle % 180), 1),
         lengthM=length,
         widthM=width,
+        heightM=height,
         roadHeightRelativeM=round(elevation, 2),
         source="camera box reprojection",
         view=None,

@@ -106,10 +106,10 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason, 
     c.drawImage(im,1119,115,380,570);
   }
   const legend = [
-    ['#4c5963', 'Visible road'],
+    ['#4c5963', 'Live road'],
+    ['#45525a', 'Recent road'],
     ['#334048', 'Mapped road'],
     ['#e7f2ef', 'Seen line'],
-    ['#95a7ad', 'Map prior'],
   ];
   let lx = 1047;
   for (const [color, name] of legend) {

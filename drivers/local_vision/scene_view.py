@@ -1,5 +1,7 @@
 """Render exactly the reconstructed road evidence used by the driving policy."""
 
+import base64
+
 import cv2
 import numpy as np
 
@@ -28,7 +30,7 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
         # Occluded areas never receive pixels from a vertical vehicle face.
         ground = np.isin(grid, [*GROUND, WALK])
         colored = COLORS[grid].copy()
-        colored[ground] = (0.62 * texture[ground] + 0.38 * colored[ground]).astype(np.uint8)
+        colored[ground] = (0.23 * texture[ground] + 0.77 * colored[ground]).astype(np.uint8)
         canvas = cv2.resize(colored, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
 
     def pt(x, z):
@@ -75,6 +77,17 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
             interpolation=cv2.INTER_NEAREST,
         ).astype(bool)
         canvas = np.where(visible[:, :, None], canvas, palette)
+        if "recentSurfacePng" in evidence:
+            recent = cv2.imdecode(
+                np.frombuffer(base64.b64decode(evidence["recentSurfacePng"]), np.uint8), cv2.IMREAD_GRAYSCALE
+            )
+            for kinds, color in ((GROUND, (69, 82, 90)), ([WALK], (94, 91, 86))):
+                mask = cv2.resize(
+                    np.isin(recent, kinds).astype(np.uint8),
+                    canvas.shape[1::-1],
+                    interpolation=cv2.INTER_NEAREST,
+                ).astype(bool)
+                canvas[mask & ~visible] = color
         for boundary in evidence["boundaries"]:
             a, b = np.array(boundary["points"])
             length = np.linalg.norm(b - a)
@@ -93,7 +106,9 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
                 )
         for mark in evidence.get("markings", []):
             line(mark["points"], (247, 207, 93) if mark["kind"] == "yellow" else (223, 235, 233), 2)
-    for arm in (scene["junction"] or {}).get("arms", []):
+    for arm in (
+        [] if evidence and evidence.get("includesSurroundings") else (scene["junction"] or {}).get("arms", [])
+    ):
         a, b = np.array(arm["start"]), np.array(arm["end"])
         for t in np.arange(0, 1, 0.19):
             line([a + (b - a) * t, a + (b - a) * min(1.0, t + 0.09)], (121, 139, 155), 1)
@@ -114,8 +129,11 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
         dx, dz = signal["approachDirection"]
         x, z = bar
         for offset in (-1.5, -0.5, 0.5):
-            line([(x + dz * offset, z - dx * offset),
-                  (x + dz * (offset + 0.65), z - dx * (offset + 0.65))], (213, 224, 234), 3)
+            line(
+                [(x + dz * offset, z - dx * offset), (x + dz * (offset + 0.65), z - dx * (offset + 0.65))],
+                (213, 224, 234),
+                3,
+            )
     for head in signal.get("heads", []):
         x, z = head["at"]
         if X[0] < x < X[-1] and Z[-1] < z < Z[0]:

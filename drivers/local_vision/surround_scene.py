@@ -16,6 +16,24 @@ HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
 VEHICLES = {"car", "bus", "truck"}
 
 
+OPTICS = {}
+for camera, spec in RIG.items():
+    yaw, pitch = map(math.radians, (spec["yaw"], spec["pitch"]))
+    OPTICS[camera] = (
+        math.sin(yaw),
+        math.cos(yaw),
+        math.sin(pitch),
+        math.cos(pitch),
+        160 / math.tan(math.radians(spec["hfov"] / 2)),
+    )
+
+
+BODY_EDGES = [(i + j, i + (j + 1) % 4) for i in (0, 4, 8) for j in range(4)] + [
+    (i, i + j) for i in range(4) for j in (4, 8)
+]
+IMAGE_RECT = np.float32([[0, 0], [320, 0], [320, 180], [0, 180]])
+
+
 def ground_point(name, width, u, v):
     """Intersect the calibrated pixel ray with the locally level road in the car frame."""
     spec = RIG[name]
@@ -136,6 +154,76 @@ def gate(a, b):
     return math.hypot(radial / (1.4 + 0.09 * dist), lateral / (1.15 + 0.015 * dist))
 
 
+def project_detection(hit, name):
+    """Transfer a detected silhouette at its measured range into a second calibrated lens."""
+    source, dest = RIG[hit["camera"]], RIG[name]
+    x, y, w, h = hit["box"]
+    u = np.array([x, x + w, x + w, x])
+    v = np.array([y, y, y + h, y + h])
+    sy, cy, sp, cp, f = OPTICS[hit["camera"]]
+    dx = hit["p"][0] + source["position"][0]
+    dz = hit["p"][1] - source["position"][2]
+    depth = cp * (sy * dx + cy * dz) - sp * source["position"][1]
+    if depth < 0.2:
+        return None
+    right, up = (u - 160) * depth / f, (90 - v) * depth / f
+    forward = depth * cp - up * sp
+    px = cy * right + sy * forward - source["position"][0] + dest["position"][0]
+    pz = -sy * right + cy * forward + source["position"][2] - dest["position"][2]
+    py = depth * sp + up * cp + source["position"][1] - dest["position"][1]
+    sy, cy, sp, cp, f = OPTICS[name]
+    forward = sy * px + cy * pz
+    depth = cp * forward + sp * py
+    if depth.min() < 0.15:
+        return None
+    u = np.clip(160 + f * (cy * px - sy * pz) / depth, 0, 320)
+    v = np.clip(90 - f * (cp * py - sp * forward) / depth, 0, 180)
+    return [u.min(), v.min(), u.max(), v.max()]
+
+
+def reprojection_match(a, b):
+    # At a seam the two visible bottom-centres can be metres apart. Score
+    # the visible part of the larger silhouette in the overlapping image.
+    x, y, w, h = b["box"]
+    p = project_detection(a, b["camera"])
+    if p is None:
+        return 0.0
+    area = (p[2] - p[0]) * (p[3] - p[1])
+    overlap = max(0, min(x + w, p[2]) - max(x, p[0])) * max(0, min(y + h, p[3]) - max(y, p[1]))
+    return overlap / max(1.0, area + w * h - overlap)
+
+
+def unsupported_wide_hit(hit, semantic):
+    # The wide lens may fit a handful of distant pixels to traffic. Check the
+    # same patch at higher magnification before assigning a near-field range.
+    if not semantic or hit["camera"] != "front-wide" or hit["kind"] not in VEHICLES:
+        return False
+    if hit["box"][2] > 20 or hit["box"][3] > 15:
+        return False
+    for name in ("front-main", "front-narrow"):
+        p = project_detection(hit, name)
+        if p is None or p[0] < 2 or p[1] < 2 or p[2] > 318 or p[3] > 178:
+            return False
+        x, y, right, bottom = p
+        crop = semantic[name][
+            int(y + 0.2 * (bottom - y)) : int(bottom - 0.15 * (bottom - y)),
+            int(x + 0.18 * (right - x)) : int(right - 0.18 * (right - x)),
+        ]
+        if crop.size < 48 or np.mean(np.isin(crop, [0, 1, 2, 8, 10])) < 0.90:
+            return False
+    return True
+
+
+def image_agreement(previous, current):
+    scores = []
+    for name in previous.keys() & current.keys():
+        a, b = previous[name][0], current[name][0]
+        w = max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+        h = max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+        scores.append(w * h / max(1, a[2] * a[3] + b[2] * b[3] - w * h))
+    return max(scores, default=0)
+
+
 def fuse(hits):
     groups = []
     for hit in sorted(hits, key=lambda h: -h["score"]):
@@ -145,6 +233,17 @@ def fuse(hits):
             if hit["camera"] in group["views"]:
                 continue
             d = gate(hit, group)
+            if hit["kind"] in VEHICLES and group["kind"] in VEHICLES:
+                delta = np.linalg.norm(hit["p"] - group["p"])
+                if delta < max(7.0, 0.55 * np.linalg.norm(hit["p"])):
+                    agreement = max(
+                        max(reprojection_match(h, hit), reprojection_match(hit, h)) for h in group["members"]
+                    )
+                    if agreement >= 0.45:
+                        d = min(d, 1.0 - agreement)
+                    elif all(h["camera"].startswith("front-") for h in [hit, *group["members"]]):
+                        # Co-located frontal lenses must agree on angular extent.
+                        continue
             if d < cost:
                 best, cost = group, d
         if best is None:
@@ -153,6 +252,7 @@ def fuse(hits):
                     **hit,
                     "views": {hit["camera"]},
                     "weight": hit["score"],
+                    "members": [hit],
                     "boxes": {hit["camera"]: (hit["box"], hit["score"])} if "box" in hit else {},
                 }
             )
@@ -162,11 +262,110 @@ def fuse(hits):
                 best["p"] = min((hit["p"], best["p"]), key=clearance)
             else:
                 best["p"] = (best["p"] * best["weight"] + hit["p"] * hit["score"]) / weight
+            best["members"].append(hit)
             best["views"].add(hit["camera"])
             if "box" in hit:
                 best["boxes"][hit["camera"]] = (hit["box"], hit["score"])
             best["weight"] = weight
     return groups
+
+
+def body_image_box(body, name):
+    """Visible envelope of a fitted vehicle, clipped to the calibrated image frustum."""
+    cx, cz = body["center"]
+    theta = math.radians(body["axisDeg"])
+    right = np.array([-1, 1, 1, -1]) * body["widthM"] / 2
+    along = np.array([-1, -1, 1, 1]) * body["lengthM"] / 2
+    dx = right * math.cos(theta) + along * math.sin(theta)
+    dz = along * math.cos(theta) - right * math.sin(theta)
+    mount = RIG[name]["position"]
+    height = body["heightM"]
+    roof = 0.60 if height < 1.8 else 0.88
+    x = cx + np.concatenate([dx, roof * dx, 0.68 * dx]) + mount[0]
+    z = cz + np.concatenate([dz, roof * dz, 0.68 * dz]) - mount[2]
+    y = np.repeat([0.39, height, 0.0], 4) + body["roadHeightRelativeM"] - mount[1]
+    sy, cy, sp, cp, focal = OPTICS[name]
+    forward = sy * x + cy * z
+    depth = cp * forward + sp * y
+    # Keep near-plane intersections for a car straddling a side camera.
+    verts = np.column_stack([cy * x - sy * z, cp * y - sp * forward, depth])
+    visible = list(verts[depth >= 0.12])
+    for i, j in BODY_EDGES:
+        if (depth[i] < 0.12) != (depth[j] < 0.12):
+            visible.append(verts[i] + (verts[j] - verts[i]) * ((0.12 - depth[i]) / (depth[j] - depth[i])))
+    if len(visible) < 3:
+        return None
+    pts = np.array(visible)
+    uv = np.column_stack((160 + focal * pts[:, 0] / pts[:, 2], 90 - focal * pts[:, 1] / pts[:, 2]))
+    hull = cv2.convexHull(uv.astype(np.float32))
+    area, contour = cv2.intersectConvexConvex(hull, IMAGE_RECT)
+    if area < 4 or contour is None:
+        return None
+    pts = contour.reshape(-1, 2)
+    return [*pts.min(0), *pts.max(0)]
+
+
+def merge_duplicate_bodies(rows, merged):
+    # A partial side view can be metres away from the other camera's contact
+    # point. Require agreement with the fitted physical body AND its projection.
+    anchors = sorted(
+        (r for r in rows if r.get("body") and r["ageS"] == 0),
+        key=lambda r: (-r["body"]["cameraCount"], -r["body"]["boxIoU"]),
+    )
+    projections = {}
+    for fresh in anchors:
+        if fresh["id"] in merged:
+            continue
+        body = fresh["body"]
+        angle = math.radians(body["axisDeg"])
+
+        def body_offset(point):
+            dx, dz = np.subtract(point, body["center"])
+            side = abs(dx * math.cos(angle) - dz * math.sin(angle))
+            along = abs(dx * math.sin(angle) + dz * math.cos(angle))
+            return side - body["widthM"] / 2, along - body["lengthM"] / 2
+
+        for r in rows:
+            if r is fresh or r["id"] in merged or r["kind"] not in VEHICLES:
+                continue
+            if (
+                r["ageS"] == 0
+                and r.get("body")
+                and (r["body"]["cameraCount"], r["body"]["boxIoU"]) > (body["cameraCount"], body["boxIoU"])
+            ):
+                continue
+            side, along = body_offset((r["rightM"], r["forwardM"]))
+            common = r["imageBoxes"].keys() & fresh["imageBoxes"].keys()
+            if r["ageS"] > 0:
+                # Contacts can switch from bumper to flank. A reliable coasting
+                # centre deep inside a freshly measured body is the same vehicle.
+                tolerance = 0.15 if common and body["cameraCount"] >= 2 and body["boxIoU"] >= 0.70 else 0.0
+                inside = max(side, along) < tolerance
+                if r.get("body") and r["ageS"] <= 0.4:
+                    predicted = r["body"]
+                    yaw_delta = abs((predicted["axisDeg"] - body["axisDeg"] + 90) % 180 - 90)
+                    inside |= yaw_delta < 35 and max(body_offset(predicted["center"])) < -0.12
+                if inside:
+                    merged[r["id"]] = fresh
+                continue  # Old image boxes belong to a different exposure.
+            if common or side > 0.7 or along > 1.2:
+                # Two separate silhouettes in a shared exposure are distinct.
+                continue
+            for name, (x, y, w, h) in r["imageBoxes"].items():
+                key = (fresh["id"], name)
+                if key not in projections:
+                    projections[key] = body_image_box(body, name)
+                rect = projections[key]
+                if rect is None:
+                    continue
+                l, t, rr, b = rect
+                overlap = max(0, min(rr, x + w) - max(l, x)) * max(0, min(b, y + h) - max(t, y))
+                union = (rr - l) * (b - t) + w * h - overlap
+                if overlap / max(1, union) >= 0.38 and overlap / (w * h) >= 0.63:
+                    merged[r["id"]] = fresh
+                    fresh["imageBoxes"].update(r["imageBoxes"])
+                    fresh["views"] = sorted(fresh["imageBoxes"])
+                    break
 
 
 class SurroundScene:
@@ -195,7 +394,7 @@ class SurroundScene:
                     groundRangeUpperBoundM=round(clearance(nearest["p"]), 2),
                     bottomCoverage=nearest["lowerCoverage"],
                 )
-        groups = fuse(hits)
+        groups = fuse([hit for hit in hits if not unsupported_wide_hit(hit, semantic)])
         for group in groups:
             if vegetation_in_other_lenses(group, semantic, RIG):
                 # Preserve the observed obstruction for path checks, without
@@ -212,13 +411,13 @@ class SurroundScene:
             def at_seam(boxes):
                 return any(b[0] < 4 or b[0] + b[2] > 316 for b, _ in boxes.values())
 
-            if not at_seam(g["boxes"]):
-                continue
             for j in range(i + 1, len(groups)):
                 other = groups[j]
                 if not other or other["kind"] not in VEHICLES or g["views"] & other["views"]:
                     continue
-                if np.linalg.norm(g["p"] - other["p"]) > 4.2 or not at_seam(other["boxes"]):
+                if np.linalg.norm(g["p"] - other["p"]) > 5.2 or not (
+                    at_seam(g["boxes"]) or at_seam(other["boxes"])
+                ):
                     continue
                 weight = g["weight"] + other["weight"]
                 p = (g["weight"] * g["p"] + other["weight"] * other["p"]) / weight
@@ -256,7 +455,18 @@ class SurroundScene:
                     radius = max(1, np.linalg.norm(predicted))
                     along = delta @ predicted / radius
                     across = (delta[0] * predicted[1] - delta[1] * predicted[0]) / radius
-                    cost = math.hypot(along / (1.8 + 0.07 * radius), across / (1.0 + 0.025 * radius))
+                    cost = min(
+                        cost, math.hypot(along / (1.8 + 0.07 * radius), across / (1.0 + 0.025 * radius))
+                    )
+                if (
+                    g["kind"] in VEHICLES
+                    and compatible(g, track)
+                    and age < 0.26
+                    and np.linalg.norm(g["p"] - pred) < 3.0 + 20 * age
+                ):
+                    agreement = image_agreement(track["boxes"], g["boxes"])
+                    if agreement >= 0.45:
+                        cost = min(cost, 1.0 - agreement + 0.03 * np.linalg.norm(g["p"] - pred))
                 if cost < 1.5:
                     matches.append((cost, tid, j))
         used, assigned = set(), {}
@@ -276,6 +486,17 @@ class SurroundScene:
                     delta = world_center - (track["worldCenter"] + track["velocity"] * dt)
                 else:
                     delta = innovation
+                if world_center is not None and track["worldCenter"] is not None and dt < 0.45:
+                    distance = np.linalg.norm(group["p"])
+                    if distance > 5 and np.linalg.norm(delta) < 1.3 + 0.045 * distance:
+                        # A partial roof or tire can move a monocular fit even while its
+                        # real car is stationary. Filter metre-space centres in odometry
+                        # coordinates, preserving fast reacquisition at close clearances.
+                        world_center = world_center - 0.48 * delta
+                        body["center"] = np.round((world_center - origin) @ rotation, 2).tolist()
+                        previous = track["body"]["axisDeg"] + math.degrees(track["yawAtExposure"] - heading)
+                        turn = (body["axisDeg"] - previous + 90) % 180 - 90
+                        body["axisDeg"] = round((previous + 0.52 * turn) % 180, 1)
                 velocity = track["velocity"] + 0.26 * delta / dt
                 pos = pos - 0.23 * innovation
                 velocity = np.clip(velocity, -36.0, 36.0)
@@ -444,37 +665,11 @@ class SurroundScene:
                         views=surface["views"],
                         ageS=surface["ageS"],
                     )
-        # A single-view track can coast briefly while the three front cameras
-        # reacquire the same body. Explain its old contact point with the newly
-        # fitted footprint instead of drawing two collocated vehicles.
-        bodies = [
-            r
-            for r in rows
-            if r["ageS"] < 0.001
-            and r.get("body", {}).get("cameraCount", 0) >= 2
-            and r["body"]["boxIoU"] >= 0.70
-        ]
-        for stale in rows:
-            if stale["ageS"] < 0.21 or len(stale["views"]) != 1 or stale["kind"] not in VEHICLES:
-                continue
-            for fresh in bodies:
-                body = fresh["body"]
-                dx, dz = np.array([stale["rightM"], stale["forwardM"]]) - body["center"]
-                angle = math.radians(body["axisDeg"])
-                side = dx * math.cos(angle) - dz * math.sin(angle)
-                along = dx * math.sin(angle) + dz * math.cos(angle)
-                # The same car can leave the main lens and enter the pillar
-                # lens. Without a shared view require its old contact to be
-                # inside the freshly observed physical body.
-                tolerance = 0.15 if stale["views"][0] in fresh["views"] else -0.05
-                if (
-                    abs(side) <= body["widthM"] / 2 + tolerance
-                    and abs(along) <= body["lengthM"] / 2 + tolerance
-                ):
-                    merged[stale["id"]] = fresh
-                    break
+        merge_duplicate_bodies(rows, merged)
         for warning in threats:
             target = merged.get(warning["id"])
+            while target and target["id"] in merged:
+                target = merged[target["id"]]
             if target:
                 warning.update(id=target["id"], kind=target["kind"])
         rows = [r for r in rows if r["id"] not in merged]

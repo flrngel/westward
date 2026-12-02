@@ -1,11 +1,13 @@
 """Register pre-trip way geometry to camera paint and retain recent static observations."""
 
+import base64
 import math
+from collections import deque
 
 import cv2
 import numpy as np
 
-from .road_scene import CELL, GROUND, WALK, WHITE, YELLOW, X, XX, Z, ZZ
+from .road_scene import CELL, GROUND, ROAD, WALK, WHITE, YELLOW, X, XX, Z, ZZ
 
 
 class LocalRoadMap:
@@ -23,29 +25,63 @@ class LocalRoadMap:
             for i in range(lo[0], hi[0] + 1):
                 for j in range(lo[1], hi[1] + 1):
                     self.nearby.setdefault((i, j), []).append(way)
-        self.pose = None
-        self.time = 0
+        self.keyframes = deque(maxlen=8)
         self.surface = np.zeros(XX.shape, np.uint8)
         self.age = np.full(XX.shape, 99, np.float32)
 
     def update(self, live, route, now):
         x, z, yaw = route.x, route.z, route.heading
-        if self.pose is not None:
-            px, pz, pyaw = self.pose
+        static = np.isin(live, [*GROUND, WALK])
+        self.surface.fill(0)
+        self.age.fill(99)
+        road_votes = np.zeros_like(live)
+        walk_votes = np.zeros_like(live)
+        while self.keyframes and self.keyframes[0][0] < now - 4:
+            self.keyframes.popleft()
+        # Remap each immutable exposure directly. Repeated nearest-cell warps
+        # lose sub-cell motion and leave false curbs behind a slowly moving car.
+        for when, px, pz, pyaw, measured in self.keyframes:
             dx, dz = x - px, z - pz
             turn = yaw - pyaw
             last_x = math.cos(turn) * XX + math.sin(turn) * ZZ + math.cos(pyaw) * dx - math.sin(pyaw) * dz
             last_z = -math.sin(turn) * XX + math.cos(turn) * ZZ + math.sin(pyaw) * dx + math.cos(pyaw) * dz
             u = ((last_x - X[0]) / CELL).astype(np.float32)
             v = ((Z[0] - last_z) / CELL).astype(np.float32)
-            self.surface = cv2.remap(self.surface, u, v, cv2.INTER_NEAREST)
-            self.age = cv2.remap(self.age, u, v, cv2.INTER_NEAREST, borderValue=99) + (now - self.time)
-        static = np.isin(live, [*GROUND, WALK])
+            seen = cv2.remap(measured, u, v, cv2.INTER_NEAREST)
+            road_votes += np.isin(seen, GROUND)
+            walk_votes += seen == WALK
+            valid = seen != 0
+            self.surface[valid] = seen[valid]
+            self.age[valid] = now - when
+        uncertain = (road_votes > 0) & (walk_votes > 0) & (road_votes == walk_votes)
+        self.surface[uncertain] = 0
+        self.surface[walk_votes > road_votes] = WALK
+        self.surface[(road_votes > walk_votes) & (self.surface == WALK)] = ROAD
         self.surface[static] = live[static]
         self.age[static] = 0
-        self.surface[self.age > 4] = 0
-        self.time, self.pose = now, (x, z, yaw)
-        return self.vectors(route)
+        if not self.keyframes or now - self.keyframes[-1][0] >= 0.5:
+            self.keyframes.append((now, x, z, yaw, np.where(static, live, 0)))
+        vectors = self.vectors(route)
+        # Camera history describes the road under an occluder. Only live
+        # pixels feed the planner's clearance checks.
+        recent = np.where(~static, self.surface, 0)
+        recent[np.maximum(road_votes, walk_votes) < 2] = 0
+        # A distant ray that struck a vehicle flank can leave apparent asphalt
+        # beyond an observed sidewalk. Retire that hidden area from the road
+        # estimate until a camera sees it again. Preserve current measurements
+        # of parallel streets and the openings at intersections.
+        sidewalk = (live == WALK) | ((~static) & (walk_votes >= 2) & (walk_votes > road_votes))
+        curb_band = cv2.morphologyEx(sidewalk.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        middle = len(X) // 2
+        beyond = np.empty_like(curb_band)
+        beyond[:, :middle] = np.maximum.accumulate(curb_band[:, :middle][:, ::-1], axis=1)[:, ::-1]
+        beyond[:, middle:] = np.maximum.accumulate(curb_band[:, middle:], axis=1)
+        recent[(beyond != 0) & np.isin(recent, GROUND)] = 0
+        ok, png = cv2.imencode(".png", recent)
+        if not ok:
+            raise ValueError("Could not encode camera surface history")
+        vectors["recentSurfacePng"] = base64.b64encode(png).decode("ascii")
+        return vectors
 
     def vectors(self, route):
         s, c = math.sin(route.heading), math.cos(route.heading)
