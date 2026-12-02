@@ -272,6 +272,36 @@ def exclude_unconfirmed_pavement(grid, texture):
     grid[broad[labels]] = UNKNOWN
 
 
+def recover_inside_curb(grid, texture, strokes):
+    """Resolve an overgrown sidewalk mask on the asphalt side of a measured edge stripe."""
+    lab = cv2.cvtColor(texture, cv2.COLOR_RGB2LAB).astype(np.float32)
+    scale = np.array([18, 6, 6], np.float32)
+    for mark in strokes:
+        if mark["kind"] != "white" or mark["view"] not in ("front-main", "front-wide", "front-narrow"):
+            continue
+        (x, z), (far_x, far_z) = sorted(mark["points"], key=lambda p: p[1])
+        length = far_z - z
+        if not (0 < z < 9 and length >= 6 and abs(far_x - x) <= 0.3 * length and 0.55 < abs(x) < 4.5):
+            continue
+        lateral = (XX - x - (ZZ - z) * (far_x - x) / length) * np.sign(x)
+        band = (ZZ >= max(2.4, z - 3)) & (ZZ <= min(18, far_z))
+        inner = lab[(grid == ROAD) & band & (lateral < -0.35) & (lateral > -1.7)]
+        outer = lab[(grid == WALK) & band & (lateral > 0.35) & (lateral < 1.4)]
+        if len(inner) < 20 or len(outer) < 14:
+            continue
+        # Crosswalk stripes may fill nearly half the inner samples. Compare
+        # the darker road surface to the material outside this same line.
+        asphalt = np.median(inner[inner[:, 0] <= np.percentile(inner[:, 0], 55)], axis=0)
+        sidewalk = np.median(outer, axis=0)
+        if sidewalk[0] - asphalt[0] < 24:
+            continue
+        candidates = (grid == WALK) & band & (lateral < -0.15) & (lateral > -1.45)
+        colors = lab[candidates]
+        road_distance = np.sum(((colors - asphalt) / scale) ** 2, axis=1)
+        walk_distance = np.sum(((colors - sidewalk) / scale) ** 2, axis=1)
+        grid[candidates] = np.where((road_distance < 1.5 ** 2) & (road_distance < 0.3 * walk_distance), ROAD, WALK)
+
+
 class RoadSurface:
     def __init__(self):
         opts = ort.SessionOptions()
@@ -373,6 +403,7 @@ class RoadSurface:
         visible = (grid == ROAD) & (marks != 0)
         grid[visible] = marks[visible]
         exclude_unconfirmed_pavement(grid, texture)
+        recover_inside_curb(grid, texture, strokes)
         self.markings = strokes
         texture[~np.isin(grid, [*GROUND, WALK])] = 0
         self.texture = texture
