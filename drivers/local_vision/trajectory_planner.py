@@ -35,6 +35,7 @@ DESCRIPTIONS = {
     "clear_rear": "Advance straight at walking speed to open clearance from the stationary vehicle beside the rear bumper.",
     "ease_left": "Move gently left within the current lane to give right-side traffic space.",
     "ease_right": "Move gently right within the current lane to give left-side traffic space.",
+    "keep_right": "Meet oncoming traffic on the right-hand part of your own lane at the offered speed.",
     "yield": "Brake and wait for the controlling signal, crossing traffic, or visible space.",
     "back_off": "Back straight at walking pace to give the stationary front obstruction room. Stop within one metre.",
 }
@@ -56,6 +57,33 @@ def signal_speed_after_step(line_distance, speed, dt):
 
 def xy(center, offset, distance):
     return [round(float(center + offset * min(1.0, max(0.0, distance / 5))), 2), round(float(distance), 2)]
+
+
+def meeting_traffic(lane, actors, markings, speed):
+    horizon = max(24.0, 3 * abs(speed) + 4)
+    # A camera-observed centre divider distinguishes opposing traffic from
+    # another lane or an intersecting street.
+    divider = any(
+        m["kind"] == "yellow" and abs(m["points"][1][1] - m["points"][0][1]) > 3
+        and any(2 < z < 24 and abs(x - path_axes(lane, z)[1]) < 0.7 for x, z in m["points"])
+        for m in markings
+    )
+    if not divider:
+        return False
+    approaching = False
+    for a in actors:
+        x, z = a["footprint"]["center"]
+        if not -6 < z < horizon:
+            continue
+        side = x - path_axes(lane, z)[0]
+        if a["kind"] in ("pedestrian", "bicycle", "motorcycle") and 0 <= side < 4.5:
+            return False
+        if (a["kind"] in ("car", "truck", "bus") and a["ageS"] <= 0.21 and a["forecast"]
+                and z > 0 and -5.2 < side < -1.7):
+            vx, vz = np.subtract(a["forecast"][0], a["at"])
+            if vz < -1.0 and abs(vx) < 0.5 + 0.35 * abs(vz):
+                approaching = True
+    return approaching
 
 
 def crossing_priority(actor, lane, crossing):
@@ -378,6 +406,12 @@ class TrajectoryPlanner:
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
+        if (
+            room_to_change and self.change_from is None and not stop_required
+            and "right" not in occluded_sides
+            and meeting_traffic(travel_lane, actors, vectors.get("markings", []), speed)
+        ):
+            choices.append(("keep_right", min(11.0, cap * 0.8), 0.45))
         if self.change_from is not None:
             original = lane_offset(options, self.change_from, 12)
             if original is not None and abs(route_center + original) < abs(route_center + bias):
@@ -438,6 +472,8 @@ class TrajectoryPlanner:
                     return 0.0
                 if change:
                     return approach_x(lane, z, aim + offset, speed)
+                if name == "keep_right":
+                    return approach_x(travel_lane, z, offset, speed)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
                     return approach_x(travel_lane, z, offset, speed)
                 return xy(path_axes(travel_lane, z)[0], offset, z)[0]
@@ -477,6 +513,16 @@ class TrajectoryPlanner:
                 if stop_line is not None and nose > stop_line:
                     reason = "occupied crosswalk" if crossing_first else "brake before stop line"
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
+                if name == "keep_right":
+                    # Both bumpers must stay in this lane throughout the move.
+                    for axle in (-2.33, 2.33):
+                        cx = x + axle * math.sin(heading)
+                        cz = z + axle * math.cos(heading)
+                        _, edge_l, edge_r = path_axes(travel_lane, cz)
+                        if cx - 1.04 < edge_l or cx + 1.04 > edge_r:
+                            reason = reason or "in-lane meeting clearance unavailable"
+                    if 2.8 <= nose <= 14 and any(cell not in GROUND for cell in samples):
+                        reason = reason or "right wheel tracks unverified"
                 if straight_creep:
                     _, nose_left, nose_right = path_axes(travel_lane, nose)
                     _, tail_left, tail_right = path_axes(travel_lane, z - 2.33)
