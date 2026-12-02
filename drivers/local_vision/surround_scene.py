@@ -307,6 +307,37 @@ def body_image_box(body, name):
     return [*pts.min(0), *pts.max(0)]
 
 
+def align_moving_body(body, boxes, velocity, previous, heading):
+    """Resolve a clipped vehicle's heading when its measured motion also explains the image."""
+    if not body or min(np.linalg.norm(velocity), np.linalg.norm(previous)) < 2.8:
+        return
+    motion = math.atan2(*velocity)
+    if math.cos(motion - math.atan2(*previous)) < 0.98:
+        return
+    angle = math.degrees(motion - heading) % 180
+    difference = abs((angle - body["axisDeg"] + 90) % 180 - 90)
+    if difference < 6 or difference > 55 or not any(
+        x < 4 or x + w > 316 or y + h > 176 for (x, y, w, h), _ in boxes.values()
+    ):
+        return
+    aligned = {**body, "axisDeg": round(angle, 1)}
+    # Check every measured silhouette at the same centre and dimensions.
+    # A vehicle actually turning across us can disagree with its past velocity.
+    for name, ((x, y, w, h), _) in boxes.items():
+        scores = []
+        for candidate in (body, aligned):
+            rect = body_image_box(candidate, name)
+            if rect is None:
+                scores.append(0.0)
+                continue
+            l, t, r, b = rect
+            shared = max(0, min(r, x + w) - max(l, x)) * max(0, min(b, y + h) - max(t, y))
+            scores.append(shared / max(1, (r - l) * (b - t) + w * h - shared))
+        if scores[1] < max(0.35, scores[0] - 0.035):
+            return
+    body.update(axisDeg=aligned["axisDeg"], source="camera boxes and measured travel direction")
+
+
 def merge_duplicate_bodies(rows, merged):
     # A partial side view can be metres away from the other camera's contact
     # point. Require agreement with the fitted physical body AND its projection.
@@ -363,7 +394,20 @@ def merge_duplicate_bodies(rows, merged):
                 l, t, rr, b = rect
                 overlap = max(0, min(rr, x + w) - max(l, x)) * max(0, min(b, y + h) - max(t, y))
                 union = (rr - l) * (b - t) + w * h - overlap
-                if overlap / max(1, union) >= 0.38 and overlap / (w * h) >= 0.63:
+                coverage = overlap / (w * h)
+                iou = overlap / max(1, union)
+                # An edge-clipped rear view may expose only a corner of the body.
+                # Resolve its partial silhouette with the second fit and the paint
+                # measured by the two disjoint sets of cameras.
+                same_corner = (
+                    coverage >= 0.50 and iou >= 0.45 and body["cameraCount"] >= 2
+                    and (x < 4 or x + w > 316) and r.get("body") is not None
+                    and max(body_offset(r["body"]["center"])) < -0.18
+                    and abs((r["body"]["axisDeg"] - body["axisDeg"] + 90) % 180 - 90) < 24
+                    and "paintRgb" in fresh and "paintRgb" in r
+                    and max(abs(a - b) for a, b in zip(fresh["paintRgb"], r["paintRgb"])) <= 16
+                )
+                if same_corner or (iou >= 0.38 and coverage >= 0.63):
                     merged[r["id"]] = fresh
                     fresh["imageBoxes"].update(r["imageBoxes"])
                     fresh["views"] = sorted(fresh["imageBoxes"])
@@ -372,17 +416,18 @@ def merge_duplicate_bodies(rows, merged):
 
 def measured_velocity(history, body, heading, road_axis):
     """Measure motion from matched centres, or contacts in a common camera."""
-    centered = [h for h in history if h[2] is not None]
-    use_centres = len(centered) >= 3 and centered[-1][0] - centered[0][0] >= 0.39
-    points = centered if use_centres else list(history)
+    points = list(history)
     slopes = []
     for i, (t, point, center, views) in enumerate(points):
         for then, old_point, old_center, old_views in points[:i]:
-            if t - then < 0.39:
+            if t - then < 0.39 or not views & old_views or points[-1][0] - t > 0.45:
                 continue
-            if use_centres:
+            # A van can be 20 m away in the narrow lens and fit a 14 m body
+            # in a single wide exposure. Differencing those monocular ranges
+            # produces an oncoming vehicle. Compare like measurements.
+            if center is not None and old_center is not None and views == old_views:
                 slopes.append((center - old_center) / (t - then))
-            elif views & old_views:
+            else:
                 slopes.append((point - old_point) / (t - then))
     if not slopes:
         return None
@@ -541,7 +586,15 @@ class SurroundScene:
                 if group["kind"] in VEHICLES:
                     measured = measured_velocity(history, body, heading, road_heading(group["p"], roadbeds))
                     if measured is not None:
+                        if track["count"] >= 4:
+                            # Limit implausible velocity jumps between exposures,
+                            # retaining enough acceleration for an emergency stop.
+                            change = measured - track["velocity"]
+                            measured = track["velocity"] + change * min(1.0, 9.5 * dt / max(0.01, np.linalg.norm(change)))
+                        align_moving_body(body, group["boxes"], measured, track["velocity"], heading)
                         velocity = measured
+                    elif track["count"] >= 3:
+                        velocity = track["velocity"]
                 pos = pos - 0.23 * innovation
                 velocity = np.clip(velocity, -36.0, 36.0)
                 seen_count = track["count"] + 1

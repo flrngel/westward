@@ -81,6 +81,7 @@ def visible_flanks(path, actors, grid):
 
 def forecast_intersection(path, actors, *, rear_approaches=None):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
+    previous_t, previous_x, previous_z = 0.0, 0.0, 0.0
     for t, x, z, heading in path:
         for a in actors:
             if rear_approaches is not None and a["id"] in rear_approaches:
@@ -117,8 +118,18 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
                     rear_approaches is not None
                     and a["kind"] in ("car", "truck", "bus")
                     and shape["center"][1] + math.hypot(shape["lengthM"], shape["widthM"]) / 2 < -2.33
-                    and a["forecast"] and a["forecast"][0][1] > a["at"][1]
-                    and abs(x) < 0.55 and abs(heading) < 0.16 and delta @ forward < -1.65
+                    and a["forecast"] and vz > 0 and abs(vx) < 0.5 + 0.18 * vz
+                    and abs(x) < 0.55 and abs(heading) < 0.16
+                    and (
+                        delta @ forward < -1.65
+                        or (
+                            shape["center"][1] + vz * previous_t - previous_z < -2.33
+                            and (
+                                abs(shape["center"][0] + vx * previous_t - previous_x) < 1.9
+                                or (abs(shape["center"][0]) < 1.9 and shape["center"][0] * vx >= 0)
+                            )
+                        )
+                    )
                 ):
                     # On a straight lane a faster follower catching the rear
                     # bumper cannot be avoided by braking in front of it. Keep
@@ -126,6 +137,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
                     rear_approaches.add(a["id"])
                     continue
                 return {"actor": a["id"], "timeS": round(t, 1), "relation": a["relation"]}
+        previous_t, previous_x, previous_z = t, x, z
     return None
 
 
@@ -372,7 +384,7 @@ class TrajectoryPlanner:
                 if not reverse and 0 < target <= 1.25 and abs(speed) <= 1.25:
                     flanks = visible_flanks(path, relevant, grid)
                     relevant = [a for a in relevant if a["id"] not in flanks]
-                steady = not reverse and not shifting_lane and offset == 0 and target >= abs(speed)
+                steady = not reverse and not shifting_lane and offset == 0
                 collision = forecast_intersection(path, relevant, rear_approaches=rear_approaches if steady else None)
                 if collision:
                     reason = "path occupied"
