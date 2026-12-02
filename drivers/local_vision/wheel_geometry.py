@@ -86,6 +86,12 @@ def wheel_hubs(cameras, rig, ground_point, profile):
             ]
             colors = patch.reshape(-1, 3).astype(float)
             paint = colors[(colors.min(axis=1) > 55) & (np.ptp(colors, axis=1) < 95)]
+            if profile == CAR:
+                # A saturated door panel above a wheel can have a dark blue
+                # or green channel. Compare its actual pigment across axles.
+                colored = colors[(np.ptp(colors, axis=1) > 55) & (colors.max(axis=1) > 75)]
+                if len(colored) >= max(8, len(colors) * .35):
+                    paint = colored
             if len(paint) >= 8:
                 hubs.append(
                     Hub(
@@ -148,6 +154,7 @@ def axle_body(hubs, boxes, project_box, profile=BUS):
             view=None,
         )
         scores = []
+        clipped_coverage = []
         for camera, ((x, y, w, h), _) in boxes.items():
             rect = project_box(body, camera)
             if rect is None:
@@ -159,10 +166,17 @@ def axle_body(hubs, boxes, project_box, profile=BUS):
             scores.append(
                 shared / max(1, (right - left) * (bottom - top) + w * h - shared)
             )
+            if min(x, 320-x-w, 180-y-h) <= 5:
+                clipped_coverage.append(shared / (w*h))
+        # A bumper outside the image gives only a lower bound on extent.
+        # Independent axle measurements must explain the entire visible box
+        # in each clipped lens, even when its annotated roof edge is low.
+        clipped_car = (profile == CAR and a.camera != b.camera
+                       and len(clipped_coverage) == len(boxes) and min(clipped_coverage) >= .95)
         if (
             len(scores) == len(boxes)
-            and min(scores) >= (0.68 if profile == CAR else 0.77)
-            and (profile != CAR or max(scores) >= 0.80)
+            and min(scores) >= (0.65 if clipped_car else 0.68 if profile == CAR else 0.77)
+            and (profile != CAR or clipped_car or max(scores) >= 0.80)
             and (best is None or min(scores) > best["worstViewIoU"])
         ):
             best = dict(

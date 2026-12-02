@@ -48,6 +48,22 @@ def close_brake_faces(image, spec):
     _, _, strips, strip_centers = cv2.connectedComponentsWithStats(dim.astype(np.uint8))
     high_lights = lights + [(u, v, w, h, a) for (_, _, w, h, a), (u, v) in zip(strips[1:], strip_centers[1:])
                             if a >= 3 and 1.5*h <= w < .18*width]
+    red_excess = red - np.maximum(green, blue)
+
+    def lamp_contrast(light):
+        u, v, w, h, _ = light
+        rx, ry = max(2, round(w/2 + .5)), max(2, round(h/2 + .5))
+        x, y = round(u), round(v)
+        left, right = max(0, x-rx), min(width, x+rx+1)
+        top, bottom = max(0, y-ry), min(height, y+ry+1)
+        ring = np.concatenate((
+            red_excess[max(0, top-2):top, left:right].ravel(),
+            red_excess[bottom:bottom+2, left:right].ravel(),
+            red_excess[top:bottom, max(0, left-2):left].ravel(),
+            red_excess[top:bottom, right:right+2].ravel(),
+        ))
+        return np.quantile(red_excess[top:bottom, left:right], .9) - np.quantile(ring, .75)
+
     focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
     faces = []
     for a, b in combinations(lights, 2):
@@ -63,6 +79,10 @@ def close_brake_faces(image, spec):
         high = next((c for c in high_lights if abs(c[0]-mid) < .11*span and .10*span < row-c[1] < .68*span
                      and c[2] >= 1.5*c[3] and .06*span < c[2] < .38*span), None)
         if high is None:
+            continue
+        # A red hood and a red roof can yield three geometric components.
+        # An illuminated lamp has a bright red core distinct from its housing.
+        if lamp_contrast(high) < 30 or min(lamp_contrast(left), lamp_contrast(right)) < 23:
             continue
         # Confirm that the two lamps sit on the same panel. Independent red
         # lights in adjacent lanes do not describe the width of a single car.

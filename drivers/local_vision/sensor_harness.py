@@ -231,6 +231,7 @@ class SensorHarness:
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"], self.surface.markings)
         divider = None
+        outside_path = set()
         for view, detections in (("front-main", objects), ("front-wide", wide)):
             for obj in detections:
                 matched = next(
@@ -255,6 +256,8 @@ class SensorHarness:
                 if body["boxIoU"] < 0.68 or body["cameraCount"] < 2:
                     continue
                 gap = forward_clearance(body)
+                if gap is None and body.get("wheelViews"):
+                    outside_path.add(matched["id"])
                 if gap is not None and not self.crossing and matched["relativeForwardMps"] is not None:
                     if divider is None:
                         junction = mapped_junction(self.route, self.ground)
@@ -285,12 +288,20 @@ class SensorHarness:
         }
         raw = min(sources.values(), default=None)
         if raw is not None and raw < 10:
-            self.last_near = (self.time, raw, self.route.station)
+            tracks = {key: obj.get("trackId") for key, obj in (("frontMain", lead), ("frontWide", wide_lead))
+                      if obj is not None}
+            owners = {tracks.get(key) for key, gap in sources.items() if gap <= raw + .35}
+            self.last_near = (self.time, raw, self.route.station, owners)
         elif raw is not None:
             self.last_near = None
+        elif self.last_near and self.last_near[3] <= outside_path:
+            # The cameras still see this vehicle: its measured axles put its
+            # whole body outside our path. Retire the old in-lane range.
+            self.last_near = None
+            self.lead.samples.clear()
         coast_gap = None
         if raw is None and self.last_near:
-            then, distance, station = self.last_near
+            then, distance, station, _ = self.last_near
             if self.time - then < 2:
                 coast_gap = max(0.0, distance - max(0.0, self.route.station - station))
         # Texture discontinuities can be shadows or paint. Keep their range as
