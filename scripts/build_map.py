@@ -65,6 +65,8 @@ def number(value, default):
 
 def lane_metadata(tags, oneway):
     result = {}
+    if tags.get("tunnel", "no") != "no" and tags.get("bicycle") in ("yes", "designated", "permissive"):
+        result["bikeTunnel"] = True
     center = tags.get("lanes:both_ways")
     if center and center.isdigit():
         result["centerLanes"] = int(center)
