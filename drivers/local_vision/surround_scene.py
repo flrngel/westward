@@ -58,7 +58,7 @@ def clearance(point):
     return math.hypot(max(0.0, abs(point[0]) - HALF_WIDTH), max(0.0, abs(point[1]) - HALF_LENGTH))
 
 
-def near_surfaces(name, image):
+def near_surfaces(name, image, semantic=None):
     """Unclassified upright faces can fill a camera and lose their detector box.
 
     Measure the visible lower boundary of a large uniform coloured face. Using
@@ -70,6 +70,13 @@ def near_surfaces(name, image):
     counts = np.bincount(ids.ravel())
     kernel = np.ones((3, 3), np.uint8)
     texture = (cv2.dilate(thumb, kernel) - cv2.erode(thumb, kernel)).max(axis=2)
+    ground_columns = np.zeros(160, dtype=bool)
+    if semantic is not None:
+        classes = cv2.resize(semantic, (160, 90), interpolation=cv2.INTER_NEAREST)
+        # Road, sidewalk or terrain visible down to the frame edge breaks
+        # the silhouette of an upright object. A hillside can otherwise fill
+        # this lens with the same flat colour all the way to the bottom.
+        ground_columns = np.isin(classes[-10:], [0, 1, 9]).mean(axis=0) >= 0.8
 
     result = []
     for code in np.flatnonzero(counts >= 320):
@@ -83,7 +90,7 @@ def near_surfaces(name, image):
             # Textured pavement can share a paint colour, but lacks a flat face.
             if np.mean(texture[labels == i] < 5) < 0.50:
                 continue
-            lower_clip = np.count_nonzero(np.any(labels[-2:] == i, axis=0)) / 160
+            lower_clip = np.mean(np.any(labels[-2:] == i, axis=0) & ~ground_columns)
             opaque_side = bool(name.endswith("pillar") and y < 36 and lower_clip > 0.24 and n > 1750)
             if np.ptp(bgr) < 20 and not opaque_side:
                 continue
@@ -113,7 +120,7 @@ def near_surfaces(name, image):
     return result
 
 
-def observations(cameras, detections):
+def observations(cameras, detections, semantic=None):
     hits = []
     for name, boxes in detections.items():
         width = 640 if name in ("front-main", "front-wide") else 320
@@ -134,7 +141,7 @@ def observations(cameras, detections):
                     )
                 )
         if name in ("front-wide", "left-pillar", "right-pillar"):
-            hits.extend(near_surfaces(name, cameras[name]))
+            hits.extend(near_surfaces(name, cameras[name], semantic.get(name) if semantic else None))
     return hits
 
 
@@ -459,7 +466,7 @@ class SurroundScene:
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
         origin = np.array([x, z])
-        hits = observations(cameras, detections)
+        hits = observations(cameras, detections, semantic)
         side_visibility = {}
         for side in self.covered_side:
             view = side + "-pillar"

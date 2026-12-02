@@ -185,6 +185,9 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
     # The ground hit is a near contact, not the centre of the box. Candidate
     # centres span depth and lateral uncertainty, even for an oblique face.
     radius = np.linalg.norm(point)
+    # A bus-length body can fit the visible sliver of a passing sedan.
+    # Other lenses can contradict that extent even without a second box.
+    clipped_close = radius < 11 and any(box[0] < 3 or box[2] > 317 for *_, box, _ in cameras)
     radial = point / max(radius, 0.1)
     lateral = np.array([radial[1], -radial[0]])
 
@@ -341,7 +344,7 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
                     best, np.where(facing < 0, err.mean(1) / max(3, obs[1, 0] - obs[0, 0]), 1.0)
                 )
             evidence -= 1.35 * score * np.minimum(0.5, best) / weight
-        if angular_baseline and semantic is not None:
+        if (angular_baseline or clipped_close) and semantic is not None:
             # A body hypothesised from a side view must not project onto bare
             # road in the front camera. Test the opaque belt around its body,
             # including cameras without a detector box.
