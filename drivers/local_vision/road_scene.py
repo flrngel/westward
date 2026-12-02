@@ -281,15 +281,9 @@ class RoadSurface:
         self.net = ort.InferenceSession(model, sess_options=opts, providers=["CPUExecutionProvider"])
         self.pixels = {name: ground_pixels(name) for name in NAMES}
 
-    def reconstruct(self, cameras, crosswalk_paint, boxes):
-        edges = []
-        strokes = []
-        self.boxes = {}
-        self.semantic = {}
-        confidence = np.zeros(XX.shape, np.float32)
-        grid = np.zeros(XX.shape, np.uint8)
-        texture = np.zeros((*XX.shape, 3), np.uint8)
-        for name, (u, v, weight) in self.pixels.items():
+    def segment(self, cameras):
+        segments = {}
+        for name in self.pixels:
             rgb = cv2.cvtColor(cv2.resize(cameras[name], (320, 180)), cv2.COLOR_BGR2RGB)
             image = cv2.resize(rgb, (320, 192)).astype(np.float32) / 255
             image = (image - np.array([0.485, 0.456, 0.406], np.float32)) / np.array(
@@ -298,6 +292,21 @@ class RoadSurface:
             logits = self.net.run(None, {"pixel_values": image.transpose(2, 0, 1)[None]})[0][0]
             ids = logits.argmax(axis=0)
             prob = 1 / np.exp(logits - logits.max(axis=0)).sum(axis=0)
+            segments[name] = rgb, ids, prob
+        return segments
+
+    def reconstruct(self, cameras, crosswalk_paint, boxes, *, segments=None):
+        if segments is None:
+            segments = self.segment(cameras)
+        edges = []
+        strokes = []
+        self.boxes = {}
+        self.semantic = {}
+        confidence = np.zeros(XX.shape, np.float32)
+        grid = np.zeros(XX.shape, np.uint8)
+        texture = np.zeros((*XX.shape, 3), np.uint8)
+        for name, (u, v, weight) in self.pixels.items():
+            rgb, ids, prob = segments[name]
             semantic = cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
             self.semantic[name] = semantic
             self.boxes[name] = refine_vehicles(boxes[name], semantic, name, camera=cameras[name], all_boxes=boxes)

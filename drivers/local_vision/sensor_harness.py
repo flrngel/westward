@@ -2,6 +2,7 @@
 
 import bisect
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -192,7 +193,12 @@ class SensorHarness:
         self.cameras = cameras
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
-        boxes = self.detector.detect_views(cameras)
+        # Both networks read the same immutable exposure. Join before fusion
+        # and before opening the next exposure so queues cannot accumulate.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            pending_segments = worker.submit(self.surface.segment, cameras)
+            boxes = self.detector.detect_views(cameras)
+            segments = pending_segments.result()
         brake_faces = close_brake_faces(cameras["front-wide"], RIG["front-wide"])
         rear_track = self.rear_face.update(cameras["front-wide"], RIG["front-wide"], brake_faces, self.time)
         rear_panel = confirmed_rear_panel(cameras, RIG)
@@ -215,7 +221,7 @@ class SensorHarness:
         gray_paint = (band.min(axis=2) > 142) & (np.ptp(band, axis=2) < 38)
         bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
         crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
-        self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes)
+        self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes, segments=segments)
         navigation = self.route.observe(bus["wheelSpeedMps"])
         self.vectors = self.local_map.update(self.ground, self.route, self.time)
         self.vectors["markings"] = self.surface.markings
