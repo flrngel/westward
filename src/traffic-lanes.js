@@ -5,6 +5,14 @@ const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'||a.kind
 const width=a=>vehicleProfiles[a.kind??'ego']?.width??.65;
 const crossing=n=>n.isJunction||n.signal||n.stop||n.crossing;
 
+export function entryLanes(edge,kind){
+  const legal=allowedLanes(edge,kind),open=legal.filter(lane=>laneFits(edge,0,lane));
+  return open.length?open:legal;
+}
+export function nearestLane(lanes,current){
+  return lanes.reduce((best,lane)=>Math.abs(lane-current)<Math.abs(best-current)?lane:best,lanes[0]);
+}
+
 // Measure bumper gaps on the planned road, including its next geometry pieces.
 // A driver signalling for a gap occupies it for other drivers' decisions.
 function inspectLane(a,lane,ahead,near){
@@ -56,6 +64,38 @@ function safeGap(view,speed){
     (!rear||rear.gap>2+.65*Math.max(0,rear.speed)+Math.max(0,rear.speed-speed)*2.5);
 }
 
+// When two approach lanes feed one exit, reserve space before the paths
+// converge. Both drivers see the same order even on a curved junction.
+function mergeYieldDistance(a,ahead,near){
+  for(let i=1;i<ahead.length;i++){
+    const {e:approach,gap}=ahead[i-1],exit=ahead[i].e;
+    if(gap>35)break;
+    if(!approach.b.isJunction||Math.cos(exit.yaw-approach.yaw)>.96)continue;
+    const receiving=entryLanes(exit,a.kind);
+    if(!receiving.length||allowedLanes(approach,a.kind).length<=receiving.length)continue;
+    const target=nearestLane(receiving,a.lane);
+    for(const b of near){
+      const bicycle=b.kind==='bike'&&!b.injury?.body;
+      if(!b.plan||(!bicycle&&(!vehicleProfiles[b.kind]||b.lane===a.lane)))continue;
+      const holdAt=Math.max(0,gap-length(a)/2-Math.max(width(b),1.5)-1);
+      // The curbside rider's physical arc can cross the inside car's
+      // front corner even after the rider reaches the outgoing map edge.
+      if(bicycle&&b.edge===exit&&b.t*exit.length<length(a)+2.5)return holdAt;
+      const arrival=b.plan.indexOf(exit);
+      if(arrival<0||(arrival===0?b.edge:b.plan[arrival-1])!==approach)continue;
+      if(!bicycle&&nearestLane(entryLanes(exit,b.kind),b.lane)!==target)continue;
+      let remaining=(1-b.t)*b.edge.length;
+      for(let j=0;j<arrival;j++)remaining+=b.plan[j].length;
+      const priority=(length(a)+length(b))/2+1;
+      const beside=Math.abs(gap-remaining)<=priority;
+      const winsTie=bicycle||Math.abs(b.lane-target)<Math.abs(a.lane-target)||
+        (Math.abs(b.lane-target)===Math.abs(a.lane-target)&&b.id<a.id);
+      if((beside&&winsTie)||remaining<gap-priority)return holdAt;
+    }
+  }
+  return Infinity;
+}
+
 // Distance until a lane tapers out or becomes restricted. A junction ends this
 // search: the outgoing road has its own lane numbering after the turn.
 function laneRoom(a,lane,ahead,horizon){
@@ -81,6 +121,7 @@ function laneRoom(a,lane,ahead,horizon){
 }
 
 export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
+  if(vehicleProfiles[a.kind])controlGap=Math.min(controlGap,mergeYieldDistance(a,ahead,near));
   const physicalPath=Boolean(a.merge)||a.kind==='bike';
   const view=inspectLane(a,physicalPath?null:a.lane,ahead,near);
   const lead=view.front;
@@ -146,7 +187,7 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
     if(a.requestedLane!=null)a.indicator=a.requestedLane>a.lane?'right':'left';
     gap=Math.min(gap,(a.laneEnd??Infinity)-length(a)/2);
   }
-  return {speed,gap};
+  return {speed,gap:Math.min(gap,controlGap)};
 }
 
 export function moveInLane(a,e,travel,dt,now){

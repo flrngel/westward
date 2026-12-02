@@ -1,7 +1,7 @@
 import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-utils.js';
 import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {clearanceEnds,signalState} from './traffic-signals.js';
-import {laneDecision,moveInLane} from './traffic-lanes.js';
+import {entryLanes,laneDecision,moveInLane,nearestLane} from './traffic-lanes.js';
 import {entersEgoClearance} from './vehicle-contact.js';
 import {trafficPresets as presets} from './traffic-presets.js';
 
@@ -362,10 +362,8 @@ function advanceInLane(sim,a,travel,dt){
     if(a.edge.light)a.yellowChoices?.delete(a.edge.light);
     a.edge=next;
     a.requestedLane=null;
-    const legal=allowedLanes(next,a.kind);
-    const open=legal.filter(lane=>laneFits(next,0,lane));
-    const lanes=open.length?open:legal;
-    a.lane=lanes.reduce((best,l)=>Math.abs(l-a.lane)<Math.abs(best-a.lane)?l:best,lanes[0]);
+    const lanes=entryLanes(next,a.kind);
+    a.lane=nearestLane(lanes,a.lane);
     if(a.merge&&(!lanes.includes(a.merge.to)||a.merge.to===a.lane))a.merge=null;
     a.decisionAt=0;
     if(a.cleared!==next.b)a.cleared=null;
