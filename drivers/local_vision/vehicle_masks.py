@@ -136,7 +136,8 @@ def refine_vehicles(boxes, labels, name):
             trim = int(y0)
             clipped_flank = (
                 min(left, width - right) < width * 0.02
-                and top < height * 0.04 and bottom > height * 0.78
+                and (top < height * 0.04 or (name == "front-wide" and bottom - top > height * 0.45))
+                and bottom > height * 0.78
             )
             if (
                 x1 - x0 > 0.35 * (right - left)

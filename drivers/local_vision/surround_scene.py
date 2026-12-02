@@ -532,6 +532,34 @@ class SurroundScene:
                 group["kind"] = "vegetation"
         lamps = lamp_components(cameras)
         directions = body_line_directions(cameras, semantic, RIG, detections) if semantic else None
+
+        def measured_body(kind, point, boxes):
+            arguments = (kind, point, boxes, RIG, semantic, road_heading(point, roadbeds), lamps, directions)
+            body = fit_body(*arguments)
+            if (not semantic or len(boxes) < 3 or np.linalg.norm(point) > 12
+                    or (body and body["worstViewIoU"] >= 0.74 and body["boxIoU"] >= 0.78)):
+                return body
+            front = {k: b for k, b in boxes.items() if k.startswith("front-")}
+            flank = {k: b for k, b in boxes.items() if k.endswith("pillar")}
+            if len(front) < 2 or not flank or any(
+                x > 3 and x + w < 317 and y + h < 177 for (x, y, w, h), _ in boxes.values()
+            ):
+                return body
+            # The two windshield focal lengths and the independent pillar
+            # viewpoint see different portions of a close body. Require the
+            # same paint before refitting its shared physical extent.
+            a, b = paint_color(cameras, semantic, front), paint_color(cameras, semantic, flank)
+            if a is None or b is None or np.max(np.abs(np.subtract(a, b))) > 23:
+                return body
+            candidate = fit_body(*arguments, silhouette_fit=True)
+            if (candidate and candidate["cameraCount"] >= 3 and candidate["worstViewIoU"] >= 0.72
+                    and candidate["boxIoU"] >= 0.76 and (not body or (
+                        candidate["worstViewIoU"] > body["worstViewIoU"] + 0.03
+                        and candidate["boxIoU"] >= body["boxIoU"]
+                    ))):
+                return candidate
+            return body
+
         # A long side can cover the right edge of one image and the left edge
         # of the next. Its two bottom-centre rays hit different parts of one
         # body. Require a single 3D fit to explain both clipped image boxes.
@@ -564,7 +592,7 @@ class SurroundScene:
                 p = (g["weight"] * g["p"] + other["weight"] * other["p"]) / weight
                 boxes = g["boxes"] | other["boxes"]
                 kind = "bus" if long_side else g["kind"]
-                body = fit_body(kind, p, boxes, RIG, semantic, road_heading(p, roadbeds), lamps, directions)
+                body = measured_body(kind, p, boxes)
                 similar = False
                 if body and semantic and body["worstViewIoU"] >= 0.61 and body["boxIoU"] >= 0.66:
                     a = paint_color(cameras, semantic, g["boxes"])
@@ -580,9 +608,7 @@ class SurroundScene:
         for g in groups:
             if g["kind"] in VEHICLES:
                 if not g.get("body"):
-                    g["body"] = fit_body(
-                        g["kind"], g["p"], g["boxes"], RIG, semantic, road_heading(g["p"], roadbeds), lamps, directions
-                    )
+                    g["body"] = measured_body(g["kind"], g["p"], g["boxes"])
                 g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
         matches = []

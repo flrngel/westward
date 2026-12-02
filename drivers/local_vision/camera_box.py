@@ -153,7 +153,7 @@ def road_heading(point, roadbeds):
     return math.degrees(math.atan2(np.sin(doubled).sum(), np.cos(doubled).sum())) / 2
 
 
-def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None, directions=None):
+def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None, directions=None, *, silhouette_fit=False):
     # Generic size priors in metres. Orientation is unsigned without motion.
     length, width, height = {"car": (4.5, 1.85, 1.55), "truck": (5.8, 2.1, 2.6), "bus": (10, 2.5, 3.1)}[
         kind
@@ -315,6 +315,17 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
             overlaps.append(iou)
         weight = sum(c[-1] for c in cameras)
         overlap = total / weight
+        if silhouette_fit:
+            # Each view sees a different clipped face. Maximise the weakest
+            # silhouette as well as their mean so a good front box cannot
+            # compensate for a bad projection in the pillar camera.
+            joint = 0.55 * np.min(overlaps, axis=0) + 0.45 * overlap
+            if panel_axis is not None:
+                error = (angle - panel_axis + 45) % 90 - 45
+                joint -= 0.12 * np.minimum(1, (error / 20) ** 2)
+            best = joint.argmax()
+            return (centers[best], angle[best], float(overlap[best]), float(joint[best]),
+                    float(elevation[best]), min(v[best] for v in overlaps))
         # Retain alternatives with different orientations when the cameras are
         # nearly collocated; box agreement alone cannot resolve their yaw.
         # Parallel windshield rays constrain bearing but have almost no depth
