@@ -99,7 +99,7 @@ class SensorPolicy:
                     for h in signal["heads"]
                     if h.get("onApproach")
                 ],
-                "stopLineAheadM": signal["mappedLineM"],
+                "stopLineAheadM": signal.get("stopLineM", signal["mappedLineM"]),
                 "clearingIntersection": signal["clearingIntersection"],
                 "continueOnAmber": signal["continueOnAmber"],
                 "visibleCrosswalk": bool(scene["crosswalk"]),
@@ -172,7 +172,7 @@ class SensorPolicy:
                 "and increases separation from it. Use that path to open space when the road ahead is clear."
             )
         if "approach_stop" in allowed and not signal["clearingIntersection"]:
-            remaining = round(max(0.0, signal["mappedLineM"] - 3.0), 1)
+            remaining = round(max(0.0, scene["stopPositionM"] - 3.0), 1)
             if not scene["rule"] or scene["rule"].startswith(("stop at ", "approach mapped stop line")):
                 inputs["road"]["constraint"] = f"Stopping position is {remaining} m ahead"
             criteria["yield"] = "Brake at the current position for a traffic conflict immediately ahead."

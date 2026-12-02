@@ -389,14 +389,17 @@ class TrajectoryPlanner:
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
-        line = light["mappedLineM"]
+        line = light.get("stopLineM", light["mappedLineM"])
         controlled = line is not None and line <= 65 and not light["committed"]
         stop_required = controlled and light["aspect"] != "green" and not light.get("continueOnAmber")
         crossing_line = (
             crossing["nearM"] if crossing and any(crossing_priority(a, travel_lane, crossing) for a in actors)
             else None
         )
-        stop_line = line if stop_required else None
+        # Wheel odometry can put an occluded mapped bar about a metre beyond
+        # its paint. Reserve space until the camera measures the actual stripe.
+        allowance = 0.8 if light.get("lineSource") == "pre-trip map" else 0.0
+        stop_line = line - allowance if stop_required else None
         crossing_first = crossing_line is not None and (stop_line is None or crossing_line < stop_line)
         if crossing_first:
             stop_line = crossing_line

@@ -217,7 +217,7 @@ class SensorHarness:
             self.vectors["roadbeds"],
             lambda body: visible_through_body(self.ground, body),
         )
-        signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"])
+        signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"], self.surface.markings)
         divider = None
         for view, detections in (("front-main", objects), ("front-wide", wide)):
             for obj in detections:

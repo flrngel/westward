@@ -2,6 +2,7 @@
 
 import bisect
 import math
+from collections import deque
 
 import cv2
 import numpy as np
@@ -180,6 +181,29 @@ def read_wide_housing(image, position):
     )
 
 
+def stop_bar_offset(markings, line, tangent):
+    """Locate transverse stop paint spanning both wheel tracks near the mapped bar."""
+    normal = np.array([tangent[1], -tangent[0]])
+    offsets = []
+    for marking in markings:
+        if marking["kind"] != "white":
+            continue
+        a, b = np.asarray(marking["points"]) - line
+        left, right = sorted((a @ normal, b @ normal))
+        if left > -0.65 or right < 0.65 or right - left < 2:
+            continue
+        if abs((b - a) @ tangent) > 0.25 * (right - left):
+            continue
+        # Intersect the stripe with the actual lane centre on a skewed road.
+        fraction = -(a @ normal) / ((b - a) @ normal)
+        offset = (a + fraction * (b - a)) @ tangent
+        if abs(offset) <= 2.5:
+            offsets.append(offset)
+    if not offsets or max(offsets) - min(offsets) > 0.7:
+        return None
+    return float(np.median(offsets))
+
+
 class SignalReconstruction:
     def __init__(self):
         self.line_station = self.last_aspect = None
@@ -190,14 +214,18 @@ class SignalReconstruction:
         self.housing_positions = []
         self.entry_sample = None
         self.wide_phase = None
+        self.paint_offsets = deque(maxlen=5)
+        self.paint_offset = None
 
-    def update(self, cameras, route, now, speed):
+    def update(self, cameras, route, now, speed, markings=()):
         heads = observed_heads(cameras)
         # Keep the near bar until the vehicle centre has cleared it. This works
         # even when localization straddles the bar during the last braking tick.
         i = bisect.bisect_left(route.lights, route.station - 3)
         station = route.lights[i] if i < len(route.lights) else None
         if station != self.line_station:
+            self.paint_offsets.clear()
+            self.paint_offset = None
             self.late_amber = False
             self.housing_positions = []
             self.entry_sample = None
@@ -216,6 +244,8 @@ class SignalReconstruction:
             heads=heads,
             lineAt=None,
             mappedLineM=distance,
+            stopLineM=distance,
+            lineSource="pre-trip map",
             lineStationM=station,
             source="no matching housing",
             committed=False,
@@ -234,7 +264,18 @@ class SignalReconstruction:
         rotation = np.array([[c, -s], [s, c]])
         line = rotation @ (bar - ego)
         tangent = rotation @ along
-        scene["lineAt"] = line.round(2).tolist()
+        if 0 < distance < 24 and tangent[1] > 0.7:
+            measured = stop_bar_offset(markings, line, tangent)
+            if measured is not None:
+                self.paint_offsets.append((now, measured))
+                recent = [v for at, v in self.paint_offsets if now - at <= 1.6 and abs(v - measured) < 0.55]
+                if len(recent) >= 2:
+                    self.paint_offset = float(np.median(recent))
+        offset = self.paint_offset or 0.0
+        scene["lineAt"] = (line + tangent * offset).round(2).tolist()
+        scene["stopLineM"] = round(distance + offset, 2)
+        if self.paint_offset is not None:
+            scene["lineSource"] = "camera paint and wheel odometry"
         scene["approachDirection"] = tangent.round(3).tolist()
         matching = []
         for head in heads:
@@ -287,7 +328,7 @@ class SignalReconstruction:
             scene["source"] = "conflicting housings"
         elif self.last_aspect in ("red", "amber") and now - self.seen_at <= 1.0:
             scene.update(aspect=self.last_aspect, associated=True, source="recent stop indication")
-        bumper_gap = distance - 2.33
+        bumper_gap = scene["stopLineM"] - 2.33
         if scene["observed"] != "amber" or speed <= 0.4:
             self.late_amber = False
         elif previous_green and speed > 2:
