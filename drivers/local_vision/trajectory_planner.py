@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
-from .lane_change import approach_x, check_change, lane_offset
+from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .road_scene import (
     CROSSWALK,
     GROUND,
@@ -573,6 +573,7 @@ class TrajectoryPlanner:
             reverse = name == "back_off"
             change = name in self.lane_changes
             aim = lane_offset(options, self.lane_changes[name], 22) if change else bias
+            merge_adjustment = 0.0
             shifting_lane = change or self.change_from is not None
             approaching_taper = taper_line is not None and not change and not reverse
             path_stop = stop_line
@@ -590,6 +591,10 @@ class TrajectoryPlanner:
                 entering = abs(route_center + aim) > (1.7 if returning else 1.2)
                 if entering:
                     reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
+                    if reason == "protected lane boundary" and aim == 0 and offset == 0 and not returning:
+                        merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
+                        if merge_adjustment:
+                            reason = None
                 target = min(target, 3.4)
                 if stop_line is not None or returning:
                     target = min(target, safe)
@@ -610,11 +615,11 @@ class TrajectoryPlanner:
                 if name == "clear_rear" or straight_creep:
                     return 0.0
                 if change:
-                    return approach_x(lane, z, aim + offset, speed)
+                    return approach_x(lane, z, aim + offset + merge_adjustment, speed)
                 if name == "keep_right":
                     return approach_x(travel_lane, z, offset, speed)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
-                    return approach_x(travel_lane, z, offset, speed)
+                    return approach_x(travel_lane, z, offset + merge_adjustment, speed)
                 return xy(path_axes(travel_lane, z)[0], offset, z)[0]
 
             path = []

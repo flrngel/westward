@@ -23,13 +23,13 @@ def approach_x(lane, z, offset, speed):
     return center * u * u * (3.0 - 2.0 * u)
 
 
-def check_change(lane, offset, grid, actors, speed, forecast_intersection):
+def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, adjustment=0.0):
     ahead = max(15.0, min(26.0, 10.0 + abs(speed)))
     # Sightline from side/repeater views must cover the receiving lane.
     # Several metres further ahead may be hidden by the very car being passed.
     ground = 0
     for z in (3, 5, 7, 9, 12):
-        x = path_axes(lane, z)[0] + offset
+        x = path_axes(lane, z)[0] + offset + adjustment
         samples = [cell_at(grid, x + dx, z) for dx in (-0.75, 0, 0.75)]
         if WALK in samples or YELLOW in samples:
             return "protected lane boundary"
@@ -49,11 +49,26 @@ def check_change(lane, offset, grid, actors, speed, forecast_intersection):
     sweep = []
     for i in range(1, 19):
         z = ahead * i / 18
-        x = approach_x(lane, z, offset, speed)
-        tangent = math.atan2(approach_x(lane, z + 0.5, offset, speed) - x, 0.5)
+        x = approach_x(lane, z, offset + adjustment, speed)
+        tangent = math.atan2(approach_x(lane, z + 0.5, offset + adjustment, speed) - x, 0.5)
         if any(cell_at(grid, x + dx, z) in (WALK, YELLOW) for dx in (-0.92, 0, 0.92)):
             return "protected lane boundary"
         sweep.append([min(3.0, z / max(2.0, speed)), x, z, tangent])
     if forecast_intersection(sweep, actors):
         return "lane change path occupied"
     return None
+
+
+def inset_merge(lane, grid, actors, speed, forecast_intersection):
+    """Find a path inside the receiving lane if its centre approach clips paint."""
+    ahead = max(15.0, min(26.0, 10.0 + abs(speed)))
+    sections = [path_axes(lane, ahead * i / 18) for i in range(1, 19)]
+    for adjustment in (0.35, -0.35):
+        # Protect both body sides with at least 10 cm extra clearance after
+        # settling into this lane. The rear-traffic check stays lane-centred.
+        if any(min(center + adjustment - left, right - center - adjustment) < 1.09
+               for center, left, right in sections):
+            continue
+        if check_change(lane, 0, grid, actors, speed, forecast_intersection, adjustment=adjustment) is None:
+            return adjustment
+    return 0.0
