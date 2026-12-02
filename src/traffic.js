@@ -256,6 +256,44 @@ function roadAhead(sim,a){
   }
   return result;
 }
+
+// A driver on a side street waits outside the entire priority carriageway.
+// OSM often splits the main approach into several short geometry edges.
+const priorityArms=new WeakMap();
+function priorityGap(a,approach,gap,near){
+  const node=approach.b,body=halfLength[a.kind];
+  if(!node.isJunction||node.controller||node.signal||major(approach)||gap>45)return Infinity;
+  let arms=priorityArms.get(approach);
+  if(!arms){
+    arms=[];
+    for(const arm of node.in){
+      const sine=Math.abs(approach.ux*arm.uz-approach.uz*arm.ux);
+      if(!arm.drivable||!major(arm)||sine<.4)continue;
+      const half=roadWidth(arm.road)/2;
+      arms.push({arm,half,setback:half/sine});
+    }
+    priorityArms.set(approach,arms);
+  }
+  for(const {arm,half,setback} of arms){
+    const hold=gap-body-setback-.8;
+    if(hold<-.5)continue; // The nose has entered. Clear the conflicting movement.
+    const crossingTime=1.2+(2*setback+2*body)/Math.max(3.5,Math.min(7,a.speed+2));
+    for(const b of near){
+      if(!b.edge||!major(b.edge)||b.injury?.body)continue;
+      const alignment=Math.sin(b.yaw)*arm.ux+Math.cos(b.yaw)*arm.uz;
+      if(alignment<.78)continue;
+      const dx=node.x-b.x,dz=node.z-b.z;
+      const along=dx*arm.ux+dz*arm.uz,side=Math.abs(dx*arm.uz-dz*arm.ux);
+      if(side>half+1.0)continue;
+      const vehicleHalf=halfLength[b.kind]??2.33;
+      // Include the tail of a vehicle still clearing the crossing. A car
+      // waiting well back from it does not reserve the junction indefinitely.
+      const window=roadWidth(approach.road)/2+vehicleHalf+.6;
+      if(along>=-window&&along<=window+Math.max(0,b.speed)*crossingTime)return Math.max(0,hold);
+    }
+  }
+  return Infinity;
+}
 function decide(sim,a){
   const e=a.edge,ahead=roadAhead(sim,a);
   const near=[...sim.neighbors(a.x,a.z,Math.max(60,a.speed*4))].filter(b=>b!==a&&Math.abs(b.y-a.y)<2.7);
@@ -266,6 +304,7 @@ function decide(sim,a){
   a.indicator='off';
   for(const [i,{e:segment,gap}] of ahead.entries()){
     const node=segment.b,line=segment.light;
+    stopDistance=Math.min(stopDistance,priorityGap(a,segment,gap,near));
     if(line){
       const distance=gap-(1-line.t)*segment.length-body;
       const state=signalState(segment,sim.signalTime);
