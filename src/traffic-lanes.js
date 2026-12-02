@@ -14,6 +14,21 @@ export function nearestLane(lanes,current){
   return lanes.reduce((best,lane)=>Math.abs(lane-current)<Math.abs(best-current)?lane:best,lanes[0]);
 }
 
+function signalsFromEndingLane(other,lane,ahead,part,along){
+  const direction=other.indicator;
+  if(direction!=='left'&&direction!=='right')return false;
+  const from=lane+(direction==='left'?1:-1),edge=part.e;
+  if(!allowedLanes(edge,other.kind).includes(from))return false;
+  const [x,z]=pointAt(edge,other.t,laneOffset(edge,from));
+  if(Math.hypot(other.x-x,other.z-z)>1.45)return false;
+  // A manual or external driver announces a merge with a turn signal.
+  // Measure how much of the signaller's lane is left on our common road.
+  const preview=ahead.slice(ahead.indexOf(part)).map(p=>({e:p.e,gap:p.gap-along}));
+  // The far-side crosswalk can split a straight road into two map edges.
+  // Only a real branching junction ends this sightline to the taper.
+  return laneRoom(other,from,preview,45,n=>n.isJunction)<=45;
+}
+
 // Measure bumper gaps on the planned road, including its next geometry pieces.
 // A driver signalling for a gap occupies it for other drivers' decisions.
 function inspectLane(a,lane,ahead,near){
@@ -40,8 +55,10 @@ function inspectLane(a,lane,ahead,near){
       behind?-a.t*a.edge.length-(1-other.t)*edge.length:dx*ux+dz*uz;
     const side=Math.abs(dx*uz-dz*ux);
     const cos=Math.sin(other.yaw)*ux+Math.cos(other.yaw)*uz,sin=Math.abs(Math.sin(other.yaw)*uz-Math.cos(other.yaw)*ux);
-    const zipper=part&&lane===a.lane&&other.requestedLane===lane&&
-      along>(length(a)+length(other))/2+Math.max(2,a.speed*.6+a.speed*a.speed/7);
+    const zipper=part&&lane!==null&&lane===a.lane&&
+      along>(length(a)+length(other))/2+Math.max(2,a.speed*.6+a.speed*a.speed/7)&&
+      (other.requestedLane===lane||(other.requestedLane==null&&!other.merge&&vehicleProfiles[other.kind??'ego']&&
+        cos>.9&&signalsFromEndingLane(other,lane,ahead,part,along)));
     const reserved=zipper||(lane!==null&&other.merge&&(part||behind)&&
       (other.lane===lane||other.merge.to===lane));
     // When following a rider on this carriageway, allow space for balance
@@ -52,7 +69,7 @@ function inspectLane(a,lane,ahead,near){
     const gap=Math.abs(along)-(length(a)+length(other)*Math.abs(cos)+width(other)*sin)/2;
     const current=along>=0?front:rear;
     if(current&&current.gap<=gap)continue;
-    const vehicle={actor:other,gap,speed:other.speed*cos};
+    const vehicle={actor:other,gap,speed:other.speed*cos,mergeRequest:zipper};
     if(along>=0)front=vehicle;else rear=vehicle;
   }
   return {front,rear};
@@ -103,7 +120,7 @@ function mergeYieldDistance(a,ahead,near){
 
 // Distance until a lane tapers out or becomes restricted. A junction ends this
 // search: the outgoing road has its own lane numbering after the turn.
-function laneRoom(a,lane,ahead,horizon){
+function laneRoom(a,lane,ahead,horizon,stopAt=crossing){
   for(const {e,gap} of ahead){
     const start=gap-e.length,from=e===a.edge?a.t:0,to=Math.min(1,(horizon-start)/e.length);
     if(!allowedLanes(e,a.kind).includes(lane))return Math.max(0,start);
@@ -120,7 +137,7 @@ function laneRoom(a,lane,ahead,horizon){
       }
       previous=t;
     }
-    if(gap>=horizon||crossing(e.b))break;
+    if(gap>=horizon||stopAt(e.b))break;
   }
   return Infinity;
 }
@@ -131,7 +148,10 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
   const view=inspectLane(a,physicalPath?null:a.lane,ahead,near);
   const lead=view.front;
   // Leave a stopped queue enough space for a driver to pull out once a gap opens.
-  const clearance=lead?.speed<1?stoppedQueueGap:2.3;
+  const queueGap=lead?.speed<1?stoppedQueueGap:2.3;
+  // A signalling driver still needs room to turn the rear of the vehicle
+  // into the opening. Leave half its length beyond normal following space.
+  const clearance=lead?.mergeRequest?queueGap+length(lead.actor)/2:queueGap;
   const distance=Math.max(7,length(a)+2.5,a.speed*2.9);
   const horizon=distance+Math.max(10,a.speed*1.4);
   const motor=a.kind!=='bike';
