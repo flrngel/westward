@@ -7,7 +7,7 @@ import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
-from .surround_scene import RIG, ground_point, refine_wide_roofs
+from .surround_scene import RIG, ground_point, refine_wide_roofs, remove_background_roofs
 from .lane_paint import camera_markings
 from .vehicle_masks import refine_vehicles
 
@@ -330,16 +330,21 @@ class RoadSurface:
             segments = self.segment(cameras)
         edges = []
         strokes = []
-        self.boxes = {}
-        self.semantic = {}
+        self.semantic = {
+            name: cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
+            for name, (_, ids, _) in segments.items()
+        }
+        self.boxes = {
+            name: refine_vehicles(boxes[name], labels, name, camera=cameras[name], all_boxes=boxes)
+            for name, labels in self.semantic.items()
+        }
+        remove_background_roofs(self.boxes, self.semantic)
         confidence = np.zeros(XX.shape, np.float32)
         grid = np.zeros(XX.shape, np.uint8)
         texture = np.zeros((*XX.shape, 3), np.uint8)
         for name, (u, v, weight) in self.pixels.items():
             rgb, ids, prob = segments[name]
-            semantic = cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
-            self.semantic[name] = semantic
-            self.boxes[name] = refine_vehicles(boxes[name], semantic, name, camera=cameras[name], all_boxes=boxes)
+            semantic = self.semantic[name]
             edges.extend(visible_edges(name, semantic))
             strokes.extend(
                 camera_markings(name, cameras[name], (ids == 0) & (prob >= 0.48), self.boxes[name])

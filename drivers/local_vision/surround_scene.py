@@ -203,6 +203,56 @@ def reprojection_match(a, b):
     return overlap / max(1.0, area + w * h - overlap)
 
 
+def remove_background_roofs(boxes, semantic):
+    """Resolve two wide-lens boxes on the same tyres when only one has a real roof."""
+    def background(name, left, top, right, bottom):
+        w, h = right - left, bottom - top
+        inside = semantic[name][math.ceil(top + .1*h):int(bottom - .1*h),
+                                math.ceil(left + .12*w):int(right - .12*w)]
+        return (inside.size >= 32 and np.mean(inside <= 10) > .94
+                and np.mean(np.isin(inside, [2, 3, 4, 8, 9, 10])) > .65)
+
+    def hits(name):
+        scale = 0.5 if name in ("front-main", "front-wide") else 1
+        for i, (box, label, score) in enumerate(boxes[name]):
+            if label not in (2, 5, 7) or score < .24:
+                continue
+            x, y, w, h = np.asarray(box) * scale
+            p = ground_point(name, 320, x + w / 2, y + h)
+            yield i, dict(camera=name, box=(x, y, w, h), p=p)
+
+    wide = [(i, hit) for i, hit in hits("front-wide") if hit["p"] is not None]
+    rejected = set()
+    for index, tall in wide:
+        x, y, w, h = tall["box"]
+        for _, short in wide:
+            u, v, sw, sh = short["box"]
+            if (v - y < 9 or sh > .65*h or abs(v + sh - y - h) > 2
+                    or abs(u - x) + abs(u + sw - x - w) > .30*w
+                    or not background("front-wide", u, y, u + sw, v)):
+                continue
+            for name in ("front-main", "front-narrow"):
+                roof = project_detection(short, name)
+                outer = project_detection(tall, name)
+                other_hits = [other for _, other in hits(name)]
+                if (roof is None or outer is None or roof[1] - outer[1] < 6
+                        or not any(reprojection_match(short, other) >= .7 for other in other_hits)):
+                    break
+                # An overlapping bus farther back can be visible above a car.
+                # Preserve that upper silhouette if either longer lens detects it.
+                left, top, right, bottom = roof[0], outer[1], roof[2], roof[1] - 2
+                upper_area = max(1, (right - left) * (bottom - top))
+                if any(max(0, min(right, bx + bw) - max(left, bx))
+                       * max(0, min(bottom, by + bh) - max(top, by)) > .12 * upper_area
+                       for bx, by, bw, bh in (other["box"] for other in other_hits)):
+                    break
+            else:
+                rejected.add(index)
+                break
+    if rejected:
+        boxes["front-wide"] = [item for i, item in enumerate(boxes["front-wide"]) if i not in rejected]
+
+
 def refine_wide_roofs(boxes, semantic):
     """Resolve a loose wide-angle roof against wheel-aligned detections at both longer focal lengths."""
     projected = {}
