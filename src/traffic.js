@@ -311,6 +311,20 @@ function priorityGap(a,approach,gap,near,exit){
   }
   return Infinity;
 }
+function crossingStillOccupied(line,near){
+  const control=line.control,approach=line.entry;
+  return near.some(b=>{
+    const edge=b.edge;
+    if(!edge||b.injury?.body||b.speed>2.2)return false;
+    const alignment=Math.sin(b.yaw)*approach.ux+Math.cos(b.yaw)*approach.uz;
+    if(Math.abs(alignment)>.83)return false;
+    if(edge.a.controller===control){
+      // The rear bumper must clear the outgoing edge of the intersection.
+      return edge.b.controller===control||b.t*edge.length<(halfLength[b.kind]??2.33);
+    }
+    return edge.light?.control===control&&b.t>edge.light.t;
+  });
+}
 function decide(sim,a){
   const e=a.edge,ahead=roadAhead(sim,a);
   const near=[...sim.neighbors(a.x,a.z,Math.max(60,a.speed*4))].filter(b=>b!==a&&Math.abs(b.y-a.y)<2.7);
@@ -334,7 +348,9 @@ function decide(sim,a){
       }
       // A queue can force a committed driver to stop before the bar.
       if(choice&&a.speed<.1&&distance>.1)choice.go=false;
-      if(distance>=-.03&&state!=='green'&&!choice?.go)
+      // A new green can start while a driver from the previous phase still
+      // occupies the intersection. Leave its exit open from behind our bar.
+      if(distance>=-.03&&((state!=='green'&&!choice?.go)||crossingStillOccupied(line,near)))
         stopDistance=Math.min(stopDistance,distance-.7);
     }
     let stop=false;
