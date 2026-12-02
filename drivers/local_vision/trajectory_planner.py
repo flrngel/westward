@@ -248,9 +248,11 @@ class TrajectoryPlanner:
         rear_road = np.mean(
             [cell_at(grid, x, z) in GROUND for x in (-0.85, 0, 0.85) for z in (-3.6, -4.2, -5.0)]
         )
+        backed = abs(nav["stationM"] - self.retreat_station) if self.retreat_station is not None else 0.0
+        reverse_room = max(0.0, 1.0 - backed)
         reverse_active = (
             self.retreat_station is not None
-            and abs(nav["stationM"] - self.retreat_station) < 1.0
+            and reverse_room > 0.04
             and now - self.last_retreat < 3
         )
         reverse_reason = (
@@ -313,7 +315,7 @@ class TrajectoryPlanner:
                 self.lane_changes[name] = side
                 choices.append((name, min(3.4, cap), 0.0))
         if reverse_reason or reverse_active:
-            choices.append(("back_off", -0.5, 0.0))
+            choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
         for name, target, offset in choices:
             reason = None
@@ -362,7 +364,7 @@ class TrajectoryPlanner:
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
                 d += (v + vnew) * dt / 2
                 v = vnew
-                z = -min(1.0, d) if reverse else d
+                z = -min(reverse_room, d) if reverse else d
                 _, left, right = path_axes(travel_lane, z)
                 x = 0 if reverse else lateral(z)
                 heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
@@ -437,10 +439,13 @@ class TrajectoryPlanner:
                         for a in actors
                     ):
                         reason = "vulnerable road user near reverse path"
+                    # Check the swept rear bumper, including a raster-cell
+                    # margin. A crossing metres beyond the proposed stopping
+                    # point does not occupy a bounded one-metre retreat.
                     if any(
                         cell_at(grid, x, z) == CROSSWALK
-                        for x in (-0.85, 0, 0.85)
-                        for z in (-3.6, -4.2, -5.0)
+                        for x in np.arange(-1.14, 1.16, 0.15)
+                        for z in np.arange(-2.33, -2.33 - reverse_room - 0.16, -0.15)
                     ):
                         reason = "crosswalk behind car"
             proposals.append(
