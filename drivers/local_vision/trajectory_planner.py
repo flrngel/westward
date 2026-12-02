@@ -385,6 +385,14 @@ class TrajectoryPlanner:
         if abs(route_center + bias) < 0.55:
             self.change_from = None
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
+        lane_end = route.lane_end_ahead(self.lane_side) if self.lane_side else None
+        # Use the street's travel speed so a slowdown in a queue does not
+        # make the upcoming merge disappear from the driver's preview.
+        if lane_end is not None and lane_end > 25 + 12 * max(7.0, nav["limitMph"] * MPS_PER_MPH):
+            lane_end = None
+        # A mapped lane-count change identifies the end of the lane, while
+        # its usable width runs out upstream. Leave a merge pocket before it.
+        taper_line = lane_end - 25.0 if lane_end is not None else None
         hazard = surround["cornerHazard"]
         occluded_sides = surround.get("occludedSides", {})
         junction = mapped_junction(route, grid)
@@ -510,6 +518,16 @@ class TrajectoryPlanner:
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
+        # At the exit crossing of a signalized junction the receiving lane
+        # can be the only paved way forward. Keep checking both tire tracks,
+        # the rear gap and every swept actor for a walking-speed merge.
+        clearing_taper = (
+            taper_line is not None and light["clearingIntersection"] and
+            crossing is not None and crossing_line is None and not occluded_sides and
+            abs(speed) < 1.25 and (junction is None or junction["distanceM"] < -6) and
+            not any(a["kind"] in ("pedestrian", "bicycle", "motorcycle") and
+                    abs(a["at"][0]) < 7 and -3 < a["at"][1] < crossing["farM"] + 4 for a in actors)
+        )
         if (
             room_to_change and self.change_from is None and not stop_required
             and "right" not in occluded_sides
@@ -517,17 +535,18 @@ class TrajectoryPlanner:
         ):
             choices.append(("keep_right", min(6.0 if block else 11.0, cap * 0.8), 0.45))
         if self.change_from is not None:
-            original = lane_offset(options, self.change_from, 12)
+            original = lane_offset(options, self.change_from, 22)
             if original is not None and abs(route_center + original) < abs(route_center + bias):
                 self.lane_changes["abort_change"] = self.change_from
                 choices.append(("abort_change", min(2.4, cap), 0.0))
-        elif room_to_change and now - self.lane_change_time >= 6 and not stop_required:
+        elif (room_to_change or clearing_taper) and now - self.lane_change_time >= 6 and (
+            not stop_required or (taper_line is not None and line > 35 and not crossing)
+        ):
             if self.lane_side:
                 # A through lane remains a valid route after an overtake.
                 # Returning merely because a timer expired can cut back into
                 # the same queue even with kilometres until the next turn.
-                lane_ends = lane_offset(options, self.lane_side, 55) is None
-                sides = [0] if need_gap or close_to_turn or lane_ends else []
+                sides = [0] if need_gap or close_to_turn or lane_end is not None else []
             else:
                 sides = [-1, 1] if need_gap and not close_to_turn else []
             for side in sides:
@@ -538,7 +557,7 @@ class TrajectoryPlanner:
                     continue
                 name = "change_right" if side > self.lane_side else "change_left"
                 self.lane_changes[name] = side
-                choices.append((name, min(3.4, cap), 0.0))
+                choices.append((name, min(1.25 if clearing_taper else 3.4, cap), 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
@@ -554,6 +573,10 @@ class TrajectoryPlanner:
             change = name in self.lane_changes
             aim = lane_offset(options, self.lane_changes[name], 22) if change else bias
             shifting_lane = change or self.change_from is not None
+            approaching_taper = taper_line is not None and not change and not reverse
+            path_stop = stop_line
+            if approaching_taper and (path_stop is None or taper_line < path_stop):
+                path_stop = taper_line
             # If an opaque flank hides the side gap, the normal lane-follow
             # correction may sweep a bumper towards it. Keep an independent
             # straight crawl when the rack is centred and the full car fits.
@@ -571,6 +594,8 @@ class TrajectoryPlanner:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
                 target = min(target, safe)
+            if approaching_taper:
+                target = min(target, stop_speed(taper_line, speed))
             if occluded_sides and name != "yield":
                 target = math.copysign(min(abs(target), 1.15), target)
 
@@ -596,8 +621,8 @@ class TrajectoryPlanner:
                 if gap is not None and not reverse and not shifting_lane:
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
-                if stop_line is not None and not reverse:
-                    step_target = min(step_target, stop_speed(stop_line - d, v), signal_speed_after_step(stop_line - d, v, dt))
+                if path_stop is not None and not reverse:
+                    step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
                 if name == "slow_for_traffic":
                     # The actual pedal controller eases off braking as it
@@ -622,8 +647,9 @@ class TrajectoryPlanner:
                 if name == "yield" or reverse:
                     continue
                 nose = z + 2.33
-                if stop_line is not None and nose > stop_line:
-                    reason = ("occupied junction" if junction_first else
+                if path_stop is not None and nose > path_stop:
+                    reason = ("lane ends before path clears" if approaching_taper and path_stop == taper_line else
+                              "occupied junction" if junction_first else
                               "occupied crosswalk" if crossing_first else "brake before stop line")
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if name == "keep_right":
@@ -730,19 +756,23 @@ class TrajectoryPlanner:
                 if reason:
                     continue
                 reduced_speed_found = True
+            indicator = "off"
+            if shifting_lane:
+                indicator = "right" if route_center + aim > 0 else "left"
+            elif approaching_taper:
+                indicator = "left" if self.lane_side > 0 else "right"
             proposals.append(
                 dict(
                     name=name,
                     targetLaneSide=self.lane_changes.get(name, self.lane_side),
-                    indicator=("right" if path_axes(lane, 0)[0] + aim > 0 else "left")
-                    if shifting_lane
-                    else "off",
+                    indicator=indicator,
                     allowed=reason is None,
                     reason=reason,
                     conflict=collision,
                     verifiedFlanks=sorted(flanks),
                     approachingFromRear=sorted(rear_approaches),
                     targetMps=round(target, 2),
+                    **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
@@ -823,6 +853,7 @@ class TrajectoryPlanner:
             crosswalk=crossing,
             signal=light,
             stopPositionM=stop_line,
+            **({"laneEndAheadM": round(lane_end, 1)} if lane_end is not None else {}),
             actors=actors,
             rule=rule,
             blockedForS=round(wait, 1),

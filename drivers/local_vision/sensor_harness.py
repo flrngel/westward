@@ -68,6 +68,17 @@ class RouteEstimate:
         self.path = np.asarray([p[:4] for p in plan["points"]])
         self.names = [p[4] for p in plan["points"]]
         self.lights = sorted(set(plan["lights"]))
+        # Lane permissions come from the downloaded itinerary. Keep their real
+        # endpoints independent of the much shorter camera display window.
+        self.adjacent_runs = {-1: [], 1: []}
+        for way in plan.get("mapWays", []):
+            start, end = way["range"]
+            for side in way.get("shifts", []):
+                runs = self.adjacent_runs[side]
+                if runs and abs(runs[-1][1] - start) < 0.05:
+                    runs[-1] = (runs[-1][0], end)
+                else:
+                    runs.append((start, end))
         self.junctions = plan.get("junctions", [])
         self.junction_stations = [j["station"] for j in self.junctions]
         # Report sustained changes of direction on the route, merging adjacent
@@ -100,6 +111,14 @@ class RouteEstimate:
 
     def point(self, station):
         return np.array([np.interp(station, self.path[:, 0], self.path[:, i]) for i in (1, 2)])
+
+    def lane_end_ahead(self, side):
+        for start, end in self.adjacent_runs.get(side, ()):
+            if start <= self.station < end:
+                return end - self.station
+            if start > self.station:
+                break
+        return None
 
     def observe(self, speed):
         path = self.path

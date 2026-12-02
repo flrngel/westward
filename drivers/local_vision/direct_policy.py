@@ -245,6 +245,16 @@ class SensorPolicy:
                 " A stopped vehicle occupies your path through the intersection. Keep the junction clear "
                 "until there is space for your whole vehicle beyond it."
             )
+        if "laneEndAheadM" in scene:
+            side = "left" if self.planner.lane_side > 0 else "right"
+            inputs["road"]["merging"] = {
+                "laneEndsInM": scene["laneEndAheadM"], "continuingLane": side,
+                "gapCheckedClear": "change_" + side in allowed,
+            }
+            query["maneuver"]["instructions"] += (
+                f" Your lane tapers out ahead. Merge {side} when the checked gap is open. "
+                "If the gap is occupied, stay on the approach and wait before the road narrows."
+            )
         if len(allowed) == 1:
             query = {
                 "priority": {
@@ -285,7 +295,7 @@ class SensorPolicy:
                 p["conflict"] and p["conflict"]["timeS"] <= 1 for p in scene["plans"] if p["name"] == "proceed"
             )
             acceleration = -8.5 if imminent else -SERVICE_DECEL
-        line = scene["stopPositionM"]
+        line = plan.get("stopBeforeM", scene["stopPositionM"])
         if wanted == "D" and speed > 0 and line is not None:
             # Tracking a falling speed target with proportional feedback leaves
             # a speed error throughout braking. Apply the deceleration needed to
