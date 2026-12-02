@@ -169,7 +169,7 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
     const pace=followingSpeed(free,lead,headway,clearance);
     const junction=ahead.find(p=>crossing(p.e.b));
     const approach=Math.min(controlGap,junction?junction.gap-length(a)/2-3:Infinity);
-    const justEntered=crossing(a.edge.a)&&a.t*a.edge.length<length(a)/2+2;
+    const justEntered=a.laneConnection||(crossing(a.edge.a)&&a.t*a.edge.length<length(a)/2+2);
     const canPass=lead&&lead.actor.kind!=='pedestrian'&&free-pace>1.2&&a.indicator==='off';
     const canPullOut=!lead||lead.speed>1||lead.gap>length(a)*.85;
     // A queue can leave the last car at a taper's stop bar. When the
