@@ -340,6 +340,8 @@ class TrajectoryPlanner:
         self.last_retreat = -1000.0
         self.last_retreat_station = None
         self.last_rear_corner = -1000.0
+        self.passage_since = None
+        self.last_passage = -1000.0
 
     def state(self):
         return dict(
@@ -352,6 +354,8 @@ class TrajectoryPlanner:
             lastRetreat=self.last_retreat,
             lastRetreatStation=self.last_retreat_station,
             lastRearCorner=self.last_rear_corner,
+            passageSince=self.passage_since,
+            lastPassage=self.last_passage,
         )
 
     def restore(self, data):
@@ -364,6 +368,8 @@ class TrajectoryPlanner:
         self.last_retreat = data["lastRetreat"]
         self.last_retreat_station = data.get("lastRetreatStation")
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
+        self.passage_since = data.get("passageSince")
+        self.last_passage = data.get("lastPassage", -1000.0)
 
     def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
@@ -790,6 +796,21 @@ class TrajectoryPlanner:
             )
             if visible >= 4 and creep["allowed"]:
                 creep.update(allowed=False, reason="travel lane visible")
+        # A corner alert can flicker while the same stationary side panel and
+        # clear tire tracks remain visible. Remember repeated passage checks.
+        # Once moving through it, keep describing it until the evidence ends.
+        passage = any(p["allowed"] and p["verifiedFlanks"] and p["name"] in (
+            "creep", "ease_left", "ease_right") for p in proposals)
+        if now - self.last_passage > 1.0:
+            self.passage_since = None
+        established = self.passage_since is not None and now - self.passage_since >= 10
+        if abs(speed) > .35 and not established:
+            self.passage_since = None
+        if passage:
+            self.last_passage = now
+            if self.passage_since is None and abs(speed) <= .35:
+                self.passage_since = now
+        passage_time = now - self.passage_since if passage and self.passage_since is not None else 0
         return dict(
             schema="westward.road-scene.v2",
             map=vectors,
@@ -805,6 +826,7 @@ class TrajectoryPlanner:
             actors=actors,
             rule=rule,
             blockedForS=round(wait, 1),
+            checkedPassageS=round(passage_time, 1),
             rearRoadSupport=round(float(rear_road), 2),
             conflicts=conflicts,
             plans=proposals,

@@ -166,6 +166,34 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        for name, plan in allowed.items():
+            if (scene["checkedPassageS"] < 10 or name not in ("creep", "ease_left", "ease_right")
+                    or not plan["verifiedFlanks"]):
+                continue
+            alongside = [
+                {"kind": a["kind"], "side": "right" if a["at"][0] > 0 else "left"}
+                for a in scene["actors"] if a["id"] in plan["verifiedFlanks"]
+            ]
+            reach = plan["timed"][-1][2]
+            path = [x for x, z in plan["path"] if 0 <= z <= max(4, reach)]
+            motion = "straight" if max(map(abs, path)) < 0.1 else (
+                "slightly right" if path[-1] > 0 else "slightly left"
+            )
+            inputs["feasiblePaths"][name]["checkedPassage"] = {
+                "stationaryTrafficBesidePath": alongside, "travel": motion, "distanceM": reach,
+                "repeatedlyObservedS": scene["checkedPassageS"],
+            }
+            criteria[name] = (
+                f"Drive {motion} at walking speed. The next {reach:.1f} m fit beside the stopped vehicle "
+                "on camera-visible pavement."
+            )
+            criteria["yield"] = "Hold if a person, a vehicle, or a stop line blocks the passage itself."
+        if any("checkedPassage" in p for p in inputs["feasiblePaths"].values()):
+            query["maneuver"]["instructions"] += (
+                " Decide whether the measured passage beside stationary traffic is clear to drive. "
+                "A vehicle beside the passage restricts steering toward it. Each checked passage fits the "
+                "car body and leaves stopping room at the stated speed."
+            )
         if "abort_change" in allowed:
             continuation = next(
                 p for p in scene["plans"]
