@@ -4,6 +4,7 @@ import {vehicleProfiles} from './vehicle-contact.js';
 const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'||a.kind==='loose-bike'?1.9:.64);
 const width=a=>vehicleProfiles[a.kind??'ego']?.width??.65;
 const crossing=n=>n.isJunction||n.signal||n.stop||n.crossing;
+export const stoppedQueueGap=6;
 
 export function entryLanes(edge,kind){
   const legal=allowedLanes(edge,kind),open=legal.filter(lane=>laneFits(edge,0,lane));
@@ -130,7 +131,7 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
   const view=inspectLane(a,physicalPath?null:a.lane,ahead,near);
   const lead=view.front;
   // Leave a stopped queue enough space for a driver to pull out once a gap opens.
-  const clearance=lead?.speed<1?6:2.3;
+  const clearance=lead?.speed<1?stoppedQueueGap:2.3;
   const distance=Math.max(7,length(a)+2.5,a.speed*2.9);
   const horizon=distance+Math.max(10,a.speed*1.4);
   const motor=a.kind!=='bike';

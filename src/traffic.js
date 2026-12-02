@@ -1,8 +1,8 @@
 import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-utils.js';
 import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {clearanceEnds,signalState} from './traffic-signals.js';
-import {entryLanes,laneDecision,moveInLane,nearestLane} from './traffic-lanes.js';
-import {entersEgoClearance} from './vehicle-contact.js';
+import {entryLanes,laneDecision,moveInLane,nearestLane,stoppedQueueGap} from './traffic-lanes.js';
+import {entersEgoClearance,vehicleFootprint} from './vehicle-contact.js';
 import {trafficPresets as presets} from './traffic-presets.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -272,6 +272,23 @@ function signedApproach(edge){
   }
   return false;
 }
+function blockedTurnExit(a,approach,exit,near){
+  // A gap in moving traffic is useful only if the whole turning vehicle
+  // can fit beyond the junction when the receiving queue stops again.
+  const lane=nearestLane(entryLanes(exit,a.kind),a.lane);
+  const [x,z]=pointAt(exit,0,a.kind==='bike'?bikeOffset(exit):laneOffset(exit,lane));
+  const body=vehicleFootprint(a.kind);
+  const clear=roadWidth(approach.road)/2+body.length+stoppedQueueGap;
+  return near.some(b=>{
+    if(!b.edge||b.injury?.body||Math.cos(b.yaw-exit.yaw)<.78)return false;
+    const dx=b.x-x,dz=b.z-z;
+    const along=dx*exit.ux+dz*exit.uz,side=Math.abs(dx*exit.uz-dz*exit.ux);
+    const other=vehicleFootprint(b.kind??'ego');
+    if(!other)return false;
+    const overlap=(body.width+other.width)/2+.15;
+    return side<overlap&&along>=0&&along-other.length/2<clear;
+  });
+}
 function priorityGap(a,approach,gap,near,exit){
   const node=approach.b,body=halfLength[a.kind];
   if(!node.isJunction||node.controller||node.signal||gap>45)return Infinity;
@@ -294,6 +311,8 @@ function priorityGap(a,approach,gap,near,exit){
     // reaches the far shoulder. A through car's rear still occupies that arc.
     const joinsLane=a.kind==='bike'&&exit&&arm.ux*exit.ux+arm.uz*exit.uz>.83;
     if(hold<-.5&&!joinsLane)continue;
+    if(exit&&hold>=-.5&&arm.ux*exit.ux+arm.uz*exit.uz>.83&&blockedTurnExit(a,approach,exit,near))
+      return Math.max(0,hold);
     const crossingTime=1.2+(2*setback+2*body)/Math.max(3.5,Math.min(7,a.speed+2));
     for(const b of near){
       if(!b.edge||b.injury?.body)continue;
