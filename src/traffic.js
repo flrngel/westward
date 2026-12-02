@@ -260,15 +260,29 @@ function roadAhead(sim,a){
 // A driver on a side street waits outside the entire priority carriageway.
 // OSM often splits the main approach into several short geometry edges.
 const priorityArms=new WeakMap();
-function priorityGap(a,approach,gap,near){
+function signedApproach(edge){
+  // A mapped stop sign is often upstream of the node where the roads meet.
+  let distance=0;
+  while((distance+=edge.length)<=45){
+    if(edge.a.isJunction||edge.a.signal)break;
+    if(edge.a.stop)return true;
+    const previous=edge.a.in.find(e=>e.a!==edge.b&&e.road.name===edge.road.name);
+    if(!previous)break;
+    edge=previous;
+  }
+  return false;
+}
+function priorityGap(a,approach,gap,near,exit){
   const node=approach.b,body=halfLength[a.kind];
-  if(!node.isJunction||node.controller||node.signal||major(approach)||gap>45)return Infinity;
+  if(!node.isJunction||node.controller||node.signal||gap>45)return Infinity;
   let arms=priorityArms.get(approach);
   if(!arms){
     arms=[];
+    const signed=signedApproach(approach);
     for(const arm of node.in){
       const sine=Math.abs(approach.ux*arm.uz-approach.uz*arm.ux);
-      if(!arm.drivable||!major(arm)||sine<.4)continue;
+      if(!arm.drivable||sine<.4||signedApproach(arm))continue;
+      if(!signed&&(major(approach)||!major(arm)))continue;
       const half=roadWidth(arm.road)/2;
       arms.push({arm,half,setback:half/sine});
     }
@@ -276,10 +290,13 @@ function priorityGap(a,approach,gap,near){
   }
   for(const {arm,half,setback} of arms){
     const hold=gap-body-setback-.8;
-    if(hold<-.5)continue; // The nose has entered. Clear the conflicting movement.
+    // A rider's center can enter the intersection before their turning arc
+    // reaches the far shoulder. A through car's rear still occupies that arc.
+    const joinsLane=a.kind==='bike'&&exit&&arm.ux*exit.ux+arm.uz*exit.uz>.83;
+    if(hold<-.5&&!joinsLane)continue;
     const crossingTime=1.2+(2*setback+2*body)/Math.max(3.5,Math.min(7,a.speed+2));
     for(const b of near){
-      if(!b.edge||!major(b.edge)||b.injury?.body)continue;
+      if(!b.edge||b.injury?.body)continue;
       const alignment=Math.sin(b.yaw)*arm.ux+Math.cos(b.yaw)*arm.uz;
       if(alignment<.78)continue;
       const dx=node.x-b.x,dz=node.z-b.z;
@@ -304,7 +321,7 @@ function decide(sim,a){
   a.indicator='off';
   for(const [i,{e:segment,gap}] of ahead.entries()){
     const node=segment.b,line=segment.light;
-    stopDistance=Math.min(stopDistance,priorityGap(a,segment,gap,near));
+    stopDistance=Math.min(stopDistance,priorityGap(a,segment,gap,near,ahead[i+1]?.e));
     if(line){
       const distance=gap-(1-line.t)*segment.length-body;
       const state=signalState(segment,sim.signalTime);
