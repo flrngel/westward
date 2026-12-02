@@ -115,6 +115,71 @@ def observed_heads(cameras):
     return [g for g in groups if len(g["boxes"]) > 1 or g["discPx"] >= 5]
 
 
+def read_wide_housing(image, position):
+    """Resolve a tracked overhead head when it leaves the windshield camera."""
+    name = "front-wide"
+    spec = RIG[name]
+    height, width = image.shape[:2]
+    x, z = position
+    depth = z - spec["position"][2]
+    if not 6 < depth < 30:
+        return None
+    focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
+    pitch = math.radians(spec["pitch"])
+    rise = 5.6 - spec["position"][1]
+    axial = depth * math.cos(pitch) + rise * math.sin(pitch)
+    u = round(width / 2 + focal * (x + spec["position"][0]) / axial)
+    v = round(height / 2 - focal * (rise * math.cos(pitch) - depth * math.sin(pitch)) / axial)
+    step = max(2, round(0.42 * focal / axial))
+    reach = max(2, step)
+    if u - reach - 1 < 0 or u + reach + 1 >= width or v - reach - step < 0 or v + reach + step >= height:
+        return None
+    # A one- or two-pixel lamp loses saturation in JPEG. Search for the
+    # three sockets as one vertical object. Demand both a chromatic source
+    # in the correct socket and a luminance peak over two inactive sockets.
+    best = {}
+    for cy in range(v - reach, v + reach + 1):
+        for cx in range(u - reach, u + reach + 1):
+            sockets = image[cy - step : cy + step + 1 : step, cx].astype(int)
+            strength = sockets.max(axis=1)
+            index = int(strength.argmax())
+            inactive = max(strength[(index + 1) % 3], strength[(index + 2) % 3])
+            contrast = strength[index] - inactive
+            if strength[index] < 105 or contrast < 40 or inactive > 110:
+                continue
+            b, g, r = sockets[index]
+            chroma = (min(r - g, r - b), min(r - b, g - b, r - g + 24), min(g - r, g - b + 10))[index]
+            if chroma < 20:
+                continue
+            if (index == 0 and g - b > 15) or (index == 1 and g - b < 18):
+                continue
+            # The lamp must sit inside the narrow dark panel, even when a
+            # bright patch of sky occupies the next column.
+            lamp_y = cy + (index - 1) * step
+            sides = image[lamp_y, [cx - 1, cx + 1]].max(axis=1)
+            if min(sides) > strength[index] - 35:
+                continue
+            score = contrast + min(60, chroma) - 3 * (abs(cx - u) + abs(cy - v))
+            if index not in best or score > best[index][0]:
+                best[index] = (score, cx, cy)
+    if not best:
+        return None
+    order = sorted(best, key=lambda i: best[i][0], reverse=True)
+    index = order[0]
+    score, cx, cy = best[index]
+    if len(order) > 1 and score - best[order[1]][0] < 25:
+        return None
+    return dict(
+        aspect=ASPECTS[index],
+        at=np.asarray(position).round(2).tolist(),
+        bearingDeg=round(math.degrees(math.atan2(x, z)), 2),
+        boxes={name: [cx - 1, cy - step - 1, 3, 2 * step + 3]},
+        discPx=round(0.32 * focal / axial),
+        onApproach=True,
+        tracked=True,
+    )
+
+
 class SignalReconstruction:
     def __init__(self):
         self.line_station = self.last_aspect = None
@@ -124,6 +189,7 @@ class SignalReconstruction:
         self.clear_until = -math.inf
         self.housing_positions = []
         self.entry_sample = None
+        self.wide_phase = None
 
     def update(self, cameras, route, now, speed):
         heads = observed_heads(cameras)
@@ -135,6 +201,7 @@ class SignalReconstruction:
             self.late_amber = False
             self.housing_positions = []
             self.entry_sample = None
+            self.wide_phase = None
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
                 None,
@@ -195,11 +262,25 @@ class SignalReconstruction:
                         self.housing_positions.append((side, ahead))
                     else:
                         self.housing_positions[nearest] = (side, ahead)
+        if not matching and distance < 15:
+            right = np.array([tangent[1], -tangent[0]])
+            for side, ahead in self.housing_positions:
+                head = read_wide_housing(cameras["front-wide"], line + side * right + ahead * tangent)
+                if head:
+                    heads.append(head)
+                    matching.append(head)
         previous_green = self.last_aspect == "green" and now - self.seen_at <= 0.45
         colors = {h["aspect"] for h in matching}
-        if len(colors) == 1 and "unknown" not in colors:
+        tracked = matching and all(h.get("tracked") for h in matching)
+        wide_phase = next(iter(colors)) if tracked and len(colors) == 1 else None
+        confirming_green = wide_phase == "green" and self.wide_phase != "green" and not previous_green
+        self.wide_phase = wide_phase
+        if confirming_green:
+            scene["source"] = "confirming tracked wide-camera green"
+        elif len(colors) == 1 and "unknown" not in colors:
             phase = next(iter(colors))
-            scene.update(observed=phase, aspect=phase, associated=True, source="visible housing")
+            source = "tracked wide-camera housing" if tracked else "visible housing"
+            scene.update(observed=phase, aspect=phase, associated=True, source=source)
             self.last_aspect, self.seen_at = phase, now
         elif matching:
             self.last_aspect = None
