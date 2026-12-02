@@ -257,14 +257,32 @@ class SensorPolicy:
             )
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
+            merge = "change_" + side
             inputs["road"]["merging"] = {
                 "laneEndsInM": scene["laneEndAheadM"], "continuingLane": side,
-                "gapCheckedClear": "change_" + side in allowed,
+                "gapCheckedClear": merge in allowed,
             }
-            query["maneuver"]["instructions"] += (
-                f" Your lane tapers out ahead. Merge {side} when the checked gap is open. "
-                "If the gap is occupied, stay on the approach and wait before the road narrows."
-            )
+            if merge in allowed:
+                # The faster three-second path can lead directly into a stopped
+                # merge queue. Give D1 the downstream outcome of each candidate.
+                line = signal["mappedLineM"]
+                before_light = line is not None and 0 < line < scene["laneEndAheadM"] < line + 65
+                destination = "before the upcoming signal" if before_light else "before the lane ends"
+                for name, candidate in inputs["feasiblePaths"].items():
+                    candidate["routeLane"] = "continues to destination" if name == merge else "ends ahead"
+                criteria[merge] = f"Merge {side} through the verified opening now, into the continuing travel lane."
+                if "proceed" in allowed:
+                    criteria["proceed"] = "Stay in the ending lane and defer the required merge to a later gap."
+                query["maneuver"]["instructions"] = (
+                    f"Navigation requires the {side} lane {destination}. Which path puts you in position for "
+                    "the route ahead? The adjacent gap and swept path have just been checked. Use an open gap "
+                    "for the required merge. Defer if a road user or traffic control conflicts with entry."
+                )
+            else:
+                query["maneuver"]["instructions"] += (
+                    f" Your lane tapers out ahead. Merge {side} when the checked gap is open. "
+                    "If the gap is occupied, stay on the approach and wait before the road narrows."
+                )
         if len(allowed) == 1:
             query = {
                 "priority": {
