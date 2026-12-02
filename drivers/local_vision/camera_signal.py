@@ -1,5 +1,6 @@
-"""Read small vertical signal heads using their lamp stack and agreement across front lenses."""
+"""Reconstruct individual traffic lights from calibrated RGB and link them to a route stop line."""
 
+import bisect
 import math
 
 import cv2
@@ -7,73 +8,172 @@ import numpy as np
 
 from .surround_scene import RIG
 
+ASPECTS = ("red", "amber", "green")
+SIGNAL_CAMERAS = ("front-main", "front-narrow", "front-wide", "left-pillar", "right-pillar")
 
-def lamp_bearings(image, name):
+
+def lamp_heads(image, name):
+    """Use the lit disc and both inactive sockets. A box's dominant color can belong to another light."""
     height, width = image.shape[:2]
     spec = RIG[name]
-    f = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
-    hsv = cv2.cvtColor(image[: height // 2], cv2.COLOR_BGR2HSV)
-    hue, sat, val = cv2.split(hsv)
-    active = (sat > 105) & (val > 115)
-    value = image[: height // 2].max(2)
-    dark = value < 78
+    focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
+    pitch = math.radians(spec["pitch"])
+    upper = image[: height // 2]
+    hue, sat, val = cv2.split(cv2.cvtColor(upper, cv2.COLOR_BGR2HSV))
+    active = (sat > 100) & (val > 145)
+    dark = val < 110
+    yaw = math.radians(spec["yaw"])
     heads = []
-    for aspect, color, index in (
-        ("red", (hue < 9) | (hue > 173), 0),
-        ("amber", (hue >= 10) & (hue < 32), 1),
-        ("green", (hue >= 35) & (hue <= 94), 2),
+    for index, color in enumerate(
+        ((hue < 9) | (hue > 173), (hue >= 9) & (hue < 34), (hue >= 34) & (hue < 96))
     ):
         count, _, stats, centers = cv2.connectedComponentsWithStats((active & color).astype(np.uint8))
-        for k in range(1, count):
-            x, y, w, h, area = stats[k]
-            if not (2 <= area <= 85 and 0.45 <= w / h <= 2.0 and max(w, h) < 13 and area >= 0.45 * w * h):
+        for (x, y, w, h, area), (u, v) in zip(stats[1:count], centers[1:count]):
+            if area < 2 or h > height * 0.17 or not 0.54 <= w / h <= 1.8 or area < 0.42 * w * h:
                 continue
-            u, v = centers[k]
-            if abs(u - width / 2) > 0.36 * width or v < 2:
-                continue
-            # Only a three-lamp black housing can support a signal reading.
-            # Test the dark rim as well as the two inactive lamp sockets.
-            valid = False
-            for pitch in (1.5, 2.0, 2.5):
-                step = max(2.0, h * pitch)
-                top = round(v - (index + 0.55) * step)
-                bottom = round(v + (2.55 - index) * step)
-                left = round(u - 0.85 * w)
-                right = round(u + 0.85 * w) + 1
-                if top < 1 or bottom > dark.shape[0] - 1 or left < 1 or right >= width:
+            # Fit a vertical three-aspect housing around this lit socket.
+            # Small lamps bloom or shrink by a pixel in the JPEG mosaic.
+            for ratio in (1.3, 1.55, 1.12, 1.85):
+                step = max(1.8, h * ratio)
+                mid = v + (1 - index) * step
+                top, bottom = round(mid - 1.53 * step), round(mid + 1.53 * step)
+                left, right = round(u - 0.78 * step), round(u + 0.78 * step)
+                if top < 0 or bottom >= len(dark) or left < 1 or right >= width - 1:
                     continue
-                panel = dark[top:bottom, left:right]
-                if panel.mean() < 0.61:
-                    continue
-                sockets = [round(v + (i - index) * step) for i in range(3) if i != index]
+                sockets = [round(v + (j - index) * step) for j in range(3) if j != index]
                 if not all(dark[q, round(u)] for q in sockets):
                     continue
-                outside = np.concatenate(
-                    [value[top:bottom, max(0, left - 2)], value[top:bottom, min(width - 1, right + 1)]]
-                )
-                if np.median(outside) < np.percentile(value[top:bottom, left:right], 30) + 9:
+                panel = dark[top : bottom + 1, left : right + 1]
+                if panel.mean() < 0.61:
                     continue
-                valid = True
-                break
-            if valid:
+                # Use angular elevation above the road and a nominal overhead
+                # housing height. Disc size independently rejects implausible ranges.
+                vertical = (height / 2 - mid) / focal
+                depth_ray = math.cos(pitch) - vertical * math.sin(pitch)
+                slope = (math.sin(pitch) + vertical * math.cos(pitch)) / depth_ray
+                if slope <= 0.027:
+                    continue
+                depth = (5.6 - spec["position"][1]) / slope
+                predicted_disc = focal * 0.32 / depth
+                if not 0.44 * h - 0.8 < predicted_disc < 1.9 * h + 1:
+                    continue
+                lateral = depth * (u - width / 2) / (focal * depth_ray)
+                right_m = lateral * math.cos(yaw) + depth * math.sin(yaw) - spec["position"][0]
+                forward_m = depth * math.cos(yaw) - lateral * math.sin(yaw) + spec["position"][2]
+                bearing = math.atan2(right_m, forward_m)
                 heads.append(
-                    (
-                        aspect,
-                        math.atan2(u - width / 2, f),
-                        math.atan2(height / 2 - v, f) + math.radians(spec["pitch"]),
+                    dict(
+                        aspect=ASPECTS[index],
+                        bearingDeg=round(math.degrees(bearing), 2),
+                        at=[round(float(right_m), 2), round(float(forward_m), 2)],
+                        boxes={name: [int(left), int(top), int(right - left + 1), int(bottom - top + 1)]},
+                        discPx=int(h),
                     )
                 )
+                break
     return heads
 
 
-def small_signal(cameras):
-    main = lamp_bearings(cameras["front-main"], "front-main")
-    if not main:
-        return None
-    narrow = lamp_bearings(cameras["front-narrow"], "front-narrow")
-    matches = [
-        a for a, x, y in main if any(a == b and math.hypot(x - u, y - v) < 0.016 for b, u, v in narrow)
-    ]
-    if matches and len(set(matches)) == 1:
-        return dict(aspect=matches[0], source="matched lamp housings", views=["front-main", "front-narrow"])
-    return None
+def observed_heads(cameras):
+    groups = []
+    for name in SIGNAL_CAMERAS:
+        for head in lamp_heads(cameras[name], name):
+            group = next(
+                (
+                    g
+                    for g in groups
+                    if name not in g["boxes"]
+                    and abs(g["bearingDeg"] - head["bearingDeg"]) < 1.25
+                    and abs(g["at"][1] - head["at"][1]) < max(2, 0.12 * head["at"][1])
+                ),
+                None,
+            )
+            if group is None:
+                groups.append(head)
+                continue
+            if head["aspect"] != group["aspect"]:
+                group["aspect"] = "unknown"
+            group["boxes"].update(head["boxes"])
+            if head["discPx"] > group["discPx"]:
+                for k in ("at", "discPx", "bearingDeg"):
+                    group[k] = head[k]
+    return [g for g in groups if len(g["boxes"]) > 1 or g["discPx"] >= 5]
+
+
+class SignalReconstruction:
+    def __init__(self):
+        self.line_station = self.last_aspect = None
+        self.seen_at = -math.inf
+        self.committed = False
+        self.clear_until = -math.inf
+
+    def update(self, cameras, route, now, speed):
+        heads = observed_heads(cameras)
+        # Keep the near bar until the vehicle centre has cleared it. This works
+        # even when localization straddles the bar during the last braking tick.
+        i = bisect.bisect_left(route.lights, route.station - 3)
+        station = route.lights[i] if i < len(route.lights) else None
+        if station != self.line_station:
+            self.line_station, self.last_aspect, self.seen_at, self.committed = (
+                station,
+                None,
+                -math.inf,
+                False,
+            )
+        distance = None if station is None else round(station - route.station, 2)
+        scene = dict(
+            observed=None,
+            aspect="unknown",
+            associated=False,
+            heads=heads,
+            lineAt=None,
+            mappedLineM=distance,
+            lineStationM=station,
+            source="no matching housing",
+            committed=False,
+            clearingIntersection=bool(route.station < self.clear_until),
+        )
+        if distance is None or distance > 110:
+            return scene
+        # Use the incoming road tangent, including at a turn. Only the stop
+        # line and approach come from the pre-trip itinerary.
+        bar = route.point(station)
+        along = bar - route.point(station - 4)
+        along /= max(0.01, np.linalg.norm(along))
+        c, s = math.cos(route.heading), math.sin(route.heading)
+        ego = np.array([route.x, route.z])
+        rotation = np.array([[c, -s], [s, c]])
+        line = rotation @ (bar - ego)
+        tangent = rotation @ along
+        scene["lineAt"] = line.round(2).tolist()
+        scene["approachDirection"] = tangent.round(3).tolist()
+        matching = []
+        for head in heads:
+            dx, dz = np.asarray(head["at"]) - line
+            ahead = dx * tangent[0] + dz * tangent[1]
+            side = dx * tangent[1] - dz * tangent[0]
+            # Far-side overhead mounts can span several lanes. Reject near-side
+            # cross-street heads and the next intersection on the same bearing.
+            aligned = 5 < ahead < 43 and abs(side) < 4.9 and tangent[1] > 0.65
+            head["onApproach"] = bool(aligned)
+            if aligned:
+                matching.append(head)
+        colors = {h["aspect"] for h in matching}
+        if len(colors) == 1 and "unknown" not in colors:
+            phase = next(iter(colors))
+            scene.update(observed=phase, aspect=phase, associated=True, source="visible housing")
+            self.last_aspect, self.seen_at = phase, now
+        elif matching:
+            self.last_aspect = None
+            scene["source"] = "conflicting housings"
+        elif self.last_aspect in ("red", "amber") and now - self.seen_at <= 1.0:
+            scene.update(aspect=self.last_aspect, associated=True, source="recent stop indication")
+        if distance < 0 and speed > 0.4 and scene["observed"] == "green" and not self.committed:
+            self.committed = True
+            # Keep the crossing context until the rear clears the far-side light.
+            # The next stop line retains its own independent stopping envelope.
+            far_side = min(np.dot(np.asarray(h["at"]) - line, tangent) for h in matching)
+            self.clear_until = station + float(far_side) + 2.33
+        scene["clearingIntersection"] = bool(route.station < self.clear_until)
+        scene["committed"] = self.committed
+        return scene

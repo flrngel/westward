@@ -4,6 +4,7 @@
 # ///
 """Score the recorded camera estimate against simultaneous, evaluator-only simulator snapshots."""
 
+from collections import Counter
 import argparse
 import json
 import math
@@ -63,9 +64,30 @@ def ratio(a, b):
     return round(a / b, 4) if b else None
 
 
+def signal_sample(scene, reference):
+    # Independent near-approach labels only. Unknown observations stay in the denominator.
+    ahead = [
+        h
+        for h in reference.get("signals", [])
+        if h["onRoute"]
+        and math.cos(math.radians(h["facingDeg"])) > 0.65
+        and -3 <= h["stopLine"][1] <= 45
+        and abs(h["stopLine"][0]) < 8
+    ]
+    if not ahead:
+        return None
+    light = min(ahead, key=lambda h: h["stopLine"][1])
+    signal = scene.get("signal") or {}
+    reading = signal.get("observed") if signal.get("associated") else None
+    errors = [math.dist(h["at"], light["center"]) for h in signal.get("heads", []) if h.get("onApproach")]
+    return light["aspect"], reading or "unknown", min(errors, default=None)
+
+
 def audit(path):
     truth = estimates = matches = samples = intersection = union = known = 0
     distance_sum = heading_sum = 0.0
+    aspects = Counter()
+    head_error_sum = paired_heads = 0
     for line in path.open():
         row = json.loads(line)
         reference = row.get("operatorReference")
@@ -74,6 +96,13 @@ def audit(path):
         if reference["frame"] != row["observationFrame"]:
             raise ValueError("Camera estimate and simulator reference have different exposure frames")
         n, p, distances, headings, overlap, area = compare(row["roadScene"], reference)
+        signal = signal_sample(row["roadScene"], reference)
+        if signal:
+            actual, observed, error = signal
+            aspects[actual, observed] += 1
+            if error is not None:
+                head_error_sum += error
+                paired_heads += 1
         truth += n
         estimates += p
         matches += len(distances)
@@ -87,6 +116,14 @@ def audit(path):
         raise ValueError("No synchronized operatorReference snapshots in this recording")
     return dict(
         referenceSamples=samples,
+        approachSignals=dict(
+            region="Nearest route stop line from 3 m behind to 45 m ahead on the incoming approach.",
+            referenceSamples=sum(aspects.values()),
+            correct=sum(n for (actual, read), n in aspects.items() if actual == read),
+            confusion=[dict(actual=a, observed=b, samples=n) for (a, b), n in sorted(aspects.items())],
+            localizedSamples=paired_heads,
+            meanMatchedHeadErrorM=ratio(head_error_sum, paired_heads),
+        ),
         region="Motor vehicles within 11 m lateral, from 2 m behind to 25 m ahead. One-to-one centres within 3 m.",
         mapRegion="Mapped road footprint versus simulator pavement in the forward 30 m, 28.8 m wide.",
         roadIoU=ratio(intersection, union),

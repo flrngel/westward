@@ -152,8 +152,9 @@ class TrajectoryPlanner:
         junction = mapped_junction(route, grid)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
-        line = nav["signalAheadM"]
-        controlled = bool(light and line is not None and 0 <= line < 40)
+        line = light["mappedLineM"]
+        controlled = line is not None and line <= 65 and not light["committed"]
+        stop_required = controlled and light["aspect"] != "green"
         conflict = block is not None and abs(speed) < 0.35
         if conflict and self.blocked_since is None:
             self.blocked_since = now
@@ -166,24 +167,22 @@ class TrajectoryPlanner:
         cap = max(0, nav["curveSpeedMph"] * MPS_PER_MPH)
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
         rule = None
-        if controlled and light["aspect"] in ("red", "amber"):
-            safe = min(safe, math.sqrt(2 * 2.7 * max(0.0, line - 3)))
-            rule = "stop at signal"
+        if stop_required:
+            # Budget one decision interval before braking and stop with the nose behind the bar.
+            signal_cap = math.sqrt(2 * 2.7 * max(0.0, line - 3 - 0.2 * max(0.0, speed)))
+            if signal_cap <= safe:
+                safe = signal_cap
+                rule = (
+                    "stop at " + light["aspect"] + " signal"
+                    if light["associated"]
+                    else "approach mapped stop line until signal is verified"
+                )
         if queue_hold:
             safe = 0.0
         if block:
             rule = "yield to " + block["kind"] + " " + block["relation"]
         if not rule and any(a["relation"] == "in crosswalk" for a in actors):
             rule = "yield at crosswalk"
-        if (
-            not rule
-            and light
-            and not controlled
-            and light["aspect"] in ("red", "amber")
-            and (crossing or intersection)
-        ):
-            rule = "unassigned signal; approach with caution"
-            safe = min(safe, 1.25)
         rear = [a for a in actors if -10 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9]
         if any(-4.5 < a["at"][1] < 0 and abs(a["at"][0]) < 2.7 for a in actors):
             self.last_rear_corner = now
@@ -207,7 +206,7 @@ class TrajectoryPlanner:
             and block["forecast"]
             and math.dist(block["at"], block["forecast"][0]) < 1.0
             and (self.last_retreat_station is None or nav["stationM"] > self.last_retreat_station + 3)
-            and not (controlled and light["aspect"] in ("red", "amber"))
+            and not stop_required
         )
         self.lane_changes.clear()
         choices = [("yield", 0.0, 0.0), ("proceed", cap, 0.0), ("creep", min(1.25, cap), 0.0)]
@@ -223,11 +222,7 @@ class TrajectoryPlanner:
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
-        if (
-            room_to_change
-            and now - self.lane_change_time >= 6
-            and not (controlled and light["aspect"] in ("red", "amber"))
-        ):
+        if room_to_change and now - self.lane_change_time >= 6 and not stop_required:
             if self.lane_side:
                 # A through lane remains a valid route after an overtake.
                 # Returning merely because a timer expired can cut back into
@@ -262,7 +257,7 @@ class TrajectoryPlanner:
             if shifting_lane and not reverse and name != "yield":
                 reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
                 target = min(target, 3.4)
-                if controlled and light["aspect"] in ("red", "amber"):
+                if stop_required:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
                 target = min(target, safe)
@@ -442,9 +437,7 @@ class TrajectoryPlanner:
             laneOffsetFromItineraryM=round(bias, 2),
             junction=junction,
             crosswalk=crossing,
-            signal=dict(
-                observed=light["aspect"] if light else None, mappedLineM=line, associated=controlled
-            ),
+            signal=light,
             actors=actors,
             rule=rule,
             blockedForS=round(wait, 1),

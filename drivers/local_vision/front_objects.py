@@ -81,25 +81,9 @@ class FrontObjects:
         front = cv2.resize(front, (640, 360)) if wide else front
         focal = 320 / math.tan(math.radians(60 if wide else 25))
         horizon = 180 - focal * math.tan(math.radians(2 if wide else 1.5))
-        objects, signals = [], []
+        objects = []
         for (x, y, w, h), label, score in boxes:
             if label == 9:
-                if 0 < y + h / 2 < horizon and 0 < x + w / 2 < 640:
-                    x0, x1 = max(0, int(x)), min(640, int(x + w + 1))
-                    y0, y1 = max(0, int(y)), min(360, int(y + h + 1))
-                    crop = front[y0:y1, x0:x1]
-                    if crop.size:
-                        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-                        hue, sat, light = cv2.split(hsv)
-                        active = (sat > 112) & (light > 95)
-                        votes = {
-                            "red": np.sum(active & ((hue < 9) | (hue > 172))),
-                            "amber": np.sum(active & (hue >= 9) & (hue < 34)),
-                            "green": np.sum(active & (hue >= 34) & (hue <= 90)),
-                        }
-                        aspect = max(votes, key=votes.get)
-                        if votes[aspect] >= 2 and votes[aspect] >= 0.70 * sum(votes.values()):
-                            signals.append(dict(aspect=aspect, confidence=round(score, 3)))
                 continue
             if y + h <= horizon or y >= 360 or w < 4 or h < 5:
                 continue
@@ -138,10 +122,4 @@ class FrontObjects:
                         confidence=round(score, 3),
                     )
                 )
-        # Conflicting visible heads cannot establish which phase serves our lane.
-        signal = (
-            max(signals, key=lambda obj: obj["confidence"])
-            if signals and len({o["aspect"] for o in signals}) == 1
-            else None
-        )
-        return sorted(objects, key=lambda obj: obj["gapM"]), signal
+        return sorted(objects, key=lambda obj: obj["gapM"])

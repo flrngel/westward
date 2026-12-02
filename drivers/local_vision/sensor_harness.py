@@ -8,7 +8,7 @@ import numpy as np
 
 from .front_objects import FrontObjects
 from .camera_box import forward_clearance
-from .camera_signal import small_signal
+from .camera_signal import SignalReconstruction
 from .surround_scene import SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
@@ -168,6 +168,7 @@ class SensorHarness:
         self.vision = RoadPerception()
         self.detector = FrontObjects()
         self.surround = SurroundScene()
+        self.signals = SignalReconstruction()
         self.lead = VisualLead()
         self.time = 0.0
         self.started = False
@@ -202,8 +203,8 @@ class SensorHarness:
         self.vectors["markings"] = self.surface.markings
         boxes = self.surface.boxes
         self.boxes = boxes
-        objects, signal = self.detector.forward_ranges(front, boxes["front-main"])
-        wide, wide_signal = self.detector.forward_ranges(
+        objects = self.detector.forward_ranges(front, boxes["front-main"])
+        wide = self.detector.forward_ranges(
             cameras["front-wide"], boxes["front-wide"], wide=True
         )
         surround = self.surround.update(
@@ -215,12 +216,7 @@ class SensorHarness:
             self.surface.semantic,
             self.vectors["roadbeds"],
         )
-        if signal is None and wide_signal is None:
-            signal = small_signal(cameras)
-        elif signal is None:
-            signal = wide_signal
-        elif wide_signal and signal["aspect"] != wide_signal["aspect"]:
-            signal = None
+        signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"])
         for view, detections in (("front-main", objects), ("front-wide", wide)):
             for obj in detections:
                 matched = next(

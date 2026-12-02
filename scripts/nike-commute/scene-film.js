@@ -25,6 +25,10 @@ function drawReference(c, ref, x, y, w, h){
     c.fillStyle=a.kind==='pedestrian'||a.kind==='bike'?'#e6bc71':'#6b9eb7';
     c.fillRect(-a.widthM/2,-a.lengthM/2,a.widthM,a.lengthM);c.restore();
   }
+  for(const head of ref.signals||[]){
+    c.beginPath();c.arc(...head.center,.45,0,Math.PI*2);
+    c.fillStyle=({green:'#48e798',amber:'#fbc144',red:'#ff5e56'})[head.aspect];c.fill();
+  }
   c.fillStyle='#e0f4f3';c.fillRect(-.99,-2.33,1.98,4.66);
   c.restore();
 }
@@ -48,6 +52,13 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason, 
     text(label, x + 17, y + 26, 14);
   }
   c.drawImage(sensors, 0, 0, 640, 360, 0, 0, 1024, 576);
+  for(const head of policy.scene.signal?.heads||[]){
+    const box=head.boxes['front-main'];
+    if(!box)continue;
+    const [x,y,w,h]=box.map(v=>v*1.6);
+    c.strokeStyle=({green:'#48e798',amber:'#fbc144',red:'#ff5e56'})[head.aspect]||'#a9b4bc';
+    c.lineWidth=head.onApproach?3:1;c.strokeRect(x-2,y-2,w+4,h+4);
+  }
   tag('FRONT MAIN  /  ' + policy.playback + '×', 0, 0);
   c.fillStyle = 'rgba(12,21,29,.9)';
   c.fillRect(12, 506, 998, 58);
@@ -111,7 +122,8 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason, 
   text('CROSSWALK', 1300, 754, 12, '#a8bcc2');
   const sig = policy.scene.signal;
   text(
-    sig.observed ? sig.observed + (sig.associated ? ' · mapped line' : ' · unassigned') : 'Unobserved',
+    sig.clearingIntersection && !sig.committed ? 'Clearing intersection' : sig.aspect ? sig.aspect + (sig.mappedLineM == null ? '' : ' · line ' + sig.mappedLineM.toFixed(0) + ' m')
+      : sig.observed || 'Unobserved',
     1045,
     780,
     17,

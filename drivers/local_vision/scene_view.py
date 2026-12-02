@@ -107,6 +107,24 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
         line([(x, z) for _, x, z in plan["timed"]], (76, 247, 181), 4)
     elif plan and choice == "back_off":
         line(plan["path"], (76, 247, 181), 4)
+    signal = scene.get("signal") or {}
+    aspects = {"red": (255, 94, 86), "amber": (251, 193, 68), "green": (72, 231, 152)}
+    bar = signal.get("lineAt")
+    if bar is not None:
+        dx, dz = signal["approachDirection"]
+        x, z = bar
+        for offset in (-1.5, -0.5, 0.5):
+            line([(x + dz * offset, z - dx * offset),
+                  (x + dz * (offset + 0.65), z - dx * (offset + 0.65))], (213, 224, 234), 3)
+    for head in signal.get("heads", []):
+        x, z = head["at"]
+        if X[0] < x < X[-1] and Z[-1] < z < Z[0]:
+            color = aspects.get(head["aspect"], (165, 174, 180))
+            cv2.circle(canvas, pt(x, z), 6, (15, 21, 26), -1)
+            cv2.circle(canvas, pt(x, z), 4, color, -1)
+            if head.get("onApproach"):
+                cv2.circle(canvas, pt(x, z), 8, (233, 246, 247), 1)
+                label(min(x + 0.9, X[-1] - 5), min(z, Z[0] - 1), head["aspect"].upper(), color)
     for actor in sorted(scene["actors"], key=lambda a: -a["at"][1]):
         x, z = actor["at"]
         if abs(x) > X[-1] + 2 or z < Z[-1] - 2 or z > Z[0] + 2:

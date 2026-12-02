@@ -48,6 +48,7 @@ def run(manifest, seed, ticks):
                     decision=choice,
                     command=action,
                     modelInput=detail["modelInput"],
+                    modelQuery=detail["modelQuery"],
                     modelViewSHA256=detail["modelViewSHA256"],
                     answers=detail["answers"],
                     guard=detail["guard"],

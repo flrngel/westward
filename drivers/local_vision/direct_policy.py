@@ -82,68 +82,48 @@ class SensorPolicy:
             )
             return (not priority, abs(x) + abs(z))
 
-        described = sorted(scene["actors"], key=relevance)[:12]
+        described = sorted(scene["actors"], key=relevance)[:6]
 
-        # Describe the nearest forward boundaries; the raster retains the
-        # full road network around the car, including side streets.
-        def boundary_distance(line):
-            (x, z), (u, v) = line["points"]
-            return (max(z, v) < 0, min(math.hypot(x, z), math.hypot(u, v)))
-
-        boundaries = sorted(scene["map"]["boundaries"], key=boundary_distance)[:16]
+        signal = scene["signal"]
         inputs = {
-            "task": "Drive toward Nike. Left image: synchronized cameras. Right image: ego-forward camera-derived road "
-            "map. Bright lane marks are camera observations; dotted boundaries are pre-trip map priors. "
-            "A dark mapped lane may be occluded. Select a feasible trajectory. "
-            "A sustained stationary vehicle across the front can be given room if the rear path is verified.",
+            "task": "Drive the indicated lane toward Nike. Read the front camera and the ego-forward "
+            "reconstruction. Each candidate is a checked path for the next control interval.",
             "vehicle": vehicle,
-            "navigation": nav,
+            "navigation": {k: nav[k] for k in ("street", "limitMph", "nextTurn")},
             "road": {
-                k: scene[k]
-                for k in (
-                    "road",
-                    "location",
-                    "junction",
-                    "crosswalk",
-                    "signal",
-                    "rule",
-                    "blockedForS",
-                    "rearRoadSupport",
-                    "occludedSides",
-                    "conflicts",
-                )
+                "location": scene["location"],
+                "signalForOurApproach": signal["aspect"],
+                "signalEvidence": signal["source"],
+                "governingHeads": [
+                    {"rightForwardM": h["at"], "views": list(h["boxes"])}
+                    for h in signal["heads"]
+                    if h.get("onApproach")
+                ],
+                "stopLineAheadM": signal["mappedLineM"],
+                "clearingIntersection": signal["clearingIntersection"],
+                "visibleCrosswalk": bool(scene["crosswalk"]),
+                "constraint": scene["rule"],
+                "occludedSides": list(scene["occludedSides"]),
             },
-            "interactions": [
-                {k: a[k] for k in ("id", "kind", "at", "relation", "forecast", "footprint", "ageS")}
+            "nearbyRoadUsers": [
+                {
+                    "kind": a["kind"],
+                    "relation": a["relation"],
+                    "rightForwardM": a["at"],
+                    "conflictsWith": next(
+                        (c["maneuvers"] for c in scene["conflicts"] if c["actor"] == a["id"]), []
+                    ),
+                    "inOneSecondM": a["forecast"][:1],
+                }
                 for a in described
             ],
-            "corridor": {
-                "description": "Active travel lane after any accepted lane change. Actor relations use this lane.",
-                "offsetFromItineraryM": scene["laneOffsetFromItineraryM"],
-                "columns": [
-                    "centerRightM",
-                    "forwardM",
-                    "leftEdgeRightM",
-                    "rightEdgeRightM",
-                    "leftSource",
-                    "rightSource",
-                ],
-                "sections": scene["lane"][::2],
-                "boundaries": [{k: v for k, v in b.items() if k != "evidence"} for b in boundaries],
-            },
-            "forecastFrame": "Fixed at the current ego pose. Positions are [right m, forward m]. "
-            "Actor forecasts and ego trajectory samples correspond to 1, 2 and 3 seconds.",
-            "maneuvers": [
-                {
-                    "name": p["name"],
-                    "allowed": p["allowed"],
-                    "targetMps": p["targetMps"],
-                    "egoForecast": [[x, z] for _, x, z in p["timed"][3::4]],
-                    "reason": p["reason"],
-                    "conflict": p["conflict"],
+            "feasiblePaths": {
+                name: {
+                    "targetMph": round(p["targetMps"] / MPS_PER_MPH, 1),
+                    "inThreeSecondsM": p["timed"][-1][1:],
                 }
-                for p in scene["plans"]
-            ],
+                for name, p in allowed.items()
+            },
         }
         # D1 accepts a single image with all camera tiles and an orthographic
         # reconstruction. The reconstruction contains no operator pixels.
@@ -153,16 +133,26 @@ class SensorPolicy:
         texture = self.harness.surface.texture
         view = Image.fromarray(draw_scene(grid, scene, texture=texture))
         media.paste(view.resize((240, 360), Image.Resampling.BILINEAR), (624, 0))
+        if signal["clearingIntersection"]:
+            signal_instruction = (
+                "You have entered on green. Continue clearing the junction on a feasible "
+                "path. The next stop line is a separate approach. Yield to a road user in your path."
+            )
+        elif signal["mappedLineM"] is not None and (signal["associated"] or signal["mappedLineM"] <= 18):
+            signal_instruction = (
+                "Use the matched approach light. On green, depart when the path is clear. "
+                "For red, amber or unknown, use the offered braking speed toward the line and hold there."
+            )
+        else:
+            signal_instruction = "Continue toward the next junction when your path is clear."
         query = {
             "maneuver": {
                 "type": "choice",
-                "instructions": "Select the trajectory for the next interval. The planner has already checked each "
-                "offered path against predicted traffic and limited its speed for braking distance and signals. "
-                "On a visible lane choose proceed, or follow when speed is limited by a lead. Choose creep for "
-                "uncertain visibility. A queue alongside can be passed in your own clear lane. Approach a distant "
-                "red light at the proposed braking-limited speed and stop at its line. To pass a slow queue, "
-                "choose an offered lane change when its gap is verified. Yield when entering the path would "
-                "interfere with another road user or a stop control.",
+                "instructions": signal_instruction
+                + " Select the available path that safely advances the route. "
+                "A painted crosswalk can be empty. Yield for a person or vehicle entering your swept path. "
+                "Follow a moving lead at the offered gap. Creep for limited visibility or pass a slow queue "
+                "when a verified lane change is offered.",
                 "criteria": criteria,
             }
         }
@@ -239,6 +229,7 @@ class SensorPolicy:
         scene["forecastSeconds"] = [1, 2, 3]
         detail = dict(
             modelInput=inputs,
+            modelQuery=query,
             modelViewSHA256=hashlib.sha256(media.tobytes()).hexdigest(),
             answers=answers,
             observation=packet,

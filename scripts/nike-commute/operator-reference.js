@@ -1,5 +1,6 @@
 // Evaluator geometry in ego-right / ego-forward metres at camera exposure.
-import {junctionHull,sectionPoint} from '../../src/road-profile.js';
+import {junctionHull,laneOffset,pointAt,sectionPoint} from '../../src/road-profile.js';
+import {signalState} from '../../src/traffic-signals.js';
 import {vehicleProfiles} from '../../src/vehicle-contact.js';
 
 export function referenceGeometry(sim){
@@ -12,6 +13,17 @@ export function referenceGeometry(sim){
     if(Math.abs(center[0])>24 || center[1]<-17 || center[1]>45 || Math.abs(a.y-ego.y)>5)continue;
     const body=vehicleProfiles[a.kind] || (a.kind==='bike'?{width:.65,length:1.9}:{width:.55,length:.55});
     actors.push({kind:a.kind,center,axisDeg:(ego.yaw-a.yaw)*180/Math.PI,widthM:body.width,lengthM:body.length});
+  }
+  const signals=[],routeEdges=new Set(sim.route.slice(Math.max(0,sim.routeIndex-4),sim.routeIndex+18));
+  for(const edge of net.nearby(ego.x,ego.z,2)){
+    const light=edge.light;
+    if(!light)continue;
+    const center=local(light.head);
+    if(center[1]<0 || Math.hypot(...center)>120)continue;
+    const stopLine=local(pointAt(edge,light.t,laneOffset(edge,0)));
+    signals.push({center,stopLine,aspect:signalState(edge,sim.signalTime),
+      facingDeg:(ego.yaw-light.entry.yaw)*180/Math.PI,
+      onRoute:routeEdges.has(edge)});
   }
   const pavement=[],laneLines=[],seen=new Set(),intersections=new Set();
   for(const e of net.nearby(ego.x,ego.z)){
@@ -38,5 +50,5 @@ export function referenceGeometry(sim){
       intersections.add(j);pavement.push(junctionHull(j).map(local));
     }
   }
-  return {frame:sim.frame,actors,pavement,laneLines};
+  return {frame:sim.frame,actors,pavement,laneLines,signals};
 }
