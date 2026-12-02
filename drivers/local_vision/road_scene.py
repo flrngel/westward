@@ -492,32 +492,64 @@ def across_divider(track, speed, segments):
     return True
 
 
-def opposing_motion(shape, velocity, segments):
-    """Carry observed motion around a measured bend, retaining lateral drift."""
+def divider_samples(segments):
+    samples = []
+    for a, b, x, slope in segments:
+        for z in np.arange(a + 0.3, b, 0.7):
+            samples.append((z, x + slope * (z - a)))
+    return np.asarray(samples).reshape(-1, 2)
+
+
+def fitted_divider(samples, z):
+    """Fit the local tangent across adjacent pieces of the camera-registered median."""
+    dz = samples[:, 0] - z
+    near = abs(dz) < 6
+    dz, x = dz[near], samples[near, 1]
+    if len(dz) < 5 or np.min(abs(dz)) > 1.25 or np.ptp(dz) < 3:
+        return None
+    weights = (1 - (dz / 6) ** 2) ** 2
+    mid = np.average(dz, weights=weights)
+    mean_x = np.average(x, weights=weights)
+    spread = np.sum(weights * (dz - mid) ** 2)
+    if spread < 1:
+        return None
+    slope = np.sum(weights * (dz - mid) * (x - mean_x)) / spread
+    return (mean_x - slope * mid, slope) if abs(slope) <= 0.55 else None
+
+
+def opposing_motion(shape, velocity, segments, samples=None):
+    """Follow a measured bend while preserving observed motion towards the centreline."""
     x, z = shape["center"]
     vx, vz = velocity
     if not (2 < z < 31 and vz < -2 and shape.get("boxIoU", 0) >= 0.64 and shape["axisDeg"] is not None):
         return None
-
-    initial = divider_at(segments, z)
+    if samples is None:
+        samples = divider_samples(segments)
+    initial = fitted_divider(samples, z)
     if initial is None:
         return None
-    start, _, origin, slope = initial
-    distance_from_divider = x - (origin + slope * (z - start))
+    base, slope = initial
+    side = x - base
+    drift = vx - vz * slope
     yaw_error = (shape["axisDeg"] - math.degrees(math.atan(slope)) + 90) % 180 - 90
-    if not -3.3 < distance_from_divider < -0.75 or abs(vx - vz * slope) > 0.58 or abs(yaw_error) > 12:
+    if not -3.3 < side < -0.75 or abs(drift) > 0.58 or abs(yaw_error) > 12:
         return None
-    # Integrating measured tangents avoids jumping sideways where independent
-    # paint fits have slightly different lateral offsets at a map seam.
-    dx, tangent = 0.0, slope
+    # A short sideways velocity residual can come from range noise. Let it
+    # settle only when the body is well inside its lane and aligned. Retain
+    # the measured drift at the lane edge or when heading towards the line.
+    tracking = side < -shape["widthM"] / 2 - 0.32 and drift < 0.38 and abs(yaw_error) < 10
+    current_x, tangent = base, slope
     steps = []
     for i in range(1, 13):
-        segment = divider_at(segments, z + (i - 0.5) * 0.25 * vz)
-        if segment is not None:
-            tangent = segment[3]
-        dx += 0.25 * (vx + vz * (tangent - slope))
+        t = i * 0.25
+        section = fitted_divider(samples, z + vz * t)
+        if section is not None:
+            current_x, tangent = section
+        else:
+            current_x += 0.25 * vz * tangent
+        dx = current_x - base + drift * (0.8 * (1 - math.exp(-t / 0.8)) if tracking else t)
         yaw_change = math.degrees(math.atan(tangent) - math.atan(slope))
-        steps.append([round(dx, 3), round(i * 0.25 * vz, 3), round(yaw_change, 2)])
+        steps.append([round(dx, 3), round(t * vz, 3), round(yaw_change, 2)])
     if all(abs(step[0] - vx * i * 0.25) < 0.09 for i, step in enumerate(steps, 1)):
         return None
     return steps
@@ -526,6 +558,7 @@ def opposing_motion(shape, velocity, segments):
 def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=()):
     actors = []
     used = set()
+    samples = divider_samples(divider)
     for t in tracks:
         x, z = t["rightM"], t["forwardM"]
         vx, vz = t["relativeRightMps"], t["relativeForwardMps"]
@@ -540,7 +573,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=()):
         shape = footprint(t, vel, edges, used)
         motion = None
         if divider and vel and t["ageS"] <= 0.21 and t["kind"] in ("car", "truck", "bus"):
-            motion = opposing_motion(shape, vel, divider)
+            motion = opposing_motion(shape, vel, divider, samples)
             if motion:
                 forecast = [[round(x + dx, 2), round(z + dz, 2)] for dx, dz, _ in motion[3::4]]
         center, left, right = path_axes(lane, z)
