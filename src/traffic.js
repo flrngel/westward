@@ -259,6 +259,51 @@ function roadAhead(sim,a){
   return result;
 }
 
+const turnOptions=new WeakMap();
+function turningOption(net,entry,exit,kind,angle){
+  // Geometry, restrictions and bus-lane permissions are static for this map.
+  let exits=turnOptions.get(entry);
+  if(!exits){exits=new WeakMap();turnOptions.set(entry,exits);}
+  let options=exits.get(exit);
+  if(!options){options=new Map();exits.set(exit,options);}
+  if(options.has(kind))return options.get(kind);
+  const lanes=allowedLanes(entry,kind).filter(lane=>laneFits(entry,1,lane,vehicleFootprint(kind).width+.3));
+  let through=null,best=.9;
+  for(const other of entry.b.out){
+    const alignment=Math.cos(other.yaw-entry.yaw);
+    if(alignment<=best||!other.drivable||other===exit||other.b===entry.a||other.road.kind==='service'||
+      !allowedLanes(other,kind).length||!net.turnAllowed(entry,other))continue;
+    through=other;best=alignment;
+  }
+  // Where the whole carriageway bends, all of its through lanes may turn.
+  const option=through&&lanes.length>1?{through,lane:angle<0?lanes.at(-1):lanes[0]}:null;
+  options.set(kind,option);return option;
+}
+function prepareTurn(sim,a,ahead){
+  if(a===sim.ego||!isMotor(a))return null;
+  for(let i=0;i+1<ahead.length;i++){
+    const {e,gap}=ahead[i],exit=ahead[i+1].e;
+    if(!e.b.isJunction)continue;
+    const angle=wrap(exit.yaw-e.yaw);
+    if(Math.abs(angle)<.56)continue;
+    const option=turningOption(sim.net,e,exit,a.kind,angle);
+    if(!option)return null;
+    const {lane,through}=option;
+    if(a.lane===lane&&!a.merge)return lane;
+    const changing=a.merge?.to===lane;
+    const timeNeeded=changing?Math.max(0,a.merge.start-sim.elapsed)+2.6*(1-a.merge.progress):3.2;
+    const roomNeeded=(halfLength[a.kind]+2)+Math.max(a.speed*timeNeeded,
+      changing?a.merge.distance*(1-a.merge.progress):7);
+    if(gap>roomNeeded)return lane;
+    // A driver who missed the turning lane takes the legal through exit.
+    // Cutting across the vehicle beside it can block both lanes indefinitely.
+    a.plan.splice(i,a.plan.length-i,through);
+    ahead.splice(0,ahead.length,...roadAhead(sim,a));
+    return null;
+  }
+  return null;
+}
+
 // A driver on a side street waits outside the entire priority carriageway.
 // OSM often splits the main approach into several short geometry edges.
 const priorityArms=new WeakMap();
@@ -369,6 +414,7 @@ function crossingStillOccupied(line,near){
 }
 function decide(sim,a){
   const e=a.edge,ahead=roadAhead(sim,a);
+  const turningLane=prepareTurn(sim,a,ahead);
   const near=[...sim.neighbors(a.x,a.z,Math.max(60,a.speed*4))].filter(b=>b!==a&&Math.abs(b.y-a.y)<2.7);
   const body=halfLength[a.kind],headway=presets[sim.density].headway;
   let desired=a.kind==='bike'?a.desired:speedLimit(e.road)/MPH*a.cruiseRatio;
@@ -432,7 +478,7 @@ function decide(sim,a){
       if(gap>body+1&&gap<body+10&&Math.hypot(other.x-e.b.x,other.z-e.b.z)<5 && other.speed>1)stopDistance=Math.min(stopDistance,gap-body-1.2);
     }
   }
-  const lane=laneDecision(sim,a,ahead,near,desired,headway,stopDistance);
+  const lane=laneDecision(sim,a,ahead,near,desired,headway,stopDistance,turningLane);
   a.cruise=lane.speed;a.stopDistance=Math.max(0,Math.min(stopDistance,lane.gap));a.decisionAt=sim.elapsed+.10;
 }
 export function drive(sim,a,dt){

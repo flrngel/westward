@@ -142,7 +142,7 @@ function laneRoom(a,lane,ahead,horizon,stopAt=crossing){
   return Infinity;
 }
 
-export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
+export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLane=null){
   if(vehicleProfiles[a.kind])controlGap=Math.min(controlGap,mergeYieldDistance(a,ahead,near));
   const physicalPath=Boolean(a.merge)||a.kind==='bike';
   const view=inspectLane(a,physicalPath?null:a.lane,ahead,near);
@@ -170,7 +170,8 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
     const junction=ahead.find(p=>crossing(p.e.b));
     const approach=Math.min(controlGap,junction?junction.gap-length(a)/2-3:Infinity);
     const justEntered=a.laneConnection||(crossing(a.edge.a)&&a.t*a.edge.length<length(a)/2+2);
-    const canPass=lead&&lead.actor.kind!=='pedestrian'&&free-pace>1.2&&a.indicator==='off';
+    const prepare=turningLane!==null&&turningLane!==a.lane;
+    const canPass=turningLane===null&&lead&&lead.actor.kind!=='pedestrian'&&free-pace>1.2&&a.indicator==='off';
     const canPullOut=!lead||lead.speed>1||lead.gap>length(a)*.85;
     // A queue can leave the last car at a taper's stop bar. When the
     // intersection releases, let it zipper into a continuing through lane.
@@ -178,15 +179,16 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap){
     const lateMerge=ending&&room<distance&&a.speed<1.5&&controlGap>distance+length(a)/2&&
       exit&&Math.cos(exit.yaw-junction.e.yaw)>.97;
     a.requestedLane=null;
-    if(free>.1&&canPullOut&&((!justEntered&&approach>distance+a.speed*.65)||lateMerge)&&(ending||canPass)){
-      let best=null,bestScore=ending?-Infinity:pace+1.2;
+    if(free>.1&&canPullOut&&((!justEntered&&approach>distance+a.speed*.65)||lateMerge)&&(ending||prepare||canPass)){
+      let best=null,bestScore=ending||prepare?-Infinity:pace+1.2;
       const legal=allowedLanes(a.edge,a.kind);
       for(const lane of [a.lane-1,a.lane+1]){
         if(!legal.includes(lane))continue;
+        if(prepare&&Math.abs(lane-turningLane)>=Math.abs(a.lane-turningLane))continue;
         if(lateMerge&&(!allowedLanes(exit,a.kind).includes(lane)||!laneFits(exit,0,lane,width(a)+.3)))continue;
         const available=laneRoom(a,lane,ahead,horizon);
         if(available<(ending?Math.max(distance,room+length(a)):horizon))continue;
-        if(ending&&a.requestedLane===null)a.requestedLane=lane;
+        if((ending||prepare)&&a.requestedLane===null)a.requestedLane=lane;
         const target=inspectLane(a,lane,ahead,near);
         if(!safeGap(target,a.speed))continue;
         const cost=target.rear?Math.max(0,target.rear.speed-a.speed)*.3:0;
