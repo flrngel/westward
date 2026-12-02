@@ -81,7 +81,32 @@ def paint_color(cameras, semantic, boxes):
     return None
 
 
-def refine_vehicles(boxes, labels, name):
+def double_yellow_through_box(image, road):
+    """Resolve two parallel yellow stripes on the pavement inside a detection."""
+    blue, green, red = cv2.split(image.astype(np.int16))
+    yellow = road & (red > 145) & (green > 115) & (green - blue > 34) & (red - blue > 42) & (red - green < 85)
+    height, width = yellow.shape
+    midpoints = []
+    for y in range(height // 2, height, 4):
+        edges = np.flatnonzero(np.diff(np.pad(yellow[y].astype(np.int8), (1, 1))))
+        runs = [
+            (start, end) for start, end in edges.reshape(-1, 2)
+            if start > 0 and end < width and 2 <= end - start < 0.15 * width
+        ]
+        for (left, inner_left), (inner_right, right) in zip(runs, runs[1:]):
+            first, second = inner_left - left, right - inner_right
+            thickness, gap = (first + second) / 2, inner_right - inner_left
+            if 0.5 < first / second < 2 and 0.3 * thickness < gap < 2.5 * thickness and road[y, inner_left:inner_right].all():
+                midpoints.append((y, (left + right) / 2))
+                break
+    if len(midpoints) < 6:
+        return False
+    rows, cols = np.asarray(midpoints).T
+    fit = np.polyfit(rows, cols, 1)
+    return np.ptp(rows) > 0.23 * height and np.quantile(abs(cols - np.polyval(fit, rows)), 0.85) < 2
+
+
+def refine_vehicles(boxes, labels, name, *, camera=None, all_boxes=None):
     height, width = labels.shape
     scale = width / (640 if name in ("front-main", "front-wide") else 320)
     motors, others = [], []
@@ -107,6 +132,21 @@ def refine_vehicles(boxes, labels, name):
             upper = roi[: max(1, int(roi.shape[0] * 0.55))]
             background = np.isin(upper, [2, 7, 8, 10]).mean()
             if background > 0.65:
+                if (
+                    name == "front-wide" and label in (5, 7) and camera is not None and all_boxes
+                    and min(left, width - right) < 5 and height - bottom < 5
+                    and vehicle.mean() < 0.025 and np.mean(upper == 2) > 0.25 and np.mean(upper == 10) > 0.10
+                ):
+                    side = "left" if left < width - right else "right"
+                    # The near car still has its own detections. An opaque
+                    # bus cannot cover two visible lane stripes and a facade.
+                    beside = all(
+                        any(kind == 2 and conf >= 0.30 and w > 100 and h > 70 and y + h > 150
+                            for (_, y, w, h), kind, conf in all_boxes.get(f"{side}-{view}", ()))
+                        for view in ("pillar", "repeater")
+                    )
+                    if beside and double_yellow_through_box(camera[top:bottom, left:right], roi == 0):
+                        continue
                 contains_car = False
                 for other, other_label, confidence in boxes:
                     if other_label not in (2, 5, 7) or confidence < 0.35:

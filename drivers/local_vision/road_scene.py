@@ -260,7 +260,7 @@ class RoadSurface:
             prob = 1 / np.exp(logits - logits.max(axis=0)).sum(axis=0)
             semantic = cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
             self.semantic[name] = semantic
-            self.boxes[name] = refine_vehicles(boxes[name], semantic, name)
+            self.boxes[name] = refine_vehicles(boxes[name], semantic, name, camera=cameras[name], all_boxes=boxes)
             edges.extend(visible_edges(name, semantic))
             strokes.extend(
                 camera_markings(name, cameras[name], (ids == 0) & (prob >= 0.48), self.boxes[name])
