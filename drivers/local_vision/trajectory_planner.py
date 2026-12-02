@@ -411,10 +411,12 @@ class TrajectoryPlanner:
             crossing["nearM"] if crossing and any(crossing_priority(a, travel_lane, crossing) for a in actors)
             else None
         )
-        # Wheel odometry can put an occluded mapped bar about a metre beyond
-        # its paint. Reserve space until the camera measures the actual stripe.
+        # A transverse stripe can project beyond the mapped bar, especially
+        # on a grade. Stop at the nearer estimate while the light requires it.
         allowance = 0.8 if light.get("lineSource") == "pre-trip map" else 0.0
         stop_line = line - allowance if stop_required else None
+        if stop_required and light["mappedLineM"] is not None:
+            stop_line = min(stop_line, light["mappedLineM"])
         crossing_first = crossing_line is not None and (stop_line is None or crossing_line < stop_line)
         if crossing_first:
             stop_line = crossing_line
