@@ -24,9 +24,30 @@ def close_brake_faces(image, spec):
     height, width = image.shape[:2]
     blue, green, red = cv2.split(image.astype(np.int16))
     mask = (red > 107) & (red > green + 42) & (red > blue + 48)
-    _, _, stats, centers = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    _, labels, stats, centers = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
     lights = [(u, v, w, h, area) for (x, y, w, h, area), (u, v) in zip(stats[1:], centers[1:])
               if area >= 3 and w < .18 * width and h < .28 * height]
+    # A passing red car can touch a lamp in the image. Separate the bright
+    # cores of a broad red region before checking the three-lamp geometry.
+    for label, (x, y, w, h, area) in enumerate(stats[1:], 1):
+        if area < 25 or w < max(8, 1.5 * h):
+            continue
+        region = labels[y:y+h, x:x+w] == label
+        radiance = red[y:y+h, x:x+w]
+        core = region & (radiance >= np.quantile(radiance[region], .75))
+        _, _, parts, midpoints = cv2.connectedComponentsWithStats(core.astype(np.uint8))
+        peaks = [(x+u, y+v, pw, ph, pa)
+                 for (_, _, pw, ph, pa), (u, v) in zip(parts[1:], midpoints[1:])
+                 if pa >= 3 and pw < .55*w and ph < .28*height]
+        if sum(pa >= 2 for _, _, _, _, pa in parts[1:]) >= 2:
+            lights.extend(peaks)
+    # The high stop lamp can occupy a single antialiased row. Use a lower
+    # threshold for that horizontal strip only. Both outer lamps still have
+    # to be resolved at the higher contrast above.
+    dim = (red > 78) & (red > green + 31) & (red > blue + 32)
+    _, _, strips, strip_centers = cv2.connectedComponentsWithStats(dim.astype(np.uint8))
+    high_lights = lights + [(u, v, w, h, a) for (_, _, w, h, a), (u, v) in zip(strips[1:], strip_centers[1:])
+                            if a >= 3 and 1.5*h <= w < .18*width]
     focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
     faces = []
     for a, b in combinations(lights, 2):
@@ -39,7 +60,7 @@ def close_brake_faces(image, spec):
             continue
         if max(left[2], right[2], left[3], right[3]) > .27 * span:
             continue
-        high = next((c for c in lights if abs(c[0]-mid) < .11*span and .10*span < row-c[1] < .68*span
+        high = next((c for c in high_lights if abs(c[0]-mid) < .11*span and .10*span < row-c[1] < .68*span
                      and c[2] >= 1.5*c[3] and .06*span < c[2] < .38*span), None)
         if high is None:
             continue
@@ -60,9 +81,65 @@ def close_brake_faces(image, spec):
         x0, x1 = max(0., left[0]-.08*span), min(width, right[0]+.08*span)
         y0, y1 = max(0., high[1]-.14*span), min(height, row+.43*span)
         box = [round(float(v), 2) for v in (x0, y0, x1-x0, y1-y0)]
-        faces.append(dict(imageBox=box, gapM=round(gap, 2), rightM=round(float(lateral), 2),
-                          kind="truck" if row-high[1] > .36*span else "car"))
-    return faces
+        alignment = (abs(high[0] - mid) + abs(right[1] - left[1])) / span
+        face = dict(imageBox=box, gapM=round(gap, 2), rightM=round(float(lateral), 2),
+                    kind="truck" if row-high[1] > .36*span else "car")
+        faces.append((alignment, high[:2], face))
+    # A high lamp belongs to one rear face. Prefer the symmetric pair when
+    # neighbouring red bodywork also produced a bright component.
+    accepted = []
+    for _, center, face in sorted(faces, key=lambda item: item[0]):
+        if all(math.dist(center, prior) > 3 for prior, _ in accepted):
+            accepted.append((center, face))
+    return [face for _, face in accepted]
+
+
+class RearFaceTracker:
+    """Track the last measured rear panel through a short release of the brake."""
+
+    def __init__(self):
+        self.anchor = None
+
+    def update(self, image, spec, faces, now):
+        if faces:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+            face = min(faces, key=lambda f: f["gapM"])
+            x, y, w, h = (int(round(v)) for v in face["imageBox"])
+            patch = gray[y:y+h, x:x+w]
+            self.anchor = (now, patch.copy(), x, y, face) if min(patch.shape) >= 12 and patch.std() > 9 else None
+            return None
+        if self.anchor is None:
+            return None
+        then, patch, x, y, face = self.anchor
+        if now - then > 1.6:
+            self.anchor = None
+            return None
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        height, width = gray.shape
+        h, w = patch.shape
+        left, top = max(0, x-w//2), max(0, y-h//2)
+        search = gray[top:min(height, y+h+h//2), left:min(width, x+w+w//2)]
+        best = None
+        for scale in (.75, .82, .90, .96, 1., 1.05, 1.12, 1.22, 1.34):
+            sw, sh = round(scale*w), round(scale*h)
+            if sw > search.shape[1] or sh > search.shape[0]:
+                continue
+            template = cv2.resize(patch, (sw, sh), interpolation=cv2.INTER_LINEAR)
+            scores = cv2.matchTemplate(search, template, cv2.TM_CCOEFF_NORMED)
+            _, score, _, (dx, dy) = cv2.minMaxLoc(scores)
+            if best is None or score > best[0]:
+                best = score, left+dx, top+dy, sw, sh
+        if best is None or best[0] < .84:
+            return None
+        score, bx, by, bw, bh = best
+        mx, _, mz = spec["position"]
+        focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
+        depth = (face["gapM"] + 2.33 - mz) * w / bw
+        side = (bx + bw/2 - width/2) * depth / focal - mx
+        if abs(side) > 1.95:
+            return None
+        return dict(imageBox=[bx, by, bw, bh], gapM=round(max(0., depth+mz-2.33), 2),
+                    rightM=round(float(side), 2), kind=face["kind"], similarity=round(score, 3))
 
 
 class FrontObjects:

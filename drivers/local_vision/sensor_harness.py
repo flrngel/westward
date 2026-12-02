@@ -6,7 +6,7 @@ import math
 import cv2
 import numpy as np
 
-from .front_objects import FrontObjects, close_brake_faces
+from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
 from .camera_box import forward_clearance
 from .camera_signal import SignalReconstruction
 from .surround_scene import RIG, SurroundScene
@@ -173,6 +173,7 @@ class SensorHarness:
         self.time = 0.0
         self.started = False
         self.last_near = None
+        self.rear_face = RearFaceTracker()
 
     def observe(self, jpeg, samples):
         if not samples or any(set(sample) != SENSOR_KEYS for sample in samples):
@@ -192,7 +193,8 @@ class SensorHarness:
         front = cameras["front-main"]
         boxes = self.detector.detect_views(cameras)
         brake_faces = close_brake_faces(cameras["front-wide"], RIG["front-wide"])
-        for face in brake_faces:
+        rear_track = self.rear_face.update(cameras["front-wide"], RIG["front-wide"], brake_faces, self.time)
+        for face in brake_faces or ([rear_track] if rear_track else []):
             # Windshield detector coordinates use a 640-pixel wide image.
             x, y, w, h = (2 * value for value in face["imageBox"])
             if not any(
@@ -277,6 +279,7 @@ class SensorHarness:
                 "frontMain": lead["gapM"] if lead else None,
                 "frontWide": wide_lead["gapM"] if wide_lead else None,
                 "rearBrakeLamps": min((f["gapM"] for f in brake_faces), default=None),
+                "trackedRearPanel": rear_track["gapM"] if rear_track else None,
             }.items()
             if v is not None
         }
@@ -309,6 +312,7 @@ class SensorHarness:
                 rangeObserved=raw is not None,
                 rangeSources=sources,
                 rearBrakeFaces=brake_faces,
+                trackedRearPanel=rear_track,
                 wideLead=wide_lead,
                 mainLead=lead,
                 occludedGapM=rounded(coast_gap),

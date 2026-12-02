@@ -478,7 +478,7 @@ class TrajectoryPlanner:
             choices.append(("follow", safe, 0.0))
         if block:
             pace = min(1.1, cap)
-            if vision.get("rearBrakeFaces"):
+            if vision.get("rearBrakeFaces") or vision.get("trackedRearPanel"):
                 pace = min(pace, safe)
             for name, offset in (("ease_left", -0.42), ("ease_right", 0.42)):
                 # A rider overtaking alongside is already within the side
