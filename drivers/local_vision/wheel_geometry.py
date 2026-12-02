@@ -1,0 +1,154 @@
+"""Estimate a passing bus's footprint when different lenses see its two wheels."""
+
+import math
+from itertools import combinations
+from typing import NamedTuple
+
+import cv2
+import numpy as np
+
+
+class Hub(NamedTuple):
+    camera: str
+    pixel: tuple
+    position: np.ndarray
+    mount: np.ndarray
+    yaw: float
+    color: np.ndarray
+    paint: np.ndarray
+
+
+def bus_hubs(cameras, rig, ground_point):
+    hubs = []
+    for name, image in cameras.items():
+        image = cv2.resize(image, (320, 180))
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        contours, hierarchy = cv2.findContours(
+            (gray < 54).astype("uint8"), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE
+        )
+        if hierarchy is None:
+            continue
+        spec = rig[name]
+        yaw, pitch = np.radians([spec["yaw"], spec["pitch"]])
+        mount = np.array([-spec["position"][0], spec["position"][2]])
+        forward = np.array([math.sin(yaw), math.cos(yaw)])
+        focal = 160 / math.tan(math.radians(spec["hfov"] / 2))
+        for contour, parent in zip(contours, hierarchy[0, :, 3]):
+            if parent < 0 or len(contour) < 5:
+                continue
+            x, y, w, h = cv2.boundingRect(contour)
+            if not (
+                w >= 3
+                and 5 <= h <= 70
+                and 0.15 <= w / h <= 1.4
+                and y + h < 180
+                and y + h / 2 > 60
+            ):
+                continue
+            if not 0.44 < cv2.contourArea(contour) / (w * h) < 0.89:
+                continue
+            (u, v), _, angle = cv2.fitEllipse(contour)
+            if (
+                abs(u - x - w / 2) > 2
+                or abs(v - y - h / 2) > 2
+                or (w < 0.85 * h and 35 < angle % 180 < 145)
+            ):
+                continue
+            col, row = round(u), round(v)
+            if not (0 <= col < 320 and 0 <= row < 180 and gray[row, col] >= 55):
+                continue
+            if gray[max(0, y - 1) : y + h + 1, max(0, x - 1) : x + w + 1].min() > 34:
+                continue
+            point = ground_point(name, 320, u, v, height=0.48)
+            if point is None or np.linalg.norm(point - mount) > 16:
+                continue
+            depth = (point - mount) @ forward * math.cos(pitch) + (
+                0.48 - spec["position"][1]
+            ) * math.sin(pitch)
+            if not 0.42 < h * depth / focal < 0.88:
+                continue
+            # Compare paint above the wheel arches as well as the enclosed rims.
+            patch = image[
+                max(0, int(v - 1.6 * h)) : max(1, int(v - 0.65 * h)),
+                max(0, int(u - w)) : min(320, int(u + w)),
+            ]
+            colors = patch.reshape(-1, 3).astype(float)
+            paint = colors[(colors.min(axis=1) > 55) & (np.ptp(colors, axis=1) < 95)]
+            if len(paint) >= 8:
+                hubs.append(
+                    Hub(
+                        name,
+                        (u, v),
+                        point,
+                        mount,
+                        yaw,
+                        image[row, col].astype(float),
+                        np.median(paint, axis=0),
+                    )
+                )
+    return hubs
+
+
+def axle_body(hubs, boxes, project_box):
+    def in_detection(hub):
+        if hub.camera not in boxes:
+            return False
+        (x, y, w, h), _ = boxes[hub.camera]
+        u, v = hub.pixel
+        return x - 2 <= u <= x + w + 2 and y - 2 <= v <= y + h + 2
+
+    best = None
+    for a, b in combinations(hubs, 2):
+        if math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (
+            in_detection(a) or in_detection(b)
+        ):
+            continue
+        if np.max(abs(a.color - b.color)) > 26 or np.max(abs(a.paint - b.paint)) > 42:
+            continue
+        delta = b.position - a.position
+        wheelbase = np.linalg.norm(delta)
+        if not 5.2 <= wheelbase <= 8.3:
+            continue
+        axis = delta / wheelbase
+        normal = np.array([axis[1], -axis[0]])
+        middle = (a.position + b.position) / 2
+        side_a, side_b = (a.mount - middle) @ normal, (b.mount - middle) @ normal
+        if side_a * side_b <= 0 or min(abs(side_a), abs(side_b)) < 0.65:
+            continue
+        # The visible wheels lie on the nearest side of the vehicle.
+        center = middle - np.sign(side_a) * 1.25 * normal
+        body = dict(
+            center=np.round(center, 2).tolist(),
+            axisDeg=round(math.degrees(math.atan2(*axis)) % 180, 1),
+            lengthM=round(float(wheelbase / 0.59), 2),
+            widthM=2.5,
+            heightM=3.15,
+            roadHeightRelativeM=0.0,
+            source="camera boxes and two wheel hubs",
+            wheelViews=[a.camera, b.camera],
+            view=None,
+        )
+        scores = []
+        for camera, ((x, y, w, h), _) in boxes.items():
+            rect = project_box(body, camera)
+            if rect is None:
+                break
+            left, top, right, bottom = rect
+            shared = max(0, min(right, x + w) - max(left, x)) * max(
+                0, min(bottom, y + h) - max(top, y)
+            )
+            scores.append(
+                shared / max(1, (right - left) * (bottom - top) + w * h - shared)
+            )
+        if (
+            len(scores) == len(boxes)
+            and min(scores) >= 0.77
+            and (best is None or min(scores) > best["worstViewIoU"])
+        ):
+            best = dict(
+                body,
+                cameraCount=len(scores),
+                boxIoU=round(float(np.mean(scores)), 3),
+                worstViewIoU=round(float(min(scores)), 3),
+            )
+    return best

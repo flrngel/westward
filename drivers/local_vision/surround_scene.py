@@ -11,6 +11,7 @@ import numpy as np
 from .front_objects import CLASSES
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
+from .wheel_geometry import axle_body, bus_hubs
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -35,8 +36,8 @@ BODY_EDGES = [(i + j, i + (j + 1) % 4) for i in (0, 4, 8) for j in range(4)] + [
 IMAGE_RECT = np.float32([[0, 0], [320, 0], [320, 180], [0, 180]])
 
 
-def ground_point(name, width, u, v):
-    """Intersect the calibrated pixel ray with the locally level road in the car frame."""
+def ground_point(name, width, u, v, *, height=0.0):
+    """Intersect the calibrated pixel ray with a plane above the local road."""
     spec = RIG[name]
     focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
     x, up = (u - width / 2) / focal, (width * 9 / 32 - v) / focal
@@ -44,7 +45,7 @@ def ground_point(name, width, u, v):
     vertical = math.sin(pitch) + up * math.cos(pitch)
     if vertical >= -0.015:
         return None
-    depth = spec["position"][1] / -vertical
+    depth = (spec["position"][1] - height) / -vertical
     forward = math.cos(pitch) - up * math.sin(pitch)
     return np.array(
         [
@@ -359,7 +360,7 @@ def body_image_box(body, name):
 
 def align_moving_body(body, boxes, velocity, previous, heading):
     """Resolve a clipped vehicle's heading when its measured motion also explains the image."""
-    if not body or min(np.linalg.norm(velocity), np.linalg.norm(previous)) < 2.8:
+    if not body or body.get("wheelViews") or min(np.linalg.norm(velocity), np.linalg.norm(previous)) < 2.8:
         return
     motion = math.atan2(*velocity)
     if math.cos(motion - math.atan2(*previous)) < 0.98:
@@ -532,8 +533,19 @@ class SurroundScene:
                 group["kind"] = "vegetation"
         lamps = lamp_components(cameras)
         directions = body_line_directions(cameras, semantic, RIG, detections) if semantic else None
+        hubs = None
 
         def measured_body(kind, point, boxes):
+            nonlocal hubs
+            if kind in ("bus", "truck") and len(boxes) >= 2 and np.linalg.norm(point) < 13 and any(
+                name.startswith("front-") and (x < 3 or x + w > 317) and h > 45
+                for name, ((x, y, w, h), _) in boxes.items()
+            ):
+                if hubs is None:
+                    hubs = bus_hubs(cameras, RIG, ground_point)
+                measured = axle_body(hubs, boxes, body_image_box)
+                if measured:
+                    return measured
             arguments = (kind, point, boxes, RIG, semantic, road_heading(point, roadbeds), lamps, directions)
             body = fit_body(*arguments)
             if (not semantic or len(boxes) < 3 or np.linalg.norm(point) > 12
