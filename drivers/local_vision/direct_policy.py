@@ -156,6 +156,16 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        if "approach_stop" in allowed and not signal["clearingIntersection"]:
+            remaining = round(max(0.0, signal["mappedLineM"] - 3.0), 1)
+            if not scene["rule"] or scene["rule"].startswith(("stop at ", "approach mapped stop line")):
+                inputs["road"]["constraint"] = f"Stopping position is {remaining} m ahead"
+            criteria["yield"] = "Brake at the current position for a traffic conflict immediately ahead."
+            criteria["approach_stop"] = f"Close the remaining {remaining} m to the stop line, then wait behind it."
+            query["maneuver"]["instructions"] = (
+                "Choose where to stop. The planned stopping position is ahead at the bar. If the approach "
+                "is open, advance toward that position. Stop here immediately if a road user blocks the approach."
+            )
         if len(allowed) == 1:
             query = {
                 "priority": {

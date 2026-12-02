@@ -33,6 +33,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
     if any(p.exists() for p in (output, log_path, inputs_path, result_path)):
         raise FileExistsError("Choose a new recording filename")
 
+    version = json.loads((Path(__file__).resolve().parents[2] / "package.json").read_text())["version"]
     next_sample = 0.0
 
     def memory_stop():
@@ -217,9 +218,6 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 encoder.stdin.close()
                 if encoder.wait() != 0:
                     raise RuntimeError("Video encoding failed")
-                version = json.loads((Path(__file__).resolve().parents[2] / "package.json").read_text())[
-                    "version"
-                ]
                 result_path.write_text(
                     json.dumps(
                         dict(

@@ -18,8 +18,11 @@ from .road_scene import (
     relate_tracks,
 )
 
+SIGNAL_DECEL_MPS2 = 2.2
+
 DESCRIPTIONS = {
     "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
+    "approach_stop": "Roll toward the stop line and progressively brake, leaving the front bumper behind it.",
     "change_left": "Enter the verified adjacent left lane to pass slow traffic or rejoin the navigation lane.",
     "change_right": "Enter the verified adjacent right lane to pass slow traffic or rejoin the navigation lane.",
     "follow": "Match a lead road user's pace and preserve stopping distance.",
@@ -29,6 +32,11 @@ DESCRIPTIONS = {
     "yield": "Brake and wait for the controlling signal, crossing traffic, or visible space.",
     "back_off": "Back straight at walking pace to give the stationary front obstruction room. Stop within one metre.",
 }
+
+
+def stop_speed(line_distance, speed):
+    # Leave 0.67 m between the front bumper and the bar, plus one control interval of travel.
+    return math.sqrt(2 * SIGNAL_DECEL_MPS2 * max(0.0, line_distance - 3.0 - 0.2 * max(0.0, speed)))
 
 
 def xy(center, offset, distance):
@@ -168,8 +176,7 @@ class TrajectoryPlanner:
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
         rule = None
         if stop_required:
-            # Budget one decision interval before braking and stop with the nose behind the bar.
-            signal_cap = math.sqrt(2 * 2.7 * max(0.0, line - 3 - 0.2 * max(0.0, speed)))
+            signal_cap = stop_speed(line, speed)
             if signal_cap <= safe:
                 safe = signal_cap
                 rule = (
@@ -209,7 +216,12 @@ class TrajectoryPlanner:
             and not stop_required
         )
         self.lane_changes.clear()
-        choices = [("yield", 0.0, 0.0), ("proceed", cap, 0.0), ("creep", min(1.25, cap), 0.0)]
+        # A distant unobserved light beyond this junction is not a reason to
+        # choose a stopping maneuver while clearing the current crossing.
+        forward_speed = max(0.0, speed)
+        braking_range = max(24.0, forward_speed**2 / (2 * SIGNAL_DECEL_MPS2) + 0.2 * forward_speed + 4)
+        forward_name = "approach_stop" if stop_required and line <= braking_range else "proceed"
+        choices = [("yield", 0.0, 0.0), (forward_name, cap, 0.0), ("creep", min(1.25, cap), 0.0)]
         if gap is not None:
             choices.append(("follow", safe, 0.0))
         if block:
@@ -278,7 +290,10 @@ class TrajectoryPlanner:
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
-                vnew = max(v - 3.2 * dt, min(abs(target), v + 1.8 * dt))
+                step_target = abs(target)
+                if stop_required and not reverse:
+                    step_target = min(step_target, stop_speed(line - d, v))
+                vnew = max(v - 3.2 * dt, min(step_target, v + 1.8 * dt))
                 d += (v + vnew) * dt / 2
                 v = vnew
                 z = -min(1.0, d) if reverse else d
@@ -297,6 +312,8 @@ class TrajectoryPlanner:
                 if name == "yield" or reverse:
                     continue
                 nose = z + 2.33
+                if stop_required and nose > line:
+                    reason = "brake before stop line"
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
                     reason = reason or "boundary in swept path"
@@ -411,16 +428,16 @@ class TrajectoryPlanner:
         # The car-following envelope has already clamped longitudinal speed.
         # Present one label per distinct trajectory so the model does not split
         # its confidence across "proceed" and "follow" for the same motion.
-        forward = next(p for p in proposals if p["name"] == "proceed")
+        forward = next(p for p in proposals if p["name"] == forward_name)
         follow = next((p for p in proposals if p["name"] == "follow"), None)
         if follow and forward["allowed"] and follow["allowed"] and follow["timed"] == forward["timed"]:
-            follow.update(allowed=False, reason="same trajectory as proceed")
+            follow.update(allowed=False, reason="same trajectory as " + forward_name)
         # Creep is a visibility maneuver. On a verified, unconstrained lane
         # ask whether to proceed or yield; do not bias the policy toward 2.8 mph
         # simply because a crawl candidate was generated for collision checking.
         creep = next(p for p in proposals if p["name"] == "creep")
         if forward["allowed"] and creep["allowed"] and creep["timed"] == forward["timed"]:
-            creep.update(allowed=False, reason="same trajectory as proceed")
+            creep.update(allowed=False, reason="same trajectory as " + forward_name)
         if not (intersection or crossing or controlled or block) and forward["allowed"]:
             visible = sum(
                 cell_at(grid, path_axes(travel_lane, z)[0], z) in GROUND for z in (4, 6, 8, 10, 12)
