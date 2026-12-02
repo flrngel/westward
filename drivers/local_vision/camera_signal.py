@@ -123,6 +123,7 @@ class SignalReconstruction:
         self.late_amber = False
         self.clear_until = -math.inf
         self.housing_positions = []
+        self.entry_sample = None
 
     def update(self, cameras, route, now, speed):
         heads = observed_heads(cameras)
@@ -133,6 +134,7 @@ class SignalReconstruction:
         if station != self.line_station:
             self.late_amber = False
             self.housing_positions = []
+            self.entry_sample = None
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
                 None,
@@ -213,11 +215,23 @@ class SignalReconstruction:
             self.late_amber = bool(bumper_gap < min(1.6 * speed, 0.2 * speed + speed**2 / (2 * 3.2)))
         scene["continueOnAmber"] = self.late_amber
         permitted = scene["observed"] == "green" or self.late_amber
-        if bumper_gap <= 0 and speed > 0.4 and permitted and not self.committed:
+        prior = self.entry_sample
+        self.entry_sample = None
+        far_side = None
+        if permitted:
+            far_side = min(np.dot(np.asarray(h["at"]) - line, tangent) for h in matching)
+            if bumper_gap > 0:
+                self.entry_sample = (now, bumper_gap, far_side)
+        elif (prior and 0 < now - prior[0] <= 0.25 and scene["source"] == "no matching housing"
+              and bumper_gap <= 0 < prior[1] and speed > 0.4):
+            # The previous exposure authorized the applied interval. Its
+            # bumper crossed the bar during that interval and the head left
+            # the image. Never carry a lost green to a bumper still behind.
+            far_side = prior[2]
+        if bumper_gap <= 0 and speed > 0.4 and far_side is not None and not self.committed:
             self.committed = True
             # Keep the crossing context until the rear clears the far-side light.
             # The next stop line retains its own independent stopping envelope.
-            far_side = min(np.dot(np.asarray(h["at"]) - line, tangent) for h in matching)
             self.clear_until = station + float(far_side) + 2.33
         scene["clearingIntersection"] = bool(route.station < self.clear_until)
         scene["committed"] = self.committed
