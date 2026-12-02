@@ -2,7 +2,7 @@ import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-uti
 import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
 import {clearanceEnds,signalState} from './traffic-signals.js';
 import {entryLanes,laneDecision,moveInLane,nearestLane,stoppedQueueGap} from './traffic-lanes.js';
-import {entersEgoClearance,vehicleFootprint} from './vehicle-contact.js';
+import {blocksLanePassage,entersEgoClearance,vehicleFootprint} from './vehicle-contact.js';
 import {trafficPresets as presets} from './traffic-presets.js';
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -398,18 +398,38 @@ function priorityGap(a,approach,gap,near,exit){
   }
   return Infinity;
 }
-function crossingStillOccupied(line,near){
+function signalPassage(line,driver,ahead,index,lane){
+  const path=[];
+  for(let i=index;i<ahead.length;i++){
+    const e=ahead[i].e,start=i===index?line.t:0;
+    const leaving=e.a.controller===line.control&&e.b.controller!==line.control;
+    const end=leaving?Math.min(1,(halfLength[driver.kind]+2)/e.length):1;
+    const offset=driver.kind==='bike'?bikeOffset(e):laneOffset(e,Math.min(lane,laneCount(e)-1));
+    const steps=Math.max(1,Math.ceil((end-start)*e.length/3));
+    for(let j=0;j<=steps;j++)path.push(pointAt(e,start+(end-start)*j/steps,offset));
+    if(leaving)break;
+  }
+  return path;
+}
+function crossingStillOccupied(line,near,driver,ahead,index){
   const control=line.control,approach=line.entry;
+  let paths;
   return near.some(b=>{
     const edge=b.edge;
     if(!edge||b.injury?.body||b.speed>2.2)return false;
     const alignment=Math.sin(b.yaw)*approach.ux+Math.cos(b.yaw)*approach.uz;
     if(Math.abs(alignment)>.83)return false;
-    if(edge.a.controller===control){
-      // The rear bumper must clear the outgoing edge of the intersection.
-      return edge.b.controller===control||b.t*edge.length<(halfLength[b.kind]??2.33);
+    const internal=edge.a.controller===control?
+      edge.b.controller===control||b.t*edge.length<(halfLength[b.kind]??2.33):
+      edge.light?.control===control&&b.t>edge.light.t;
+    if(!internal)return false;
+    // Linked junctions can share a phase. A queue on a different arm only
+    // holds this green if it occupies the driver's actual route through it.
+    if(!paths){
+      paths=[signalPassage(line,driver,ahead,index,driver.lane)];
+      if(driver.merge)paths.push(signalPassage(line,driver,ahead,index,driver.merge.to));
     }
-    return edge.light?.control===control&&b.t>edge.light.t;
+    return paths.some(path=>path.some((p,i)=>i>0&&blocksLanePassage(path[i-1],p,driver,b)));
   });
 }
 function decide(sim,a){
@@ -438,7 +458,7 @@ function decide(sim,a){
       if(choice&&a.speed<.1&&distance>.1)choice.go=false;
       // A new green can start while a driver from the previous phase still
       // occupies the intersection. Leave its exit open from behind our bar.
-      if(distance>=-.03&&((state!=='green'&&!choice?.go)||crossingStillOccupied(line,near)))
+      if(distance>=-.03&&((state!=='green'&&!choice?.go)||crossingStillOccupied(line,near,a,ahead,i)))
         stopDistance=Math.min(stopDistance,distance-.7);
     }
     let stop=false;

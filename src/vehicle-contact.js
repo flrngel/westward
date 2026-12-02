@@ -29,6 +29,20 @@ function bodyGap(p,actor,body,normal,moving=ego){
   }
   return gap;
 }
+
+// Sweep the driver's full body along a short lane segment. Include a second
+// of motion for a road user still creeping out of the controlled area.
+export function blocksLanePassage(from,to,driver,other){
+  const moving=vehicleFootprint(driver.kind??'ego'),body=vehicleFootprint(other.kind??'ego');
+  if(!moving||!body)return false;
+  const dx=to[0]-from[0],dz=to[1]-from[1],distance=Math.hypot(dx,dz);
+  if(distance<.01)return false;
+  const travel=Math.max(0,other.speed);
+  const path={x:(from[0]+to[0])/2,z:(from[1]+to[1])/2,yaw:Math.atan2(dx,dz)};
+  const actor={x:other.x+Math.sin(other.yaw)*travel/2,z:other.z+Math.cos(other.yaw)*travel/2,yaw:other.yaw};
+  return bodyGap(path,actor,{width:body.width,length:body.length+travel},null,
+    {width:moving.width+.9,length:moving.length+distance+.9})<=0;
+}
 function approaching(previous,next,obstacleX,obstacleZ){
   const dx=next.x-previous.x,dz=next.z-previous.z;
   return (previous.x-obstacleX)*dx+(previous.z-obstacleZ)*dz< -eps;
