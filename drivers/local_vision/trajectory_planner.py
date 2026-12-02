@@ -395,6 +395,7 @@ class TrajectoryPlanner:
         taper_line = lane_end - 25.0 if lane_end is not None else None
         hazard = surround["cornerHazard"]
         occluded_sides = surround.get("occludedSides", {})
+        measured_walls = {side: value["stereoWall"] for side, value in occluded_sides.items() if "stereoWall" in value}
         junction = mapped_junction(route, grid)
         divider = () if crossing or (junction and abs(junction["distanceM"]) < 23) else opposing_divider(
             travel_lane, vectors["boundaries"]
@@ -596,8 +597,14 @@ class TrajectoryPlanner:
                 target = min(target, safe)
             if approaching_taper:
                 target = min(target, stop_speed(taper_line, speed))
+            walls = {}
             if occluded_sides and name != "yield":
-                target = math.copysign(min(abs(target), 1.15), target)
+                if name in (forward_name, "follow", "slow_for_traffic") and not shifting_lane and abs(speed) <= 3.5:
+                    walls = measured_walls
+                limit = min((wall["endM"] - 2.8) / 3 for wall in walls.values()) if walls else 1.15
+                if len(walls) < len(occluded_sides):
+                    limit = 1.15
+                target = math.copysign(min(abs(target), limit, 3.0), target)
 
             def lateral(z):
                 if name == "clear_rear" or straight_creep:
@@ -636,13 +643,18 @@ class TrajectoryPlanner:
                 x = 0 if reverse else lateral(z)
                 heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
                 path.append([t, x, z, heading])
-                if name != "yield" and abs(z) < 4.5:
-                    # A side camera filled down to its lowest ray gives only
-                    # an upper bound on clearance. Check front AND tail swing.
-                    extent = 0.99 * abs(math.cos(heading)) + 2.33 * abs(math.sin(heading))
-                    if ("left" in occluded_sides and x - extent < -1.05) or (
-                        "right" in occluded_sides and x + extent > 1.05
-                    ):
+                for side in (occluded_sides if name != "yield" else ()):
+                    sign = 1 if side == "right" else -1
+                    wall = walls.get(side)
+                    if wall is None and abs(z) >= 4.5:
+                        continue
+                    # Keep both bumpers inboard of the measured edge paint.
+                    # An unresolved clipped face retains the blind-side guard.
+                    slope = wall["slope"] if wall else 0
+                    bound = wall["paintM"] - 0.28 if wall else 1.05
+                    sn, cs = math.sin(heading), math.cos(heading)
+                    extent = 0.99 * abs(sign * cs + slope * sn) + 2.33 * abs(sign * sn - slope * cs)
+                    if sign * x - slope * z + extent > bound or (wall and z + 2.53 > wall["endM"]):
                         reason = "insufficient side clearance for steering"
                 if name == "yield" or reverse:
                     continue
@@ -652,6 +664,8 @@ class TrajectoryPlanner:
                               "occupied junction" if junction_first else
                               "occupied crosswalk" if crossing_first else "brake before stop line")
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
+                if walls and nose >= 2.8 and any(cell not in GROUND for cell in samples):
+                    reason = reason or "pavement beside wall unverified"
                 if name == "keep_right":
                     # Both bumpers must stay in this lane throughout the move.
                     for axle in (-2.33, 2.33):

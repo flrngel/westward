@@ -260,6 +260,7 @@ class SensorHarness:
             self.vectors["roadbeds"],
             lambda body: visible_through_body(self.ground, body),
             rear_panel=rear_panel,
+            markings=self.surface.markings,
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"], self.surface.markings)
         divider = None

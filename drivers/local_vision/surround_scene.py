@@ -12,6 +12,7 @@ from .front_objects import CLASSES
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, wheel_hubs, CAR
+from .side_clearance import measure_side_wall
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -506,7 +507,7 @@ class SurroundScene:
         self.covered_side = {"left": 0, "right": 0}
 
     def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=(), visible_floor=None,
-               rear_panel=None):
+               rear_panel=None, markings=()):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
@@ -525,6 +526,9 @@ class SurroundScene:
                     groundRangeUpperBoundM=round(clearance(nearest["p"]), 2),
                     bottomCoverage=nearest["lowerCoverage"],
                 )
+                wall = measure_side_wall(side, markings, nearest["color"], cameras, semantic, RIG)
+                if wall is not None:
+                    side_visibility[side]["stereoWall"] = wall
         rejected = {tuple(hit["box"]) for hit in hits if unsupported_wide_hit(hit, semantic)}
         groups = fuse([hit for hit in hits if hit["camera"] != "front-wide" or tuple(hit.get("box", ())) not in rejected])
         for group in groups:

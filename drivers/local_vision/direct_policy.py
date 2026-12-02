@@ -216,6 +216,16 @@ class SensorPolicy:
                     " The attempted lane change is blocked. Your original lane has a checked return path. "
                     "Decide whether to resume forward travel in that lane or wait for a conflict on the return path."
                 )
+        walls = {
+            side: round(v["stereoWall"]["faceM"] - 0.99, 2)
+            for side, v in scene["occludedSides"].items() if "stereoWall" in v
+        }
+        if walls:
+            inputs["road"]["wallClearanceFromBodyM"] = walls
+            query["maneuver"]["instructions"] += (
+                " Overlapping cameras measured the side wall beyond the lane edge. Follow a clear offered path "
+                "inside the stripe while checking traffic ahead."
+            )
         if "clear_rear" in allowed:
             query["maneuver"]["instructions"] += (
                 " The vehicle beside your rear bumper is stationary. The clear_rear path stays straight "
