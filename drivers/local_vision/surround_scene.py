@@ -201,6 +201,49 @@ def reprojection_match(a, b):
     return overlap / max(1.0, area + w * h - overlap)
 
 
+def refine_wide_roofs(boxes, semantic):
+    """Resolve a loose wide-angle roof against wheel-aligned detections at both longer focal lengths."""
+    projected = {}
+    for name, scale in (("front-main", 0.5), ("front-narrow", 1.0)):
+        outlines = []
+        for box, label, score in boxes[name]:
+            if label not in (2, 5, 7) or score < 0.32:
+                continue
+            x, y, w, h = np.asarray(box) * scale
+            if x < 2 or x + w > 318 or y < 2 or y + h > 178:
+                continue
+            p = ground_point(name, 320, x + w / 2, y + h)
+            if p is not None:
+                rect = project_detection(dict(camera=name, p=p, box=(x, y, w, h)), "front-wide")
+                if rect is not None:
+                    outlines.append(rect)
+        projected[name] = outlines
+    if not all(projected.values()):
+        return
+    for i, (box, label, score) in enumerate(boxes["front-wide"]):
+        x, y, w, h = np.asarray(box) / 2
+        if label not in (2, 5, 7) or not (8 < w < 36 and 9 < h < 32 and 1 < x < 319 - w and 1 < y < 178 - h):
+            continue
+        roofs = []
+        for outlines in projected.values():
+            matches = [
+                top for left, top, right, bottom in outlines
+                if abs(bottom - y - h) < 1.6 and y + 3 < top < y + 0.65 * h
+                and abs(left - x) < 0.30 * w and abs(right - x - w) < 0.30 * w
+                and 0.63 * w < right - left < 1.15 * w
+            ]
+            if len(matches) == 1:
+                roofs.extend(matches)
+        if len(roofs) != 2 or abs(roofs[0] - roofs[1]) > 1.4:
+            continue
+        roof = min(roofs)
+        # Retain visible wheels and the detector's horizontal extent. Two
+        # projections alone cannot distinguish a second overlapping vehicle.
+        patch = semantic["front-wide"][math.ceil(y):int(roof), math.ceil(x + 0.1 * w):int(x + 0.9 * w)]
+        if patch.size >= 18 and np.mean(patch < 11) >= 0.80:
+            boxes["front-wide"][i] = ([2 * x, 2 * roof, 2 * w, 2 * (y + h - roof)], label, score)
+
+
 def unsupported_wide_hit(hit, semantic):
     # The wide lens may fit a handful of distant pixels to traffic. Check the
     # same patch at higher magnification before assigning a near-field range.

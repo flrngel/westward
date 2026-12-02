@@ -7,7 +7,7 @@ import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
-from .surround_scene import RIG, ground_point
+from .surround_scene import RIG, ground_point, refine_wide_roofs
 from .lane_paint import camera_markings
 from .vehicle_masks import refine_vehicles
 
@@ -298,6 +298,7 @@ class RoadSurface:
             grid[valid] = observation[valid]
             texture[valid] = rgb[v[valid], u[valid]]
             confidence[valid] = score[valid]
+        refine_wide_roofs(self.boxes, self.semantic)
         grid[(np.abs(XX) < 1.0) & (np.abs(ZZ) < 2.35)] = UNKNOWN
         refine_curb(grid, texture)
         yellow = (grid == YELLOW).astype(np.uint8)
