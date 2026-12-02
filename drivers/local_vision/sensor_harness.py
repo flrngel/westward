@@ -179,6 +179,13 @@ class RouteEstimate:
         )
 
 
+def camera_views(jpeg):
+    sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    if sheet is None or sheet.shape[:2] != (540, 1280):
+        raise ValueError("Incomplete synchronized eight-camera observation")
+    return {name: sheet[y : y + h, x : x + w] for name, (x, y, w, h) in CAMERA_TILES.items()}
+
+
 class SensorHarness:
     def __init__(self, itinerary):
         self.route = RouteEstimate(itinerary)
@@ -205,10 +212,7 @@ class SensorHarness:
                 self.time += DT
             self.started = True
         bus = samples[-1]
-        sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
-        if sheet is None or sheet.shape[:2] != (540, 1280):
-            raise ValueError("Incomplete synchronized eight-camera observation")
-        cameras = {name: sheet[y : y + h, x : x + w] for name, (x, y, w, h) in CAMERA_TILES.items()}
+        cameras = camera_views(jpeg)
         self.cameras = cameras
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]

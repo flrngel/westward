@@ -62,12 +62,32 @@ def restore(page, harness, parts, check_memory):
     return frame, hold, recent, planner_state
 
 
+def signal_history_start(source, stop):
+    """Keep the last 150 m of wheel travel, including any wait at the stop bar."""
+    tail = deque()
+    distance = 0.0
+    with source.with_suffix(".jsonl").open() as log:
+        for line in log:
+            row = json.loads(line)
+            frame = row["observationFrame"]
+            if frame >= stop:
+                break
+            distance += sum(abs(sample["wheelSpeedMps"]) for sample in row["samples"]) / 60
+            tail.append((frame, distance))
+            while len(tail) > 1 and distance - tail[1][1] > 150:
+                tail.popleft()
+    return tail[0][0] if tail else stop
+
+
 def branch_from(page, harness, source, stop, check_memory):
-    """Replay accepted physics, integrate onboard odometry and warm new perception for 3 s.
+    """Replay accepted physics, rebuild the camera's approach-light history and warm object tracks.
 
     A policy comparison starts new track identities. It never copies the
     archived policy's scene or choices into the replacement model.
     """
+    from drivers.local_vision.sensor_harness import camera_views
+
+    approach = signal_history_start(source, stop)
     batch = []
     frame = 0
     with source.with_suffix(".jsonl").open() as log, ZipFile(source.with_suffix(".inputs.zip")) as archive:
@@ -79,10 +99,11 @@ def branch_from(page, harness, source, stop, check_memory):
             s = row["operator"]
             if row["observationFrame"] != frame or s["frame"] > stop:
                 raise ValueError(f"Invalid branch boundary at {frame}")
-            if frame >= stop - 180:
+            if frame >= min(approach, stop - 180):
                 image = archive.read(f"{frame:07}.jpg")
                 if hashlib.sha256(image).hexdigest() != row["inputSHA256"]:
                     raise ValueError("Branch image mismatch")
+            if frame >= stop - 180:
                 harness.observe(image, row["samples"])
             else:
                 for sample in row["samples"]:
@@ -90,7 +111,12 @@ def branch_from(page, harness, source, stop, check_memory):
                         harness.route.integrate(sample)
                         harness.time += 1 / 60
                     harness.started = True
-                harness.route.observe(row["samples"][-1]["wheelSpeedMps"])
+                speed = row["samples"][-1]["wheelSpeedMps"]
+                harness.route.observe(speed)
+                if frame >= approach:
+                    # A far-side head can be clipped for an entire red phase.
+                    # Reacquire its position from the original approach RGB.
+                    harness.signals.update(camera_views(image), harness.route, harness.time, speed)
             batch.append(
                 dict(
                     start=frame,
