@@ -33,6 +33,7 @@ DESCRIPTIONS = {
     "change_right": "Enter the verified adjacent right lane to pass slow traffic or rejoin the navigation lane.",
     "abort_change": "A gap closed during the merge. Settle back into the lane you still occupy.",
     "follow": "Match a lead road user's pace and preserve stopping distance.",
+    "slow_for_traffic": "Continue in your lane at the reduced speed that leaves space for the predicted traffic.",
     "creep": "Advance slowly to improve visibility while keeping room to stop.",
     "clear_rear": "Advance straight at walking speed to open clearance from the stationary vehicle beside the rear bumper.",
     "ease_left": "Move gently left within the current lane to give right-side traffic space.",
@@ -522,7 +523,10 @@ class TrajectoryPlanner:
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
+        reduced_speed_found = False
         for name, target, offset in choices:
+            if name == "slow_for_traffic" and reduced_speed_found:
+                continue
             reason = None
             collision = None
             flanks = set()
@@ -576,6 +580,11 @@ class TrajectoryPlanner:
                 if stop_line is not None and not reverse:
                     step_target = min(step_target, stop_speed(stop_line - d, v), signal_speed_after_step(stop_line - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
+                if name == "slow_for_traffic":
+                    # The actual pedal controller eases off braking as it
+                    # approaches the requested speed. Include this travel.
+                    accel = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.2 * (step_target - v)))
+                    vnew = v + dt * accel
                 d += (v + vnew) * dt / 2
                 v = vnew
                 z = -min(reverse_room, d) if reverse else d
@@ -691,6 +700,17 @@ class TrajectoryPlanner:
                         for z in np.arange(-2.33, -2.33 - reverse_room - 0.16, -0.15)
                     ):
                         reason = "crosswalk behind car"
+            if (name == "proceed" and collision and collision["timeS"] > 1 and target > 3.0
+                    and not (block or crossing or controlled or shifting_lane or occluded_sides)):
+                # A conflict at cruising speed need not require a full stop.
+                # Test slower arrivals using the same pavement and actor checks.
+                reachable = min(target, abs(speed) + 3 * DRIVE_ACCEL)
+                choices.extend(("slow_for_traffic", reachable * fraction, 0.0)
+                               for fraction in (0.8, 0.55, 0.35) if reachable * fraction > 1.6)
+            if name == "slow_for_traffic":
+                if reason:
+                    continue
+                reduced_speed_found = True
             proposals.append(
                 dict(
                     name=name,
@@ -735,7 +755,8 @@ class TrajectoryPlanner:
         if not rule and forward["conflict"]:
             blocking_id = forward["conflict"]["actor"]
             road_user = next(a["kind"] for a in actors if a["id"] == blocking_id)
-            rule = f"{road_user} conflicts with the forward path"
+            rule = (f"slow for predicted {road_user} movement" if reduced_speed_found else
+                    f"{road_user} conflicts with the forward path")
         if block and any(p["allowed"] and block["id"] in p["verifiedFlanks"] for p in proposals):
             rule = "visible lane space beside stationary vehicle"
         # The car-following envelope has already clamped longitudinal speed.
