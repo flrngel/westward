@@ -26,6 +26,7 @@ STOP_CENTER_M = 3.0
 DESCRIPTIONS = {
     "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
     "approach_stop": "Roll toward the stop line and progressively brake, leaving the front bumper behind it.",
+    "approach_crosswalk": "Approach the occupied crossing at the offered braking speed and stop before the stripes.",
     "change_left": "Enter the verified adjacent left lane to pass slow traffic or rejoin the navigation lane.",
     "change_right": "Enter the verified adjacent right lane to pass slow traffic or rejoin the navigation lane.",
     "abort_change": "A gap closed during the merge. Settle back into the lane you still occupy.",
@@ -55,6 +56,36 @@ def signal_speed_after_step(line_distance, speed, dt):
 
 def xy(center, offset, distance):
     return [round(float(center + offset * min(1.0, max(0.0, distance / 5))), 2), round(float(distance), 2)]
+
+
+def crossing_priority(actor, lane, crossing):
+    if actor["relation"] != "in crosswalk":
+        return False
+    x, z = actor["at"]
+    center, left, right = path_axes(lane, z)
+    side = x - center
+    margin = (right - center if side >= 0 else center - left) + 0.55
+    if abs(side) <= margin:
+        return True
+    positions = [px - path_axes(lane, pz)[0] for px, pz in actor["forecast"]]
+    if any(
+        crossing["nearM"] - 1 <= pz <= crossing["farM"] + 1 and (abs(p) <= margin or p * side < 0)
+        for p, (_, pz) in zip(positions, actor["forecast"])
+    ):
+        return True
+    # Include the adjacent lane for a waiting or approaching pedestrian.
+    # A cyclist travelling along a neighbouring lane is still checked by the
+    # timed footprint forecast for each path.
+    adjacent = abs(side) <= margin - 0.55 + (right - left)
+    if not adjacent:
+        return False
+    if not positions:
+        return True
+    dx = positions[0] - side
+    dz = actor["forecast"][0][1] - z
+    if abs(dz) > 1.0 and abs(dx) < abs(dz) * 0.25:
+        return False
+    return dx * math.copysign(1, side) <= 0.10
 
 
 def visible_flanks(path, actors, grid):
@@ -256,6 +287,14 @@ class TrajectoryPlanner:
         line = light["mappedLineM"]
         controlled = line is not None and line <= 65 and not light["committed"]
         stop_required = controlled and light["aspect"] != "green" and not light.get("continueOnAmber")
+        crossing_line = (
+            crossing["nearM"] if crossing and any(crossing_priority(a, travel_lane, crossing) for a in actors)
+            else None
+        )
+        stop_line = line if stop_required else None
+        crossing_first = crossing_line is not None and (stop_line is None or crossing_line < stop_line)
+        if crossing_first:
+            stop_line = crossing_line
         conflict = block is not None and abs(speed) < 0.35
         if conflict and self.blocked_since is None:
             self.blocked_since = now
@@ -268,12 +307,12 @@ class TrajectoryPlanner:
         cap = max(0, nav["curveSpeedMph"] * MPS_PER_MPH)
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
         rule = None
-        if stop_required:
-            signal_cap = stop_speed(line, speed)
+        if stop_line is not None:
+            signal_cap = stop_speed(stop_line, speed)
             if signal_cap <= safe:
                 safe = signal_cap
                 rule = (
-                    "stop at " + light["aspect"] + " signal"
+                    "yield at crosswalk" if crossing_first else "stop at " + light["aspect"] + " signal"
                     if light["associated"]
                     else "approach mapped stop line until signal is verified"
                 )
@@ -281,8 +320,6 @@ class TrajectoryPlanner:
             safe = 0.0
         if block:
             rule = "yield to " + block["kind"] + " " + block["relation"]
-        if not rule and any(a["relation"] == "in crosswalk" for a in actors):
-            rule = "yield at crosswalk"
         rear = [a for a in actors if -10 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9]
         if any(-4.5 < a["at"][1] < 0 and abs(a["at"][0]) < 2.7 for a in actors):
             self.last_rear_corner = now
@@ -314,6 +351,8 @@ class TrajectoryPlanner:
         # The same goal (stop at the bar) applies at 50 m and 5 m. Renaming
         # the distant approach "proceed" made D1 stop at the current position.
         forward_name = "approach_stop" if stop_required and not light["clearingIntersection"] else "proceed"
+        if crossing_first:
+            forward_name = "approach_crosswalk"
         choices = [("yield", 0.0, 0.0), (forward_name, cap, 0.0), ("creep", min(1.25, cap), 0.0)]
         if self.change_from is None and abs(speed) <= 1.25 and any(
             opening_rear_clearance(a, [(1.0, 0, 0.8, 0)]) for a in actors
@@ -382,7 +421,7 @@ class TrajectoryPlanner:
                 if entering:
                     reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
                 target = min(target, 3.4)
-                if stop_required or returning:
+                if stop_line is not None or returning:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
                 target = min(target, safe)
@@ -409,8 +448,8 @@ class TrajectoryPlanner:
                 if gap is not None and not reverse and not shifting_lane:
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
-                if stop_required and not reverse:
-                    step_target = min(step_target, stop_speed(line - d, v), signal_speed_after_step(line - d, v, dt))
+                if stop_line is not None and not reverse:
+                    step_target = min(step_target, stop_speed(stop_line - d, v), signal_speed_after_step(stop_line - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
                 d += (v + vnew) * dt / 2
                 v = vnew
@@ -430,8 +469,8 @@ class TrajectoryPlanner:
                 if name == "yield" or reverse:
                     continue
                 nose = z + 2.33
-                if stop_required and nose > line:
-                    reason = "brake before stop line"
+                if stop_line is not None and nose > stop_line:
+                    reason = "occupied crosswalk" if crossing_first else "brake before stop line"
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
                     reason = reason or "boundary in swept path"
@@ -464,8 +503,6 @@ class TrajectoryPlanner:
                     enters_nose = abs(corner_x) < 1.40 and corner_z > 1.2
                     if target > 1.25 or enters_nose or block["relation"] == "crossing path":
                         reason = "front corner occupied"
-                if not reverse and rule == "yield at crosswalk":
-                    reason = "occupied crosswalk"
                 if not reverse and target < 0.12:
                     reason = reason or rule or "standing queue"
                 if nav["crossTrackM"] > 6 or nav["aheadM"] <= 0.1:
@@ -583,6 +620,7 @@ class TrajectoryPlanner:
             junction=junction,
             crosswalk=crossing,
             signal=light,
+            stopPositionM=stop_line,
             actors=actors,
             rule=rule,
             blockedForS=round(wait, 1),

@@ -103,6 +103,7 @@ class SensorPolicy:
                 "clearingIntersection": signal["clearingIntersection"],
                 "continueOnAmber": signal["continueOnAmber"],
                 "visibleCrosswalk": bool(scene["crosswalk"]),
+                "plannedStopLineAheadM": scene["stopPositionM"],
                 "constraint": scene["rule"],
                 "occludedSides": list(scene["occludedSides"]),
             },
@@ -180,6 +181,13 @@ class SensorPolicy:
                 "Choose where to stop. The planned stopping position is ahead at the bar. If the approach "
                 "is open, advance toward that position. Stop here immediately if a road user blocks the approach."
             )
+        if "approach_crosswalk" in allowed:
+            remaining = max(0.0, scene["stopPositionM"] - 3.0)
+            criteria["approach_crosswalk"] = f"Approach the occupied crossing and stop {remaining:.1f} m ahead."
+            query["maneuver"]["instructions"] += (
+                " Wait behind the crossing for a road user with priority. If its stopping position is still ahead "
+                "and your approach is clear, close the distance at the offered braking speed."
+            )
         if len(allowed) == 1:
             query = {
                 "priority": {
@@ -220,11 +228,8 @@ class SensorPolicy:
                 p["conflict"] and p["conflict"]["timeS"] <= 1 for p in scene["plans"] if p["name"] == "proceed"
             )
             acceleration = -8.5 if imminent else -SERVICE_DECEL
-        line = signal["mappedLineM"]
-        if (
-            wanted == "D" and speed > 0 and line is not None and line <= 65
-            and not signal["committed"] and signal["aspect"] != "green" and not signal["continueOnAmber"]
-        ):
+        line = scene["stopPositionM"]
+        if wanted == "D" and speed > 0 and line is not None:
             # Tracking a falling speed target with proportional feedback leaves
             # a speed error throughout braking. Apply the deceleration needed to
             # preserve the stop-line envelope during this actual pedal interval.
