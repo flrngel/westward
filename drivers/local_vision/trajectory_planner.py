@@ -413,6 +413,11 @@ class TrajectoryPlanner:
             change = name in self.lane_changes
             aim = lane_offset(options, self.lane_changes[name], 22) if change else bias
             shifting_lane = change or self.change_from is not None
+            # If an opaque flank hides the side gap, the normal lane-follow
+            # correction may sweep a bumper towards it. Keep an independent
+            # straight crawl when the rack is centred and the full car fits.
+            straight_creep = (name == "creep" and bool(occluded_sides) and not shifting_lane
+                              and abs(speed) <= 1.25 and abs(vehicle["rackDeg"]) <= 1.0)
             if shifting_lane and not reverse and name != "yield":
                 # Check entry into a new lane. Recentering within a lane the
                 # ego already occupies is still swept against every actor below.
@@ -429,7 +434,7 @@ class TrajectoryPlanner:
                 target = math.copysign(min(abs(target), 1.15), target)
 
             def lateral(z):
-                if name == "clear_rear":
+                if name == "clear_rear" or straight_creep:
                     return 0.0
                 if change:
                     return approach_x(lane, z, aim + offset, speed)
@@ -472,6 +477,16 @@ class TrajectoryPlanner:
                 if stop_line is not None and nose > stop_line:
                     reason = "occupied crosswalk" if crossing_first else "brake before stop line"
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
+                if straight_creep:
+                    _, nose_left, nose_right = path_axes(travel_lane, nose)
+                    _, tail_left, tail_right = path_axes(travel_lane, z - 2.33)
+                    if min(-left, right, -nose_left, nose_right, -tail_left, tail_right) < 1.03:
+                        reason = reason or "straight crawl leaves lane"
+                    # The windshield cannot see the ground under the bumper.
+                    # Verify both tire tracks from the first observable strip.
+                    visible = [cell_at(grid, w, max(2.8, nose)) for w in (-0.88, 0, 0.88)]
+                    if any(cell not in GROUND or cell == YELLOW for cell in visible):
+                        reason = reason or "straight crawl lacks visible pavement"
                 if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
                     reason = reason or "boundary in swept path"
                 if (offset or name == "clear_rear") and (x - 0.98 < left or x + 0.98 > right):
