@@ -189,7 +189,7 @@ class TrajectoryPlanner:
         light = vision["signal"]
         line = light["mappedLineM"]
         controlled = line is not None and line <= 65 and not light["committed"]
-        stop_required = controlled and light["aspect"] != "green"
+        stop_required = controlled and light["aspect"] != "green" and not light.get("continueOnAmber")
         conflict = block is not None and abs(speed) < 0.35
         if conflict and self.blocked_since is None:
             self.blocked_since = now
@@ -257,7 +257,10 @@ class TrajectoryPlanner:
             a["kind"] in ("car", "truck", "bus") and a["ageS"] <= 0.21 and a["relation"] == "ahead in lane"
             for a in actors
         )
-        self.slow_lead_since = (now if self.slow_lead_since is None else self.slow_lead_since) if slow_lead else None
+        if not slow_lead:
+            self.slow_lead_since = None
+        elif self.slow_lead_since is None:
+            self.slow_lead_since = now
         need_gap = self.slow_lead_since is not None and now - self.slow_lead_since >= 1.0
         room_to_change = (
             not crossing

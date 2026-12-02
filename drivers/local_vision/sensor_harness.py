@@ -231,7 +231,9 @@ class SensorHarness:
                 if not matched:
                     # A tiny wide-lens motor box rejected by surround fusion
                     # must not independently create a lead for cruise/merging.
-                    if view == "front-wide" and obj["kind"] in ("car", "truck", "bus") and obj["imageBox"][3] < 15:
+                    if view == "front-wide" and obj["kind"] in ("car", "truck", "bus") and (
+                        obj["imageBox"][3] < 15 or tuple(obj["imageBox"]) in surround["rejectedWideBoxes"]
+                    ):
                         obj["inPath"] = False
                     continue
                 if "body" not in matched:

@@ -199,18 +199,19 @@ def unsupported_wide_hit(hit, semantic):
     # same patch at higher magnification before assigning a near-field range.
     if not semantic or hit["camera"] != "front-wide" or hit["kind"] not in VEHICLES:
         return False
-    if hit["box"][2] > 20 or hit["box"][3] > 15:
-        return False
+    x, y, width, height = hit["box"]
+    interior = {**hit, "box": [x + 0.18 * width, y + 0.20 * height, 0.64 * width, 0.65 * height]}
     for name in ("front-main", "front-narrow"):
-        p = project_detection(hit, name)
+        p = project_detection(interior, name)
         if p is None or p[0] < 2 or p[1] < 2 or p[2] > 318 or p[3] > 178:
             return False
         x, y, right, bottom = p
-        crop = semantic[name][
-            int(y + 0.2 * (bottom - y)) : int(bottom - 0.15 * (bottom - y)),
-            int(x + 0.18 * (right - x)) : int(right - 0.18 * (right - x)),
-        ]
-        if crop.size < 48 or np.mean(np.isin(crop, [0, 1, 2, 8, 10])) < 0.90:
+        crop = semantic[name][int(y):int(bottom), int(x):int(right)]
+        if (
+            crop.size < 48
+            or np.mean(np.isin(crop, [0, 1, 2, 8, 10])) < 0.90
+            or np.mean((crop >= 13) & (crop <= 16)) > 0.05
+        ):
             return False
     return True
 
@@ -373,10 +374,10 @@ def measured_velocity(history, body, heading, road_axis):
     """Measure motion from matched centres, or contacts in a common camera."""
     centered = [h for h in history if h[2] is not None]
     use_centres = len(centered) >= 3 and centered[-1][0] - centered[0][0] >= 0.39
-    points = centered if use_centres else history
+    points = centered if use_centres else list(history)
     slopes = []
     for i, (t, point, center, views) in enumerate(points):
-        for then, old_point, old_center, old_views in list(points)[:i]:
+        for then, old_point, old_center, old_views in points[:i]:
             if t - then < 0.39:
                 continue
             if use_centres:
@@ -427,7 +428,8 @@ class SurroundScene:
                     groundRangeUpperBoundM=round(clearance(nearest["p"]), 2),
                     bottomCoverage=nearest["lowerCoverage"],
                 )
-        groups = fuse([hit for hit in hits if not unsupported_wide_hit(hit, semantic)])
+        rejected = {tuple(hit["box"]) for hit in hits if unsupported_wide_hit(hit, semantic)}
+        groups = fuse([hit for hit in hits if hit["camera"] != "front-wide" or tuple(hit.get("box", ())) not in rejected])
         for group in groups:
             if vegetation_in_other_lenses(group, semantic, RIG):
                 # Preserve the observed obstruction for path checks, without
@@ -746,5 +748,6 @@ class SurroundScene:
         if hazard and all(r["id"] != hazard["id"] for r in output):
             output[-1] = next(r for r in rows if r["id"] == hazard["id"])
         return dict(
-            tracks=output, trackedCount=len(rows), cornerHazard=hazard, occludedSides=side_visibility
+            tracks=output, trackedCount=len(rows), cornerHazard=hazard, occludedSides=side_visibility,
+            rejectedWideBoxes=sorted(rejected),
         )

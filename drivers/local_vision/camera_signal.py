@@ -105,6 +105,7 @@ class SignalReconstruction:
         self.line_station = self.last_aspect = None
         self.seen_at = -math.inf
         self.committed = False
+        self.late_amber = False
         self.clear_until = -math.inf
 
     def update(self, cameras, route, now, speed):
@@ -114,6 +115,7 @@ class SignalReconstruction:
         i = bisect.bisect_left(route.lights, route.station - 3)
         station = route.lights[i] if i < len(route.lights) else None
         if station != self.line_station:
+            self.late_amber = False
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
                 None,
@@ -131,6 +133,7 @@ class SignalReconstruction:
             lineStationM=station,
             source="no matching housing",
             committed=False,
+            continueOnAmber=False,
             clearingIntersection=bool(route.station < self.clear_until),
         )
         if distance is None or distance > 110:
@@ -158,6 +161,7 @@ class SignalReconstruction:
             head["onApproach"] = bool(aligned)
             if aligned:
                 matching.append(head)
+        previous_green = self.last_aspect == "green" and now - self.seen_at <= 0.45
         colors = {h["aspect"] for h in matching}
         if len(colors) == 1 and "unknown" not in colors:
             phase = next(iter(colors))
@@ -168,7 +172,16 @@ class SignalReconstruction:
             scene["source"] = "conflicting housings"
         elif self.last_aspect in ("red", "amber") and now - self.seen_at <= 1.0:
             scene.update(aspect=self.last_aspect, associated=True, source="recent stop indication")
-        if distance < 0 and speed > 0.4 and scene["observed"] == "green" and not self.committed:
+        bumper_gap = distance - 2.33
+        if scene["observed"] != "amber" or speed <= 0.4:
+            self.late_amber = False
+        elif previous_green and speed > 2:
+            # Only a witnessed transition can open this option. Allow enough
+            # time to reach the bar on amber even if the first reading was late.
+            self.late_amber = bool(bumper_gap < min(1.6 * speed, 0.2 * speed + speed**2 / (2 * 3.2)))
+        scene["continueOnAmber"] = self.late_amber
+        permitted = scene["observed"] == "green" or self.late_amber
+        if bumper_gap <= 0 and speed > 0.4 and permitted and not self.committed:
             self.committed = True
             # Keep the crossing context until the rear clears the far-side light.
             # The next stop line retains its own independent stopping envelope.

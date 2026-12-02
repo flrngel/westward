@@ -101,6 +101,7 @@ class SensorPolicy:
                 ],
                 "stopLineAheadM": signal["mappedLineM"],
                 "clearingIntersection": signal["clearingIntersection"],
+                "continueOnAmber": signal["continueOnAmber"],
                 "visibleCrosswalk": bool(scene["crosswalk"]),
                 "constraint": scene["rule"],
                 "occludedSides": list(scene["occludedSides"]),
@@ -134,9 +135,14 @@ class SensorPolicy:
         texture = self.harness.surface.texture
         view = Image.fromarray(draw_scene(grid, scene, texture=texture))
         media.paste(view.resize((240, 360), Image.Resampling.BILINEAR), (624, 0))
-        if signal["clearingIntersection"]:
+        if signal["continueOnAmber"]:
             signal_instruction = (
-                "You have entered on green. Continue clearing the junction on a feasible "
+                "Green just changed to amber inside the measured braking distance. "
+                "Continue through on a feasible path when it is clear of road users."
+            )
+        elif signal["clearingIntersection"]:
+            signal_instruction = (
+                "Your front bumper entered with a permissive signal. Continue clearing the junction on a feasible "
                 "path. The next stop line is a separate approach. Yield to a road user in your path."
             )
         elif signal["mappedLineM"] is not None and (signal["associated"] or signal["mappedLineM"] <= 18):
