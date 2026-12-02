@@ -714,7 +714,19 @@ class TrajectoryPlanner:
                     flanks.update(rear_flanks)
                     relevant = [a for a in relevant if a["id"] not in rear_flanks]
                 steady = not reverse and not shifting_lane and offset == 0
-                collision = forecast_intersection(path, relevant, rear_approaches=rear_approaches if steady else None)
+                occupied_path = path
+                if shifting_lane and not reverse and v > 0:
+                    # Reserve stopping distance beyond the final reachable
+                    # pose against the last available traffic forecast.
+                    stopping = v * v / (2 * SERVICE_DECEL)
+                    steps = math.ceil(stopping / 0.3)
+                    occupied_path = path.copy()
+                    for step in range(1, steps + 1):
+                        z = d + stopping * step / steps
+                        x = lateral(z)
+                        angle = math.atan2(lateral(z + 0.5) - x, 0.5)
+                        occupied_path.append((path[-1][0], x, z, angle))
+                collision = forecast_intersection(occupied_path, relevant, rear_approaches=rear_approaches if steady else None)
                 if collision:
                     reason = "path occupied"
                 if not reverse and block and block["id"] not in flanks and not reason:

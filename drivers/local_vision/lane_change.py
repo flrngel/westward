@@ -53,8 +53,12 @@ def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, ad
         tangent = math.atan2(approach_x(lane, z + 0.5, offset + adjustment, speed) - x, 0.5)
         if any(cell_at(grid, x + dx, z) in (WALK, YELLOW) for dx in (-0.92, 0, 0.92)):
             return "protected lane boundary"
-        sweep.append([min(3.0, z / max(2.0, speed)), x, z, tangent])
-    if forecast_intersection(sweep, actors):
+        sweep.append([3.0, x, z, tangent])
+    # A parked obstruction can block the complete spatial maneuver. A moving
+    # actor occupies a location at a particular time; the planner checks it
+    # against the actual acceleration-limited trajectory and its braking room.
+    stationary = [a for a in actors if all(math.dist(a["at"], p) <= 0.35 for p in a["forecast"])]
+    if stationary and forecast_intersection(sweep, stationary):
         return "lane change path occupied"
     return None
 
