@@ -11,7 +11,7 @@ import numpy as np
 from .front_objects import CLASSES
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
-from .wheel_geometry import axle_body, bus_hubs
+from .wheel_geometry import axle_body, bus_hubs, wheel_hubs, CAR
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -534,9 +534,10 @@ class SurroundScene:
         lamps = lamp_components(cameras)
         directions = body_line_directions(cameras, semantic, RIG, detections) if semantic else None
         hubs = None
+        car_hubs = None
 
         def measured_body(kind, point, boxes):
-            nonlocal hubs
+            nonlocal hubs, car_hubs
             if kind in ("bus", "truck") and len(boxes) >= 2 and np.linalg.norm(point) < 13 and any(
                 name.startswith("front-") and (x < 3 or x + w > 317) and h > 45
                 for name, ((x, y, w, h), _) in boxes.items()
@@ -548,6 +549,16 @@ class SurroundScene:
                     return measured
             arguments = (kind, point, boxes, RIG, semantic, road_heading(point, roadbeds), lamps, directions)
             body = fit_body(*arguments)
+            if (kind == "car" and body and np.linalg.norm(point) < 12 and len(boxes) >= 2
+                    and any(name.startswith("front-") and (x < 3 or x+w > 317) and h > 30
+                            for name, ((x, y, w, h), _) in boxes.items())):
+                # A clipped front bumper and its wider side profile can also
+                # fit a transverse cuboid. The two visible axles resolve it.
+                if car_hubs is None:
+                    car_hubs = wheel_hubs(cameras, RIG, ground_point, CAR)
+                measured = axle_body(car_hubs, boxes, body_image_box, CAR)
+                if measured:
+                    return measured
             if (not semantic or len(boxes) < 3 or np.linalg.norm(point) > 12
                     or (body and body["worstViewIoU"] >= 0.74 and body["boxIoU"] >= 0.78)):
                 return body

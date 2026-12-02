@@ -1,4 +1,4 @@
-"""Estimate a passing bus's footprint when different lenses see its two wheels."""
+"""Fit a passing vehicle to two visible wheel hubs and its camera silhouettes."""
 
 import math
 from itertools import combinations
@@ -18,7 +18,19 @@ class Hub(NamedTuple):
     paint: np.ndarray
 
 
-def bus_hubs(cameras, rig, ground_point):
+class WheelProfile(NamedTuple):
+    hub_height: float
+    rim_range: tuple
+    wheelbase_range: tuple
+    width: float
+    roof_height: float
+
+
+BUS = WheelProfile(0.48, (0.42, 0.88), (5.2, 8.3), 2.5, 3.15)
+CAR = WheelProfile(0.33, (0.25, 0.61), (2.25, 3.35), 1.85, 1.55)
+
+
+def wheel_hubs(cameras, rig, ground_point, profile):
     hubs = []
     for name, image in cameras.items():
         image = cv2.resize(image, (320, 180))
@@ -39,7 +51,7 @@ def bus_hubs(cameras, rig, ground_point):
             x, y, w, h = cv2.boundingRect(contour)
             if not (
                 w >= 3
-                and 5 <= h <= 70
+                and (4 if profile == CAR else 5) <= h <= 70
                 and 0.15 <= w / h <= 1.4
                 and y + h < 180
                 and y + h / 2 > 60
@@ -59,13 +71,13 @@ def bus_hubs(cameras, rig, ground_point):
                 continue
             if gray[max(0, y - 1) : y + h + 1, max(0, x - 1) : x + w + 1].min() > 34:
                 continue
-            point = ground_point(name, 320, u, v, height=0.48)
+            point = ground_point(name, 320, u, v, height=profile.hub_height)
             if point is None or np.linalg.norm(point - mount) > 16:
                 continue
             depth = (point - mount) @ forward * math.cos(pitch) + (
-                0.48 - spec["position"][1]
+                profile.hub_height - spec["position"][1]
             ) * math.sin(pitch)
-            if not 0.42 < h * depth / focal < 0.88:
+            if not profile.rim_range[0] < h * depth / focal < profile.rim_range[1]:
                 continue
             # Compare paint above the wheel arches as well as the enclosed rims.
             patch = image[
@@ -89,7 +101,11 @@ def bus_hubs(cameras, rig, ground_point):
     return hubs
 
 
-def axle_body(hubs, boxes, project_box):
+def bus_hubs(cameras, rig, ground_point):
+    return wheel_hubs(cameras, rig, ground_point, BUS)
+
+
+def axle_body(hubs, boxes, project_box, profile=BUS):
     def in_detection(hub):
         if hub.camera not in boxes:
             return False
@@ -99,15 +115,18 @@ def axle_body(hubs, boxes, project_box):
 
     best = None
     for a, b in combinations(hubs, 2):
-        if math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (
-            in_detection(a) or in_detection(b)
-        ):
+        if profile == CAR:
+            # Adjacent passenger cars can fill the same camera. Both actual
+            # axles must fall in this vehicle's associated detections.
+            if not (in_detection(a) and in_detection(b)) or len(boxes) < 2:
+                continue
+        elif math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (in_detection(a) or in_detection(b)):
             continue
         if np.max(abs(a.color - b.color)) > 26 or np.max(abs(a.paint - b.paint)) > 42:
             continue
         delta = b.position - a.position
         wheelbase = np.linalg.norm(delta)
-        if not 5.2 <= wheelbase <= 8.3:
+        if not profile.wheelbase_range[0] <= wheelbase <= profile.wheelbase_range[1]:
             continue
         axis = delta / wheelbase
         normal = np.array([axis[1], -axis[0]])
@@ -116,13 +135,13 @@ def axle_body(hubs, boxes, project_box):
         if side_a * side_b <= 0 or min(abs(side_a), abs(side_b)) < 0.65:
             continue
         # The visible wheels lie on the nearest side of the vehicle.
-        center = middle - np.sign(side_a) * 1.25 * normal
+        center = middle - np.sign(side_a) * (profile.width / 2) * normal
         body = dict(
             center=np.round(center, 2).tolist(),
             axisDeg=round(math.degrees(math.atan2(*axis)) % 180, 1),
             lengthM=round(float(wheelbase / 0.59), 2),
-            widthM=2.5,
-            heightM=3.15,
+            widthM=profile.width,
+            heightM=profile.roof_height,
             roadHeightRelativeM=0.0,
             source="camera boxes and two wheel hubs",
             wheelViews=[a.camera, b.camera],
@@ -142,7 +161,8 @@ def axle_body(hubs, boxes, project_box):
             )
         if (
             len(scores) == len(boxes)
-            and min(scores) >= 0.77
+            and min(scores) >= (0.68 if profile == CAR else 0.77)
+            and (profile != CAR or max(scores) >= 0.80)
             and (best is None or min(scores) > best["worstViewIoU"])
         ):
             best = dict(
