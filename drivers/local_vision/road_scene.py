@@ -232,6 +232,46 @@ def refine_curb(grid, texture):
     grid[connected(road, walk & (road_like > 6 * walk_like + 0.004), 4)] = ROAD
 
 
+def exclude_unconfirmed_pavement(grid, texture):
+    """Suppress broad shoulder returns whose material disagrees with the visible driving lane."""
+    road = np.isin(grid, GROUND)
+    plain = grid == ROAD
+    in_lane = np.abs(XX) < 0.95
+    near = plain & in_lane & (np.abs(ZZ) > 2.5) & (np.abs(ZZ) < 12)
+    if near.sum() < 20:
+        return
+    lab = cv2.cvtColor(texture, cv2.COLOR_RGB2LAB).astype(np.float32)
+    sample = lab[near]
+    bins = np.array([8, 4, 4], np.float32)
+    scales = np.array([20, 6, 6], np.float32)
+    colors, counts = np.unique((sample // bins).astype(int), axis=0, return_counts=True)
+    colors = colors[counts >= max(3, len(sample) * 0.035)]
+    if not len(colors):
+        return
+    difference = np.full(grid.shape, np.inf, np.float32)
+    for color in colors:
+        delta = (lab - (color.astype(np.float32) + 0.5) * bins) / scales
+        np.minimum(difference, np.sum(delta ** 2, axis=2), out=difference)
+    # A whole lane may enter sunlight, shade, or concrete at an intersection.
+    # Its visible centre provides an independent reference at that distance.
+    for start in (-10, 2, 8, 14, 20, 26):
+        band = (ZZ >= start) & (ZZ < start + 6)
+        samples = lab[plain & in_lane & band]
+        if len(samples) < 12:
+            continue
+        median = np.median(samples, axis=0)
+        if np.mean(np.linalg.norm((samples - median) / scales, axis=1) < 0.65) >= 0.62:
+            delta = (lab[band] - median) / scales
+            difference[band] = np.minimum(difference[band], np.sum(delta ** 2, axis=1))
+    # Keep paint, dark shadows and the 30 cm boundary adjoining supported asphalt.
+    margins = cv2.dilate((road & (difference <= 1.8 ** 2)).astype(np.uint8), np.ones((3, 3), np.uint8))
+    foreign = plain & (margins == 0) & (np.abs(XX) > 1.15) & (lab[:, :, 0] > np.percentile(sample[:, 0], 30) + 18)
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(foreign.astype(np.uint8))
+    broad = stats[:, cv2.CC_STAT_AREA] >= 25
+    broad[0] = False
+    grid[broad[labels]] = UNKNOWN
+
+
 class RoadSurface:
     def __init__(self):
         opts = ort.SessionOptions()
@@ -323,6 +363,7 @@ class RoadSurface:
             cv2.line(marks, a, b, YELLOW if stroke["kind"] == "yellow" else WHITE, 1)
         visible = (grid == ROAD) & (marks != 0)
         grid[visible] = marks[visible]
+        exclude_unconfirmed_pavement(grid, texture)
         self.markings = strokes
         texture[~np.isin(grid, [*GROUND, WALK])] = 0
         self.texture = texture
