@@ -505,7 +505,8 @@ class SurroundScene:
         self.recent_hazard = None
         self.covered_side = {"left": 0, "right": 0}
 
-    def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=(), visible_floor=None):
+    def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=(), visible_floor=None,
+               rear_panel=None):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
@@ -532,6 +533,9 @@ class SurroundScene:
                 # extrapolating detector-box jitter as a person running into traffic.
                 group["kind"] = "vegetation"
         lamps = lamp_components(cameras)
+        if rear_panel:
+            for name, pair in rear_panel["lamps"].items():
+                lamps[name].extend(pair)
         directions = body_line_directions(cameras, semantic, RIG, detections) if semantic else None
         hubs = None
         car_hubs = None

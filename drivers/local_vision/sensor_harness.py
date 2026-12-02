@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
+from .rear_panel import confirmed_rear_panel
 from .camera_box import forward_clearance
 from .camera_signal import SignalReconstruction
 from .surround_scene import RIG, SurroundScene
@@ -194,15 +195,20 @@ class SensorHarness:
         boxes = self.detector.detect_views(cameras)
         brake_faces = close_brake_faces(cameras["front-wide"], RIG["front-wide"])
         rear_track = self.rear_face.update(cameras["front-wide"], RIG["front-wide"], brake_faces, self.time)
-        for face in brake_faces or ([rear_track] if rear_track else []):
-            # Windshield detector coordinates use a 640-pixel wide image.
-            x, y, w, h = (2 * value for value in face["imageBox"])
+        rear_panel = confirmed_rear_panel(cameras, RIG)
+        rear_boxes = [("front-wide", face["imageBox"], face["kind"]) for face in
+                      (brake_faces or ([rear_track] if rear_track else []))]
+        if rear_panel:
+            rear_boxes.extend((name, box, "truck") for name, box in rear_panel["boxes"].items())
+        for name, box, kind in rear_boxes:
+            scale = (640 if name in ("front-main", "front-wide") else 320) / cameras[name].shape[1]
+            x, y, w, h = (scale * value for value in box)
             if not any(
                 category in (2, 5, 7) and min(x+w, bx+bw)-max(x, bx) > .65*w
                 and min(y+h, by+bh)-max(y, by) > .6*h
-                for (bx, by, bw, bh), category, _ in boxes["front-wide"]
+                for (bx, by, bw, bh), category, _ in boxes[name]
             ):
-                boxes["front-wide"].append(((x, y, w, h), 7 if face["kind"] == "truck" else 2, .74))
+                boxes[name].append(((x, y, w, h), 7 if kind == "truck" else 2, .74))
         # Repeated broad, light bands in the near field are crosswalk paint.
         # They may sit directly under the bumper without being an upright object.
         band = front[210:358:4]
@@ -228,6 +234,7 @@ class SensorHarness:
             self.surface.semantic,
             self.vectors["roadbeds"],
             lambda body: visible_through_body(self.ground, body),
+            rear_panel=rear_panel,
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"], self.surface.markings)
         divider = None
@@ -283,6 +290,7 @@ class SensorHarness:
                 "frontWide": wide_lead["gapM"] if wide_lead else None,
                 "rearBrakeLamps": min((f["gapM"] for f in brake_faces), default=None),
                 "trackedRearPanel": rear_track["gapM"] if rear_track else None,
+                "rearLampHousings": rear_panel["gapM"] if rear_panel else None,
             }.items()
             if v is not None
         }
@@ -323,6 +331,7 @@ class SensorHarness:
                 rangeObserved=raw is not None,
                 rangeSources=sources,
                 rearBrakeFaces=brake_faces,
+                rearLampHousings=rear_panel,
                 trackedRearPanel=rear_track,
                 wideLead=wide_lead,
                 mainLead=lead,
