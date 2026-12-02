@@ -328,27 +328,49 @@ class RoadSurface:
         return grid, crosswalk, edges
 
 
+def crossing_bars(row):
+    """Find regularly spaced paint separated by visible asphalt across our wheel tracks."""
+    white = (row == WHITE) & (np.abs(X) < 8)
+    runs = np.flatnonzero(np.diff(np.r_[False, white, False])).reshape(-1, 2)
+    groups = []
+    for a, b in runs:
+        if b - a > 5:
+            continue
+        if groups:
+            c, d = groups[-1][-1]
+            pitch = (a + b - c - d) * CELL / 2
+            if (0.70 <= pitch <= 1.85 and 1 <= a - d <= 4
+                    and np.all((row[d:a] == ROAD) | (row[d:a] == YELLOW))):
+                groups[-1].append((a, b))
+                continue
+        groups.append([(a, b)])
+    for bars in groups:
+        if len(bars) < 3:
+            continue
+        left, right = bars[0][0], bars[-1][1]
+        centers = np.array([(X[a] + X[b - 1]) / 2 for a, b in bars])
+        if (X[left] <= 0.45 and X[right - 1] >= -0.45 and (right - left - 1) * CELL >= 2.4
+                and np.min(abs(centers)) <= 0.9 and np.count_nonzero(abs(centers) < 2) >= 2
+                and np.ptp(np.diff(centers)) <= 0.68):
+            return left, right
+    return None
+
+
 def mark_crossings(grid, direction):
     """Require aligned stripe groups across the lane and independent image-space paint evidence."""
     crosswalk = None
     rows = []
     for i in np.flatnonzero((direction * Z > 1.0) & (direction * Z < 28)):
-        white = (grid[i] == WHITE) & (np.abs(X) < 8)
-        runs = np.flatnonzero(np.diff(np.r_[False, white, False])).reshape(-1, 2)
-        bars = [(a, b) for a, b in runs if 1 <= b - a <= 6]
-        if len(bars) >= 3 and (bars[-1][1] - bars[0][0]) * CELL >= 3.0:
-            rows.append((i, bars[0][0], bars[-1][1]))
+        bars = crossing_bars(grid[i])
+        if bars is not None:
+            rows.append((i, *bars))
     groups = []
     for row in rows:
         if not groups or row[0] > groups[-1][-1][0] + 1:
             groups.append([])
         groups[-1].append(row)
     for group in reversed(groups) if direction > 0 else groups:
-        if len(group) < 5:
-            continue
-        left = min(X[a] for _, a, _ in group)
-        right = max(X[b - 1] for _, _, b in group)
-        if left > -0.5 or right < 0.5 or right - left < 4.0:
+        if len(group) < 4:
             continue
         for i, a, b in group:
             sl = grid[i, a:b]
