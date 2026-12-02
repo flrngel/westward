@@ -96,11 +96,14 @@ class FrontObjects:
             # not pull a neighboring vehicle sideways into our lane.
             ground_offset = (center - 320) * depth / focal
             frontal = abs(center - 320) < focal * math.tan(math.radians(24))
-            if label in (2, 5, 7) and frontal and x > 1 and x + w < 639:
+            # YOLO can place a clipped silhouette a few pixels inside its
+            # 640-pixel input. Its apparent width is a lower bound there.
+            at_edge = min(x, 640 - x - w) < 6.4
+            if label in (2, 5, 7) and frontal and not at_edge:
                 depth = min(depth, focal * (2.3 if label != 2 else 2.0) / w)
             offset = ground_offset
             crosses_axis = x + 0.08 * w < 320 < x + 0.92 * w
-            clipped_side = (x < 2 or x + w > 638) and not crosses_axis
+            clipped_side = at_edge and not crosses_axis
             in_path = crosses_axis or abs(offset) < 1.05 + min(0.95, w * depth / focal * 0.4)
             if clipped_side and abs(offset) > 1.0:
                 in_path = False

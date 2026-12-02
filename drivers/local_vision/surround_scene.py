@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from .front_objects import CLASSES
-from .camera_box import fit_body, lamp_components, road_heading
+from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
@@ -481,6 +481,7 @@ class SurroundScene:
                 # extrapolating detector-box jitter as a person running into traffic.
                 group["kind"] = "vegetation"
         lamps = lamp_components(cameras)
+        directions = body_line_directions(cameras, semantic, RIG, detections) if semantic else None
         # A long side can cover the right edge of one image and the left edge
         # of the next. Its two bottom-centre rays hit different parts of one
         # body. Require a single 3D fit to explain both clipped image boxes.
@@ -502,7 +503,7 @@ class SurroundScene:
                 weight = g["weight"] + other["weight"]
                 p = (g["weight"] * g["p"] + other["weight"] * other["p"]) / weight
                 boxes = g["boxes"] | other["boxes"]
-                body = fit_body(g["kind"], p, boxes, RIG, semantic, road_heading(p, roadbeds), lamps)
+                body = fit_body(g["kind"], p, boxes, RIG, semantic, road_heading(p, roadbeds), lamps, directions)
                 similar = False
                 if body and semantic and body["worstViewIoU"] >= 0.61 and body["boxIoU"] >= 0.66:
                     a = paint_color(cameras, semantic, g["boxes"])
@@ -516,7 +517,7 @@ class SurroundScene:
             if g["kind"] in VEHICLES:
                 if not g.get("body"):
                     g["body"] = fit_body(
-                        g["kind"], g["p"], g["boxes"], RIG, semantic, road_heading(g["p"], roadbeds), lamps
+                        g["kind"], g["p"], g["boxes"], RIG, semantic, road_heading(g["p"], roadbeds), lamps, directions
                     )
                 g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}

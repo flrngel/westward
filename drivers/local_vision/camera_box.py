@@ -6,6 +6,63 @@ import cv2
 import numpy as np
 
 
+def body_line_directions(cameras, semantic, rig, boxes):
+    """Project straight vehicle-panel edges to the calibrated horizon in each lens."""
+    directions = {}
+    detector = cv2.createLineSegmentDetector(cv2.LSD_REFINE_NONE)
+    for name, image in cameras.items():
+        directions[name] = []
+        if not any(label in (2, 5, 7) and min(box[2:]) > 35 for box, label, _ in boxes[name]):
+            continue
+        gray = cv2.cvtColor(cv2.resize(image, (320, 180)), cv2.COLOR_BGR2GRAY)
+        lines = detector.detect(gray)[0]
+        if lines is None:
+            continue
+        spec = rig[name]
+        pitch = math.radians(spec["pitch"])
+        focal = 160 / math.tan(math.radians(spec["hfov"] / 2))
+        horizon = 90 + focal * math.tan(pitch)
+        motor = (semantic[name] >= 13) & (semantic[name] <= 15)
+        for u0, v0, u1, v1 in lines.reshape(-1, 4):
+            dx, dy = float(u1 - u0), float(v1 - v0)
+            length = math.hypot(dx, dy)
+            u, v = (u0 + u1) / 2, (v0 + v1) / 2
+            if length < 15 or abs(dx) < 0.65 * abs(dy) or abs(v - horizon) < 4:
+                continue
+            if not any(
+                motor[max(0, int(v0 + t*dy) - 3):int(v0 + t*dy) + 4,
+                      max(0, int(u0 + t*dx) - 3):int(u0 + t*dx) + 4].mean() >= 0.2
+                for t in (0.25, 0.5, 0.75)
+            ):
+                continue
+            azimuth = spec["yaw"] + math.degrees(math.atan2(
+                ((u - 160) * dy + (horizon - v) * dx) * math.cos(pitch), focal * dy
+            ))
+            directions[name].append((u0, v0, u1, v1, length, azimuth))
+    return directions
+
+
+def panel_axes(images, directions, rig):
+    """A roof edge, sill or window edge constrains heading modulo ninety degrees."""
+    per_view = []
+    for name, ((x, y, w, h), _) in images.items():
+        candidates = [
+            (length, angle) for u0, v0, u1, v1, length, angle in directions.get(name, ())
+            if x - 2 <= min(u0, u1) and max(u0, u1) <= x + w + 2
+            and y - 2 <= min(v0, v1) and max(v0, v1) <= y + h + 2
+        ]
+        if candidates:
+            length, angle = max(candidates)
+            per_view.append((rig[name]["yaw"], length, angle))
+    pairs = []
+    for i, (yaw, length, angle) in enumerate(per_view):
+        for other_yaw, other_length, other_angle in per_view[:i]:
+            error = (other_angle - angle + 45) % 90 - 45
+            if abs(error) <= 7 and math.cos(math.radians(yaw - other_yaw)) < 0.9:
+                pairs.append((min(length, other_length), angle + error / 2))
+    return max(pairs)[1] if pairs else None
+
+
 def lamp_components(cameras):
     detections = {}
     for name, image in cameras.items():
@@ -81,7 +138,7 @@ def road_heading(point, roadbeds):
     return math.degrees(math.atan2(np.sin(doubled).sum(), np.cos(doubled).sum())) / 2
 
 
-def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None):
+def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None, directions=None):
     # Generic size priors in metres. Orientation is unsigned without motion.
     length, width, height = {"car": (4.5, 1.85, 1.55), "truck": (5.8, 2.1, 2.6), "bus": (10, 2.5, 3.1)}[
         kind
@@ -93,6 +150,7 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
     # masks can merge the same cars; avoid counting that silhouette repeatedly.
     headings = [math.radians(rig[name]["yaw"]) for name in images]
     angular_baseline = any(math.cos(a - b) < 0.9 for a in headings for b in headings)
+    panel_axis = panel_axes(images, directions, rig) if angular_baseline and directions else None
     cameras = []
     profiles = []
     rear_lamps = []
@@ -253,6 +311,9 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
             # Weak lane-direction prior breaks ties in projected boxes.
             # Strong image evidence still supports diagonal or crossing traffic.
             evidence -= 0.16 * np.sin(np.radians(angle[idx] - road_axis)) ** 2
+        if panel_axis is not None:
+            difference = (angle[idx] - panel_axis + 45) % 90 - 45
+            evidence -= 0.33 * np.minimum(1, (difference / 20) ** 2)
         for pair, (mount, sy, cy, sp, cp, f, box, score) in zip(rear_lamps, cameras):
             if not pair:
                 continue
@@ -326,6 +387,8 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
     if kind == "bus":
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
+        if angular_baseline and radius < 18:
+            sizes.append((12.0, 2.55, 3.2))
     if kind == "car" and angular_baseline and radius < 14 and any(
         box[0] < 4 or box[2] > 316 for *_, box, _ in cameras
     ):
@@ -363,7 +426,8 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         widthM=width,
         heightM=height,
         roadHeightRelativeM=round(elevation, 2),
-        source="camera box reprojection",
+        source="camera box reprojection" if panel_axis is None else "camera boxes and panel directions",
+        **({"panelAxisMod90Deg": round(float((panel_axis + 45) % 90 - 45), 1)} if panel_axis is not None else {}),
         view=None,
         boxIoU=round(quality, 3),
         worstViewIoU=round(float(worst), 3),

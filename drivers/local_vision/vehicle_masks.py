@@ -134,11 +134,18 @@ def refine_vehicles(boxes, labels, name):
             # the skyline. Preserve wheel contact and lateral bearings: the
             # segmenter can mistake a large red van side panel for a wall.
             trim = int(y0)
+            clipped_flank = (
+                min(left, width - right) < width * 0.02
+                and top < height * 0.04 and bottom > height * 0.78
+            )
             if (
                 x1 - x0 > 0.35 * (right - left)
                 and y1 - y0 > 0.22 * (bottom - top)
                 and trim > max(4, 0.19 * (bottom - top))
                 and bg[:trim].mean() > 0.80
+                # The windows of an edge-filling bus are often labelled as
+                # a facade. Crop that silhouette only for positively seen sky.
+                and (not clipped_flank or (roi[:trim] == 10).mean() > 0.85)
             ):
                 revised = True
                 new_top = top + trim - 2
