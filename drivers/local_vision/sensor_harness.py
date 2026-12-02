@@ -6,10 +6,10 @@ import math
 import cv2
 import numpy as np
 
-from .front_objects import FrontObjects
+from .front_objects import FrontObjects, close_brake_faces
 from .camera_box import forward_clearance
 from .camera_signal import SignalReconstruction
-from .surround_scene import SurroundScene
+from .surround_scene import RIG, SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
 from .road_scene import RoadSurface, across_divider, lane_corridor, mapped_junction, opposing_divider, visible_through_body
@@ -191,6 +191,16 @@ class SensorHarness:
         vision = self.vision.update(cameras, self.time)
         front = cameras["front-main"]
         boxes = self.detector.detect_views(cameras)
+        brake_faces = close_brake_faces(cameras["front-wide"], RIG["front-wide"])
+        for face in brake_faces:
+            # Windshield detector coordinates use a 640-pixel wide image.
+            x, y, w, h = (2 * value for value in face["imageBox"])
+            if not any(
+                category in (2, 5, 7) and min(x+w, bx+bw)-max(x, bx) > .65*w
+                and min(y+h, by+bh)-max(y, by) > .6*h
+                for (bx, by, bw, bh), category, _ in boxes["front-wide"]
+            ):
+                boxes["front-wide"].append(((x, y, w, h), 7 if face["kind"] == "truck" else 2, .74))
         # Repeated broad, light bands in the near field are crosswalk paint.
         # They may sit directly under the bumper without being an upright object.
         band = front[210:358:4]
@@ -266,6 +276,7 @@ class SensorHarness:
             for k, v in {
                 "frontMain": lead["gapM"] if lead else None,
                 "frontWide": wide_lead["gapM"] if wide_lead else None,
+                "rearBrakeLamps": min((f["gapM"] for f in brake_faces), default=None),
             }.items()
             if v is not None
         }
@@ -297,6 +308,7 @@ class SensorHarness:
                 laneInlierFraction=rounded(vision["laneInlierFraction"]),
                 rangeObserved=raw is not None,
                 rangeSources=sources,
+                rearBrakeFaces=brake_faces,
                 wideLead=wide_lead,
                 mainLead=lead,
                 occludedGapM=rounded(coast_gap),

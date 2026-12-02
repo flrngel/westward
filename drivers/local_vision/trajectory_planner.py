@@ -477,7 +477,17 @@ class TrajectoryPlanner:
         if gap is not None:
             choices.append(("follow", safe, 0.0))
         if block:
-            choices.extend([("ease_left", min(1.1, cap), -0.42), ("ease_right", min(1.1, cap), 0.42)])
+            pace = min(1.1, cap)
+            if vision.get("rearBrakeFaces"):
+                pace = min(pace, safe)
+            for name, offset in (("ease_left", -0.42), ("ease_right", 0.42)):
+                # A rider overtaking alongside is already within the side
+                # clearance needed for this maneuver, even behind the front axle.
+                if any(a["kind"] in ("bicycle", "motorcycle", "pedestrian")
+                       and 0 < a["at"][0] * math.copysign(1, offset) < 2.8
+                       and -5 < a["at"][1] < 5 for a in actors):
+                    continue
+                choices.append((name, pace, offset))
         upcoming = nav.get("nextTurn")
         close_to_turn = upcoming is not None and upcoming["distanceM"] < 55
         slow_lead = gap is not None and gap < 27 and lead_speed < 6 and speed < 10 and any(

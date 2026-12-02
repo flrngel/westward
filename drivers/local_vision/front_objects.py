@@ -1,6 +1,7 @@
 """Run YOLOX on synchronized RGB views and estimate forward headway."""
 
 import math
+from itertools import combinations
 
 import cv2
 import numpy as np
@@ -16,6 +17,52 @@ CLASSES = {
     5: "bus",
     7: "truck",
 }
+
+
+def close_brake_faces(image, spec):
+    """Measure a braking rear face from two outer lamps and a high centre lamp."""
+    height, width = image.shape[:2]
+    blue, green, red = cv2.split(image.astype(np.int16))
+    mask = (red > 107) & (red > green + 42) & (red > blue + 48)
+    _, _, stats, centers = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    lights = [(u, v, w, h, area) for (x, y, w, h, area), (u, v) in zip(stats[1:], centers[1:])
+              if area >= 3 and w < .18 * width and h < .28 * height]
+    focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
+    faces = []
+    for a, b in combinations(lights, 2):
+        left, right = sorted((a, b))
+        span = right[0] - left[0]
+        mid, row = (right[0] + left[0]) / 2, (right[1] + left[1]) / 2
+        if span < .045 * width or abs(right[1] - left[1]) > .08 * span or row < .39 * height:
+            continue
+        if min(left[4], right[4]) < .28 * max(left[4], right[4]):
+            continue
+        if max(left[2], right[2], left[3], right[3]) > .27 * span:
+            continue
+        high = next((c for c in lights if abs(c[0]-mid) < .11*span and .10*span < row-c[1] < .68*span
+                     and c[2] >= 1.5*c[3] and .06*span < c[2] < .38*span), None)
+        if high is None:
+            continue
+        # Confirm that the two lamps sit on the same panel. Independent red
+        # lights in adjacent lanes do not describe the width of a single car.
+        ys = np.rint(np.linspace(high[1] + .25*(row-high[1]), row, 5)).astype(int)
+        panels = [image[ys, round(mid + offset*span)].astype(int) for offset in (-.25, .25)]
+        if np.median(np.max(abs(panels[0]-panels[1]), axis=1)) > 30:
+            continue
+        # Lower-bound range uses the inner end of normal outer-lamp spacing.
+        # Test the whole rear face against the ego width even off the optical axis.
+        depth = focal * 1.55 / span
+        mx, _, mz = spec["position"]
+        lateral = (mid - width/2) * depth/focal - mx
+        gap = max(0.0, depth + mz - 2.33)
+        if gap > 13 or abs(lateral) > 1.95:
+            continue
+        x0, x1 = max(0., left[0]-.08*span), min(width, right[0]+.08*span)
+        y0, y1 = max(0., high[1]-.14*span), min(height, row+.43*span)
+        box = [round(float(v), 2) for v in (x0, y0, x1-x0, y1-y0)]
+        faces.append(dict(imageBox=box, gapM=round(gap, 2), rightM=round(float(lateral), 2),
+                          kind="truck" if row-high[1] > .36*span else "car"))
+    return faces
 
 
 class FrontObjects:
