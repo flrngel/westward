@@ -185,4 +185,47 @@ def axle_body(hubs, boxes, project_box, profile=BUS):
                 boxIoU=round(float(np.mean(scores)), 3),
                 worstViewIoU=round(float(min(scores)), 3),
             )
+            if profile == BUS:
+                best.update(wheelbaseM=round(float(wheelbase), 2),
+                            rimBgr=np.mean([a.color, b.color], axis=0).round().astype(int).tolist(),
+                            archBgr=np.mean([a.paint, b.paint], axis=0).round().astype(int).tolist())
     return best
+
+
+def follow_bus_axles(body, center, heading_deg, hubs, now):
+    """Refit an established bus using current hub centres, even when its silhouette is clipped."""
+    angle = math.radians(heading_deg)
+    axis = np.array([math.sin(angle), math.cos(angle)])
+    normal = np.array([axis[1], -axis[0]])
+    half_axle = body["wheelbaseM"] / 2
+    measurements = {1: [], -1: []}
+    for hub in hubs:
+        if np.max(abs(hub.color - body["rimBgr"])) > 26 or np.max(abs(hub.paint - body["archBgr"])) > 38:
+            continue
+        facing = (hub.mount - center) @ normal
+        if abs(facing) < .65:
+            continue
+        axle = hub.position - np.sign(facing) * body["widthM"] / 2 * normal
+        end = 1 if (axle - center) @ axis > 0 else -1
+        error = np.linalg.norm(axle - (center + end * half_axle * axis))
+        if error < .65 + .025 * np.linalg.norm(hub.position - hub.mount):
+            measurements[end].append((axle, hub.camera))
+    axles = {end: np.median([p for p, _ in points], axis=0)
+             for end, points in measurements.items() if points}
+    if len(axles) == 2:
+        delta = axles[1] - axles[-1]
+        if abs(np.linalg.norm(delta) - 2 * half_axle) > .65:
+            return None
+        center = (axles[1] + axles[-1]) / 2
+        heading_deg = math.degrees(math.atan2(*delta))
+        last_pair = now
+    elif len(axles) == 1 and now - body["lastAxlePairS"] <= 1.4:
+        end, axle = next(iter(axles.items()))
+        center = axle - end * half_axle * axis
+        last_pair = body["lastAxlePairS"]
+    else:
+        return None
+    views = sorted({name for points in measurements.values() for _, name in points})
+    return {**body, "center": np.round(center, 2).tolist(), "axisDeg": round(heading_deg % 180, 1),
+            "wheelViews": views, "lastAxlePairS": last_pair, "cameraCount": len(views),
+            "source": "current wheel hubs and tracked axle spacing", "boxIoU": 0., "worstViewIoU": 0.}

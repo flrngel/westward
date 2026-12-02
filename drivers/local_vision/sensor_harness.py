@@ -283,6 +283,10 @@ class SensorHarness:
             detections.sort(key=lambda obj: obj["gapM"])
         wide_lead = next((o for o in wide if o["inPath"] and o["gapM"] < 18), None)
         lead = next((obj for obj in objects if obj["inPath"]), None)
+        cross_bus = [gap for track in surround["tracks"] if track["ageS"] == 0
+                     and (body := track.get("body")) and "lastAxlePairS" in body
+                     and abs(math.sin(math.radians(body["axisDeg"]))) > .6
+                     and (gap := forward_clearance(body)) is not None]
         sources = {
             k: v
             for k, v in {
@@ -291,6 +295,7 @@ class SensorHarness:
                 "rearBrakeLamps": min((f["gapM"] for f in brake_faces), default=None),
                 "trackedRearPanel": rear_track["gapM"] if rear_track else None,
                 "rearLampHousings": rear_panel["gapM"] if rear_panel else None,
+                "crossingBusAxles": min(cross_bus, default=None),
             }.items()
             if v is not None
         }

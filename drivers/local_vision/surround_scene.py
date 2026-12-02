@@ -11,7 +11,7 @@ import numpy as np
 from .front_objects import CLASSES
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
-from .wheel_geometry import axle_body, bus_hubs, wheel_hubs, CAR
+from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, wheel_hubs, CAR
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -542,14 +542,17 @@ class SurroundScene:
 
         def measured_body(kind, point, boxes):
             nonlocal hubs, car_hubs
-            if kind in ("bus", "truck") and len(boxes) >= 2 and np.linalg.norm(point) < 13 and any(
+            near_bus = kind == "bus" and boxes and np.linalg.norm(point) < 18
+            clipped_truck = kind == "truck" and len(boxes) >= 2 and np.linalg.norm(point) < 13 and any(
                 name.startswith("front-") and (x < 3 or x + w > 317) and h > 45
                 for name, ((x, y, w, h), _) in boxes.items()
-            ):
+            )
+            if near_bus or clipped_truck:
                 if hubs is None:
                     hubs = bus_hubs(cameras, RIG, ground_point)
                 measured = axle_body(hubs, boxes, body_image_box)
                 if measured:
+                    measured["lastAxlePairS"] = time
                     return measured
             arguments = (kind, point, boxes, RIG, semantic, road_heading(point, roadbeds), lamps, directions)
             body = fit_body(*arguments)
@@ -638,11 +641,59 @@ class SurroundScene:
                     g["body"] = measured_body(g["kind"], g["p"], g["boxes"])
                 g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
+        # Follow the same physical axles when one lens clips the rear overhang
+        # or a detector briefly stops reporting the bus across our lane.
+        for tid, track in self.tracks.items():
+            previous = track["body"]
+            if not previous or "lastAxlePairS" not in previous:
+                continue
+            predicted = (track["worldCenter"] + (time - track["seen"]) * track["velocity"] - origin) @ rotation
+            if np.linalg.norm(predicted) > 19:
+                continue
+            if hubs is None:
+                hubs = bus_hubs(cameras, RIG, ground_point)
+            angle = previous["axisDeg"] + math.degrees(track["yawAtExposure"] - heading)
+            body = follow_bus_axles(previous, predicted, angle, hubs, time)
+            if body is None:
+                continue
+            if any("axleTrack" in g and math.dist(g["body"]["center"], body["center"]) < 1.5 for g in groups):
+                continue
+            candidates = [g for g in groups if g["kind"] in VEHICLES and "axleTrack" not in g]
+            projected = {}
+            for name in {name for g in candidates for name in g["boxes"]}:
+                rect = body_image_box(body, name)
+                if rect is not None:
+                    x, y, right, bottom = rect
+                    projected[name] = ([x, y, right - x, bottom - y], 1)
+            score, idx = max(((image_agreement(projected, g["boxes"]), i) for i, g in enumerate(candidates)),
+                             default=(0., -1))
+            if score > .55:
+                group = candidates[idx]
+            else:
+                group = dict(kind="bus", boxes={}, views=set(), score=track["score"],
+                             color=None, paint=track["paint"])
+                groups.append(group)
+            if not (group.get("body") or {}).get("wheelbaseM"):
+                group["body"] = body
+            center = np.asarray(group["body"]["center"])
+            yaw = math.radians(group["body"]["axisDeg"])
+            axis = np.array([math.sin(yaw), math.cos(yaw)])
+            side = np.array([axis[1], -axis[0]])
+            half_length, half_width = body["lengthM"] / 2, body["widthM"] / 2
+            group["p"] = (center - axis * np.clip(center @ axis, -half_length, half_length)
+                          - side * np.clip(center @ side, -half_width, half_width))
+            group["kind"] = "bus"
+            group["views"].update(body["wheelViews"])
+            group["axleTrack"] = tid
         matches = []
         for tid, track in self.tracks.items():
             age = time - track["seen"]
             pred = (track["pos"] + track["velocity"] * age - origin) @ rotation
             for j, g in enumerate(groups):
+                if "axleTrack" in g:
+                    if g["axleTrack"] == tid:
+                        matches.append((-1, tid, j))
+                    continue
                 cost = gate(g, {**track, "p": pred})
                 # Bottom-centre rays hit different faces as a car passes a
                 # camera seam. Associate reconstructed body centres whenever
