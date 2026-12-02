@@ -12,7 +12,7 @@ from .camera_signal import SignalReconstruction
 from .surround_scene import SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
-from .road_scene import RoadSurface, visible_through_body
+from .road_scene import RoadSurface, across_divider, lane_corridor, mapped_junction, opposing_divider, visible_through_body
 from .local_map import LocalRoadMap
 
 DT = 1 / 60
@@ -218,6 +218,7 @@ class SensorHarness:
             lambda body: visible_through_body(self.ground, body),
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"])
+        divider = None
         for view, detections in (("front-main", objects), ("front-wide", wide)):
             for obj in detections:
                 matched = next(
@@ -242,6 +243,18 @@ class SensorHarness:
                 if body["boxIoU"] < 0.68 or body["cameraCount"] < 2:
                     continue
                 gap = forward_clearance(body)
+                if gap is not None and not self.crossing and matched["relativeForwardMps"] is not None:
+                    if divider is None:
+                        junction = mapped_junction(self.route, self.ground)
+                        divider = []
+                        if not junction or abs(junction["distanceM"]) > 23:
+                            boundaries = self.vectors["boundaries"]
+                            lane = lane_corridor(self.ground, self.route, bus["wheelSpeedMps"], boundaries)
+                            divider = opposing_divider(lane, boundaries)
+                    if across_divider(matched, bus["wheelSpeedMps"], divider):
+                        # The tangent shoots across the median on a bend. This
+                        # car still participates in every swept-path check.
+                        gap = None
                 obj.update(monocularGapM=obj["gapM"], trackId=matched["id"], inPath=gap is not None)
                 if gap is not None:
                     obj["gapM"] = rounded(gap)

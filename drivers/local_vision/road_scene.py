@@ -462,6 +462,36 @@ def opposing_divider(lane, boundaries):
     return segments
 
 
+def divider_at(segments, z):
+    return next((p for p in segments if p[0] - 0.15 <= z <= p[1] + 0.15), None)
+
+
+def across_divider(track, speed, segments):
+    """Identify an approaching body fully beyond the painted median for longitudinal following."""
+    body = track["body"]
+    x, z = body["center"]
+    if not 3 < z < 28 or body["axisDeg"] is None or track["relativeForwardMps"] is None:
+        return False
+    vz = track["relativeForwardMps"] + speed
+    center = divider_at(segments, z)
+    if vz >= -1.25 or center is None:
+        return False
+    slope = center[3]
+    lateral_speed = track["relativeRightMps"] - vz * slope
+    yaw_error = (body["axisDeg"] - math.degrees(math.atan(slope)) + 90) % 180 - 90
+    if abs(yaw_error) > 16 or not -1.05 <= lateral_speed <= 0.38:
+        return False
+    angle = math.radians(body["axisDeg"])
+    sn, cs = math.sin(angle), math.cos(angle)
+    for along in (-0.5 * body["lengthM"], 0.5 * body["lengthM"]):
+        for across in (-0.5 * body["widthM"], 0.5 * body["widthM"]):
+            px, pz = x + sn * along + cs * across, z + cs * along - sn * across
+            section = divider_at(segments, pz)
+            if section is None or px >= section[2] + section[3] * (pz - section[0]) - 0.12:
+                return False
+    return True
+
+
 def opposing_motion(shape, velocity, segments):
     """Carry observed motion around a measured bend, retaining lateral drift."""
     x, z = shape["center"]
@@ -469,10 +499,7 @@ def opposing_motion(shape, velocity, segments):
     if not (2 < z < 31 and vz < -2 and shape.get("boxIoU", 0) >= 0.64 and shape["axisDeg"] is not None):
         return None
 
-    def at(station):
-        return next((p for p in segments if p[0] - 0.15 <= station <= p[1] + 0.15), None)
-
-    initial = at(z)
+    initial = divider_at(segments, z)
     if initial is None:
         return None
     start, _, origin, slope = initial
@@ -485,7 +512,7 @@ def opposing_motion(shape, velocity, segments):
     dx, tangent = 0.0, slope
     steps = []
     for i in range(1, 13):
-        segment = at(z + (i - 0.5) * 0.25 * vz)
+        segment = divider_at(segments, z + (i - 0.5) * 0.25 * vz)
         if segment is not None:
             tangent = segment[3]
         dx += 0.25 * (vx + vz * (tangent - slope))
