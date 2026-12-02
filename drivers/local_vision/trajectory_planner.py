@@ -21,6 +21,7 @@ from .road_scene import (
 SIGNAL_DECEL_MPS2 = 2.2
 SERVICE_DECEL = 3.2
 DRIVE_ACCEL = 1.8
+STOP_CENTER_M = 3.0
 
 DESCRIPTIONS = {
     "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
@@ -39,7 +40,16 @@ DESCRIPTIONS = {
 
 def stop_speed(line_distance, speed):
     # Leave 0.67 m between the front bumper and the bar, plus one control interval of travel.
-    return math.sqrt(2 * SIGNAL_DECEL_MPS2 * max(0.0, line_distance - 3.0 - 0.2 * max(0.0, speed)))
+    return math.sqrt(2 * SIGNAL_DECEL_MPS2 * max(0.0, line_distance - STOP_CENTER_M - 0.2 * max(0.0, speed)))
+
+
+def signal_speed_after_step(line_distance, speed, dt):
+    """End speed that leaves room for a comfortable stop after this control interval."""
+    # Distance travelled this interval is dt*(v0+v1)/2. The stopping
+    # distance still required at its end is v1**2/(2*a).
+    half = SIGNAL_DECEL_MPS2 * dt / 2
+    available = line_distance - STOP_CENTER_M - dt * speed / 2
+    return max(0.0, math.sqrt(max(0.0, half**2 + 2 * SIGNAL_DECEL_MPS2 * available)) - half)
 
 
 def xy(center, offset, distance):
@@ -348,7 +358,7 @@ class TrajectoryPlanner:
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
                 if stop_required and not reverse:
-                    step_target = min(step_target, stop_speed(line - d, v))
+                    step_target = min(step_target, stop_speed(line - d, v), signal_speed_after_step(line - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
                 d += (v + vnew) * dt / 2
                 v = vnew

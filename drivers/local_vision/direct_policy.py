@@ -17,7 +17,7 @@ from .sensor_harness import SensorHarness
 from .memory_pressure import require_headroom
 
 from .road_scene import CODES
-from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner
+from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner, signal_speed_after_step
 from .scene_view import draw_scene
 
 
@@ -215,6 +215,16 @@ class SensorPolicy:
                 p["conflict"] and p["conflict"]["timeS"] <= 1 for p in scene["plans"] if p["name"] == "proceed"
             )
             acceleration = -8.5 if imminent else -SERVICE_DECEL
+        line = signal["mappedLineM"]
+        if (
+            wanted == "D" and speed > 0 and line is not None and line <= 65
+            and not signal["committed"] and signal["aspect"] != "green" and not signal["continueOnAmber"]
+        ):
+            # Tracking a falling speed target with proportional feedback leaves
+            # a speed error throughout braking. Apply the deceleration needed to
+            # preserve the stop-line envelope during this actual pedal interval.
+            next_speed = signal_speed_after_step(line, speed, 0.2)
+            acceleration = min(acceleration, (next_speed - speed) / 0.2)
         force = acceleration + uphill + 0.92 + 0.0024 * speed**2
         throttle = (
             min(0.78, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))
