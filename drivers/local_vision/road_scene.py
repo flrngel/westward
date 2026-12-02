@@ -207,10 +207,29 @@ def refine_curb(grid, texture):
         hist = cv2.GaussianBlur(adjacent.transpose(1, 2, 0).copy(), (3, 3), 0.7).transpose(2, 0, 1).ravel()
         scores.append(hist[ids] / seeds.sum())
     road_like, walk_like = scores
-    near_walk = cv2.distanceTransform((~walk).astype(np.uint8), cv2.DIST_L2, 3) * CELL < 2.4
-    near_road = cv2.distanceTransform((~road).astype(np.uint8), cv2.DIST_L2, 3) * CELL < 1.2
-    grid[road & near_walk & (walk_like > 4 * road_like + 0.002)] = WALK
-    grid[walk & near_road & (road_like > 6 * walk_like + 0.004)] = ROAD
+    # A shaded sidewalk elsewhere can share the colour of sunlit asphalt.
+    # Propagate a material correction only across adjacent, similarly coloured
+    # cells connected to a local observation of that material.
+    lab = lab.astype(np.int32)
+    across = np.sum(np.diff(lab, axis=1) ** 2, axis=2) <= 16**2
+    along = np.sum(np.diff(lab, axis=0) ** 2, axis=2) <= 16**2
+
+    def connected(seed, eligible, steps):
+        region = seed.copy()
+        for _ in range(steps):
+            neighbors = np.zeros_like(region)
+            neighbors[:, 1:] = region[:, :-1] & across
+            neighbors[:, :-1] |= region[:, 1:] & across
+            neighbors[1:] |= region[:-1] & along
+            neighbors[:-1] |= region[1:] & along
+            new = neighbors & eligible & ~region
+            if not new.any():
+                break
+            region |= new
+        return region & eligible
+
+    grid[connected(walk, road & (walk_like > 4 * road_like + 0.002), 8)] = WALK
+    grid[connected(road, walk & (road_like > 6 * walk_like + 0.004), 4)] = ROAD
 
 
 class RoadSurface:
