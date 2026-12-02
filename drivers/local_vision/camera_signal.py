@@ -29,19 +29,31 @@ def lamp_heads(image, name):
     ):
         count, _, stats, centers = cv2.connectedComponentsWithStats((active & color).astype(np.uint8))
         for (x, y, w, h, area), (u, v) in zip(stats[1:count], centers[1:count]):
-            if area < 2 or h > height * 0.17 or not 0.54 <= w / h <= 1.8 or area < 0.42 * w * h:
+            # A close overhead red socket can extend above the windshield.
+            # Its width and lower arc still give the diameter and centre.
+            diameter = h
+            if index == 0 and y == 0 and w >= 6 and w * 0.25 <= h < w:
+                diameter = w
+                v = h - 0.5 - diameter / 2
+            if area < 2 or diameter > height * 0.17 or not 0.54 <= w / diameter <= 1.8 or area < 0.42 * w * h:
                 continue
             # Fit a vertical three-aspect housing around this lit socket.
             # Small lamps bloom or shrink by a pixel in the JPEG mosaic.
             for ratio in (1.3, 1.55, 1.12, 1.85):
-                step = max(1.8, h * ratio)
+                step = max(1.8, diameter * ratio)
                 mid = v + (1 - index) * step
                 top, bottom = round(mid - 1.53 * step), round(mid + 1.53 * step)
                 left, right = round(u - 0.78 * step), round(u + 0.78 * step)
-                if top < 0 or bottom >= len(dark) or left < 1 or right >= width - 1:
+                if bottom >= len(dark) or left < 1 or right >= width - 1:
                     continue
                 sockets = [round(v + (j - index) * step) for j in range(3) if j != index]
-                if not all(dark[q, round(u)] for q in sockets):
+                clipped = top < 0
+                if clipped:
+                    if diameter < 5 or bottom < 1.6 * step:
+                        continue
+                    sockets = [q for q in sockets if q >= 0]
+                    top = 0
+                if not sockets or not all(dark[q, round(u)] for q in sockets):
                     continue
                 panel = dark[top : bottom + 1, left : right + 1]
                 if panel.mean() < 0.61:
@@ -55,7 +67,7 @@ def lamp_heads(image, name):
                     continue
                 depth = (5.6 - spec["position"][1]) / slope
                 predicted_disc = focal * 0.32 / depth
-                if not 0.44 * h - 0.8 < predicted_disc < 1.9 * h + 1:
+                if not 0.44 * diameter - 0.8 < predicted_disc < 1.9 * diameter + 1:
                     continue
                 lateral = depth * (u - width / 2) / (focal * depth_ray)
                 right_m = lateral * math.cos(yaw) + depth * math.sin(yaw) - spec["position"][0]
@@ -67,7 +79,8 @@ def lamp_heads(image, name):
                         bearingDeg=round(math.degrees(bearing), 2),
                         at=[round(float(right_m), 2), round(float(forward_m), 2)],
                         boxes={name: [int(left), int(top), int(right - left + 1), int(bottom - top + 1)]},
-                        discPx=int(h),
+                        discPx=int(diameter),
+                        **({"clipped": True} if clipped else {}),
                     )
                 )
                 break
@@ -94,6 +107,8 @@ def observed_heads(cameras):
             if head["aspect"] != group["aspect"]:
                 group["aspect"] = "unknown"
             group["boxes"].update(head["boxes"])
+            if not head.get("clipped"):
+                group.pop("clipped", None)
             if head["discPx"] > group["discPx"]:
                 for k in ("at", "discPx", "bearingDeg"):
                     group[k] = head[k]
@@ -107,6 +122,7 @@ class SignalReconstruction:
         self.committed = False
         self.late_amber = False
         self.clear_until = -math.inf
+        self.housing_positions = []
 
     def update(self, cameras, route, now, speed):
         heads = observed_heads(cameras)
@@ -116,6 +132,7 @@ class SignalReconstruction:
         station = route.lights[i] if i < len(route.lights) else None
         if station != self.line_station:
             self.late_amber = False
+            self.housing_positions = []
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
                 None,
@@ -158,9 +175,24 @@ class SignalReconstruction:
             # Far-side overhead mounts can span several lanes. Reject near-side
             # cross-street heads and the next intersection on the same bearing.
             aligned = 5 < ahead < 43 and abs(side) < 4.9 and tangent[1] > 0.65
+            # A partial single-camera housing must coincide with a head that
+            # was previously seen whole at this approach. Store its position
+            # relative to the stop line so ego motion cannot move the anchor.
+            if aligned and head.get("clipped") and len(head["boxes"]) == 1:
+                aligned = any(abs(side - sx) < 1.4 and abs(ahead - sz) < 3.5 for sx, sz in self.housing_positions)
             head["onApproach"] = bool(aligned)
             if aligned:
                 matching.append(head)
+                if not head.get("clipped") and head["aspect"] != "unknown":
+                    nearest = next(
+                        (i for i, (sx, sz) in enumerate(self.housing_positions)
+                         if abs(side - sx) < 2 and abs(ahead - sz) < 5),
+                        None,
+                    )
+                    if nearest is None:
+                        self.housing_positions.append((side, ahead))
+                    else:
+                        self.housing_positions[nearest] = (side, ahead)
         previous_green = self.last_aspect == "green" and now - self.seen_at <= 0.45
         colors = {h["aspect"] for h in matching}
         if len(colors) == 1 and "unknown" not in colors:
