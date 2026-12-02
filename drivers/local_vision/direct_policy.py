@@ -166,6 +166,28 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        if "abort_change" in allowed:
+            continuation = next(
+                p for p in scene["plans"]
+                if p["name"] in ("proceed", "approach_stop", "approach_crosswalk", "approach_junction")
+            )
+            if not continuation["allowed"]:
+                recovery = allowed["abort_change"]
+                side = recovery["indicator"]
+                inputs["road"]["merge"] = {
+                    "intendedLaneBlockedBy": continuation["reason"],
+                    "originalLane": side,
+                    "clearReturnDistanceM": recovery["timed"][-1][2],
+                }
+                criteria["abort_change"] = (
+                    f"Drive forward at {recovery['targetMps'] / MPS_PER_MPH:.1f} mph, "
+                    f"steering {side} to center the car in its original lane."
+                )
+                criteria["yield"] = "Remain stopped if traffic occupies the return path."
+                query["maneuver"]["instructions"] += (
+                    " The attempted lane change is blocked. Your original lane has a checked return path. "
+                    "Decide whether to resume forward travel in that lane or wait for a conflict on the return path."
+                )
         if "clear_rear" in allowed:
             query["maneuver"]["instructions"] += (
                 " The vehicle beside your rear bumper is stationary. The clear_rear path stays straight "
