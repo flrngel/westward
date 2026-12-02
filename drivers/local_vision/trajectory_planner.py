@@ -117,6 +117,28 @@ def crossing_priority(actor, lane, crossing):
     return dx * math.copysign(1, side) <= 0.10
 
 
+def meeting_clearance(actor, path):
+    """Verify the passing margin beside a directly observed, oncoming vehicle."""
+    shape = actor["footprint"]
+    x, z = actor["at"]
+    if (
+        actor["kind"] not in ("car", "truck", "bus") or actor["ageS"] > 0.21
+        or actor["relation"] == "crossing path" or not actor["forecast"]
+        or x > -1.85 or not -1.6 < z < 7 or shape.get("cameraCount", 0) < 2
+        or shape.get("boxIoU", 0) < 0.70
+    ):
+        return False
+    vx, vz = np.subtract(actor["forecast"][0], actor["at"])
+    if vz >= -0.9 or abs(vx) > 0.25 + 0.20 * abs(vz):
+        return False
+    # Test the current pose and the interval between quarter-second forecasts.
+    # Widen the moving ego on both sides, in addition to prediction uncertainty.
+    sweep = [(0.0, 0.0, 0.0, 0.0)]
+    for pose in path:
+        sweep.extend([tuple((p + q) / 2 for p, q in zip(sweep[-1], pose)), pose])
+    return forecast_intersection(sweep, [actor], side_margin=0.55) is None
+
+
 def visible_flanks(path, actors, grid):
     """Check a walking-speed pass against visible pavement and a stationary near face."""
     # The front bumper is 2.33 m from the vehicle origin. The first visible
@@ -193,7 +215,7 @@ def opening_rear_clearance(actor, path):
     return previous_z < cz - 0.3
 
 
-def forecast_intersection(path, actors, *, rear_approaches=None):
+def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
     previous_t, previous_x, previous_z = 0.0, 0.0, 0.0
     for t, x, z, heading in path:
@@ -222,7 +244,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
             forward = np.array([math.sin(heading), math.cos(heading)])
             if angle_deg is None:
                 rad = 0.5 * shape["widthM"] + uncertainty
-                overlaps = abs(delta @ right) < 0.99 + rad and abs(delta @ forward) < 2.33 + rad
+                overlaps = abs(delta @ right) < 0.99 + side_margin + rad and abs(delta @ forward) < 2.33 + rad
             else:
                 angle = math.radians(angle_deg)
                 long = np.array([math.sin(angle), math.cos(angle)])
@@ -230,7 +252,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
                 # Separating-axis test for the oriented body and the ego footprint.
                 overlaps = all(
                     abs(delta @ n)
-                    <= abs(right @ n) * 0.99
+                    <= abs(right @ n) * (0.99 + side_margin)
                     + abs(forward @ n) * 2.33
                     + abs(long @ n) * shape["lengthM"] / 2
                     + abs(side @ n) * shape["widthM"] / 2
@@ -425,7 +447,7 @@ class TrajectoryPlanner:
             and "right" not in occluded_sides
             and meeting_traffic(travel_lane, actors, vectors.get("markings", []), speed)
         ):
-            choices.append(("keep_right", min(11.0, cap * 0.8), 0.45))
+            choices.append(("keep_right", min(6.0 if block else 11.0, cap * 0.8), 0.45))
         if self.change_from is not None:
             original = lane_offset(options, self.change_from, 12)
             if original is not None and abs(route_center + original) < abs(route_center + bias):
@@ -576,7 +598,8 @@ class TrajectoryPlanner:
                 if not reverse and block and block["id"] not in flanks and not reason:
                     corner_x, corner_z = block["at"]
                     enters_nose = abs(corner_x) < 1.40 and corner_z > 1.2
-                    if target > 1.25 or enters_nose or block["relation"] == "crossing path":
+                    passing = name == "keep_right" and not hazard["crossing"] and meeting_clearance(block, path)
+                    if not passing and (target > 1.25 or enters_nose or block["relation"] == "crossing path"):
                         reason = "front corner occupied"
                 if not reverse and target < 0.12:
                     reason = reason or rule or "standing queue"
