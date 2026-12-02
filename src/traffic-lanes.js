@@ -43,7 +43,11 @@ function inspectLane(a,lane,ahead,near){
       along>(length(a)+length(other))/2+Math.max(2,a.speed*.6+a.speed*a.speed/7);
     const reserved=zipper||(lane!==null&&other.merge&&(part||behind)&&
       (other.lane===lane||other.merge.to===lane));
-    if(!reserved&&side>(width(a)+width(other)*Math.abs(cos)+length(other)*sin)/2+.12)continue;
+    // When following a rider on this carriageway, allow space for balance
+    // and for a long vehicle's front corner to swing out on a bend.
+    const passingRider=vehicleProfiles[a.kind]&&other.kind==='bike'&&!other.injury?.body&&part&&cos>.65;
+    const sideClearance=passingRider?1.5:.12;
+    if(!reserved&&side>(width(a)+width(other)*Math.abs(cos)+length(other)*sin)/2+sideClearance)continue;
     const gap=Math.abs(along)-(length(a)+length(other)*Math.abs(cos)+width(other)*sin)/2;
     const current=along>=0?front:rear;
     if(current&&current.gap<=gap)continue;
