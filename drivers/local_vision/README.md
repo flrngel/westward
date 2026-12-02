@@ -19,6 +19,8 @@ The camera estimate associates vehicles across overlapping lenses by projecting 
 
 The reconstruction audit reports three pavement overlap scores. `cameraPavement.live.iou` uses current camera pixels. `withRecentObservations.iou` adds camera observations aligned by wheel and IMU motion. `pretripMapPavementIoU` scores the departure map, also available under the historical field `roadIoU`. Each score divides the area shared with the operator's pavement by the combined area covered by either source. The operator reference is read only by the evaluator.
 
+For traffic prediction, the tracker measures displacement across several odometry-aligned exposures. Live road pixels inside a predicted vehicle's wheelbase can retire a stale track. A straight-ahead proposal records faster vehicles approaching from behind separately from obstacles that it would drive into. Changing lanes still checks rear traffic. Overtaking requires sustained evidence of a slow vehicle in the travel lane. If a gap closes before the ego crosses over, D1 can choose a checked path back into its original lane. The controller follows the selected path while braking and uses the planner's service deceleration for ordinary stops.
+
 A forward detection larger than a plausible pedestrian can be reclassified as stationary vegetation when the other two calibrated focal lengths both identify foliage at the same bearing. It remains an obstacle in the scene with uncertain ground range.
 
 The [Autoware traffic-light fusion design](https://autowarefoundation.github.io/autoware_universe/pr-13585/perception/autoware_traffic_light_multi_camera_fusion/) also distinguishes multi-camera observations from the signal group governing an approach. This harness estimates the head locations directly from RGB.

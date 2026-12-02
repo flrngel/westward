@@ -12,7 +12,7 @@ from .camera_signal import SignalReconstruction
 from .surround_scene import SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
-from .road_scene import RoadSurface
+from .road_scene import RoadSurface, visible_through_body
 from .local_map import LocalRoadMap
 
 DT = 1 / 60
@@ -215,6 +215,7 @@ class SensorHarness:
             bus["wheelSpeedMps"],
             self.surface.semantic,
             self.vectors["roadbeds"],
+            lambda body: visible_through_body(self.ground, body),
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"])
         for view, detections in (("front-main", objects), ("front-wide", wide)):
@@ -227,7 +228,13 @@ class SensorHarness:
                     ),
                     None,
                 )
-                if not matched or "body" not in matched:
+                if not matched:
+                    # A tiny wide-lens motor box rejected by surround fusion
+                    # must not independently create a lead for cruise/merging.
+                    if view == "front-wide" and obj["kind"] in ("car", "truck", "bus") and obj["imageBox"][3] < 15:
+                        obj["inPath"] = False
+                    continue
+                if "body" not in matched:
                     continue
                 body = matched["body"]
                 if body["boxIoU"] < 0.68 or body["cameraCount"] < 2:

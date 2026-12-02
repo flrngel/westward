@@ -44,6 +44,21 @@ def cell_at(grid, x, z):
     return int(grid[row, col]) if 0 <= row < len(Z) and 0 <= col < len(X) else UNKNOWN
 
 
+def visible_through_body(grid, body):
+    """Current ground returns inside the wheelbase contradict a coasting vehicle."""
+    x, z = body["center"]
+    angle = math.radians(body["axisDeg"])
+    sn, cs = math.sin(angle), math.cos(angle)
+    visible = observed = 0
+    for axle in (-0.31, -0.15, 0, 0.15, 0.31):
+        for side in (-0.29, 0, 0.29):
+            along, across = axle * body["lengthM"], side * body["widthM"]
+            cell = cell_at(grid, x + sn * along + cs * across, z + cs * along - sn * across)
+            observed += cell != UNKNOWN
+            visible += cell in GROUND
+    return visible >= 8 and visible >= 0.85 * observed and cell_at(grid, x, z) in GROUND
+
+
 def visible_edges(name, labels):
     """Project only the lower silhouette. Vertical pixels above tires occlude the road."""
     edges = []

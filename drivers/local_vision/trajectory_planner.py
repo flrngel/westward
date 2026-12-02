@@ -19,12 +19,15 @@ from .road_scene import (
 )
 
 SIGNAL_DECEL_MPS2 = 2.2
+SERVICE_DECEL = 3.2
+DRIVE_ACCEL = 1.8
 
 DESCRIPTIONS = {
     "proceed": "Advance along the clear part of the lane at the proposed speed, including any headway limit.",
     "approach_stop": "Roll toward the stop line and progressively brake, leaving the front bumper behind it.",
     "change_left": "Enter the verified adjacent left lane to pass slow traffic or rejoin the navigation lane.",
     "change_right": "Enter the verified adjacent right lane to pass slow traffic or rejoin the navigation lane.",
+    "abort_change": "A gap closed during the merge. Settle back into the lane you still occupy.",
     "follow": "Match a lead road user's pace and preserve stopping distance.",
     "creep": "Advance slowly to improve visibility while keeping room to stop.",
     "ease_left": "Move gently left within the current lane to give right-side traffic space.",
@@ -76,10 +79,12 @@ def visible_flanks(path, actors, grid):
     return confirmed
 
 
-def forecast_intersection(path, actors):
+def forecast_intersection(path, actors, *, rear_approaches=None):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
     for t, x, z, heading in path:
         for a in actors:
+            if rear_approaches is not None and a["id"] in rear_approaches:
+                continue
             shape = a["footprint"]
             ax, az = shape["center"]
             if a["forecast"]:
@@ -108,6 +113,18 @@ def forecast_intersection(path, actors):
                     for n in (right, forward, long, side)
                 )
             if overlaps:
+                if (
+                    rear_approaches is not None
+                    and a["kind"] in ("car", "truck", "bus")
+                    and shape["center"][1] + math.hypot(shape["lengthM"], shape["widthM"]) / 2 < -2.33
+                    and a["forecast"] and a["forecast"][0][1] > a["at"][1]
+                    and abs(x) < 0.55 and abs(heading) < 0.16 and delta @ forward < -1.65
+                ):
+                    # On a straight lane a faster follower catching the rear
+                    # bumper cannot be avoided by braking in front of it. Keep
+                    # checking front and side traffic, including on lane changes.
+                    rear_approaches.add(a["id"])
+                    continue
                 return {"actor": a["id"], "timeS": round(t, 1), "relation": a["relation"]}
     return None
 
@@ -115,6 +132,8 @@ def forecast_intersection(path, actors):
 class TrajectoryPlanner:
     def __init__(self):
         self.lane_side = 0
+        self.change_from = None
+        self.slow_lead_since = None
         self.lane_change_time = -1000.0
         self.lane_changes = {}
         self.blocked_since = None
@@ -126,6 +145,8 @@ class TrajectoryPlanner:
     def state(self):
         return dict(
             laneSide=self.lane_side,
+            changeFrom=self.change_from,
+            slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
             retreatStation=self.retreat_station,
@@ -136,6 +157,8 @@ class TrajectoryPlanner:
 
     def restore(self, data):
         self.lane_side = data.get("laneSide", 0)
+        self.change_from = data.get("changeFrom")
+        self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
         self.retreat_station = data["retreatStation"]
@@ -152,6 +175,10 @@ class TrajectoryPlanner:
         bias = lane_offset(options, self.lane_side, 6)
         if bias is None:
             self.lane_side, bias = 0, 0.0
+            self.change_from = None
+        route_center = path_axes(lane, 0)[0]
+        if abs(route_center + bias) < 0.55:
+            self.change_from = None
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
         hazard = surround["cornerHazard"]
         occluded_sides = surround.get("occludedSides", {})
@@ -216,11 +243,9 @@ class TrajectoryPlanner:
             and not stop_required
         )
         self.lane_changes.clear()
-        # A distant unobserved light beyond this junction is not a reason to
-        # choose a stopping maneuver while clearing the current crossing.
-        forward_speed = max(0.0, speed)
-        braking_range = max(24.0, forward_speed**2 / (2 * SIGNAL_DECEL_MPS2) + 0.2 * forward_speed + 4)
-        forward_name = "approach_stop" if stop_required and line <= braking_range else "proceed"
+        # The same goal (stop at the bar) applies at 50 m and 5 m. Renaming
+        # the distant approach "proceed" made D1 stop at the current position.
+        forward_name = "approach_stop" if stop_required and not light["clearingIntersection"] else "proceed"
         choices = [("yield", 0.0, 0.0), (forward_name, cap, 0.0), ("creep", min(1.25, cap), 0.0)]
         if gap is not None:
             choices.append(("follow", safe, 0.0))
@@ -228,13 +253,23 @@ class TrajectoryPlanner:
             choices.extend([("ease_left", min(1.1, cap), -0.42), ("ease_right", min(1.1, cap), 0.42)])
         upcoming = nav.get("nextTurn")
         close_to_turn = upcoming is not None and upcoming["distanceM"] < 55
-        need_gap = gap is not None and gap < 27 and lead_speed < 6 and speed < 10
+        slow_lead = gap is not None and gap < 27 and lead_speed < 6 and speed < 10 and any(
+            a["kind"] in ("car", "truck", "bus") and a["ageS"] <= 0.21 and a["relation"] == "ahead in lane"
+            for a in actors
+        )
+        self.slow_lead_since = (now if self.slow_lead_since is None else self.slow_lead_since) if slow_lead else None
+        need_gap = self.slow_lead_since is not None and now - self.slow_lead_since >= 1.0
         room_to_change = (
             not crossing
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
-        if room_to_change and now - self.lane_change_time >= 6 and not stop_required:
+        if self.change_from is not None:
+            original = lane_offset(options, self.change_from, 12)
+            if original is not None and abs(route_center + original) < abs(route_center + bias):
+                self.lane_changes["abort_change"] = self.change_from
+                choices.append(("abort_change", min(2.4, cap), 0.0))
+        elif room_to_change and now - self.lane_change_time >= 6 and not stop_required:
             if self.lane_side:
                 # A through lane remains a valid route after an overtake.
                 # Returning merely because a timer expired can cut back into
@@ -259,17 +294,20 @@ class TrajectoryPlanner:
             reason = None
             collision = None
             flanks = set()
+            rear_approaches = set()
             reverse = name == "back_off"
             change = name in self.lane_changes
             aim = lane_offset(options, self.lane_changes[name], 22) if change else bias
-            shifting_lane = bool(
-                change
-                or ((bias or now - self.lane_change_time < 18) and abs(path_axes(lane, 0)[0] + bias) > 0.8)
-            )
+            shifting_lane = change or self.change_from is not None
             if shifting_lane and not reverse and name != "yield":
-                reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
+                # Check entry into a new lane. Recentering within a lane the
+                # ego already occupies is still swept against every actor below.
+                returning = name == "abort_change"
+                entering = abs(route_center + aim) > (1.7 if returning else 1.2)
+                if entering:
+                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
                 target = min(target, 3.4)
-                if stop_required:
+                if stop_required or returning:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
                 target = min(target, safe)
@@ -291,9 +329,12 @@ class TrajectoryPlanner:
                 dt = 0.25
                 t = step * dt
                 step_target = abs(target)
+                if gap is not None and not reverse and not shifting_lane:
+                    future_gap = gap + lead_speed * (t - dt) - d
+                    step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
                 if stop_required and not reverse:
                     step_target = min(step_target, stop_speed(line - d, v))
-                vnew = max(v - 3.2 * dt, min(step_target, v + 1.8 * dt))
+                vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
                 d += (v + vnew) * dt / 2
                 v = vnew
                 z = -min(1.0, d) if reverse else d
@@ -328,7 +369,8 @@ class TrajectoryPlanner:
                 if not reverse and 0 < target <= 1.25 and abs(speed) <= 1.25:
                     flanks = visible_flanks(path, relevant, grid)
                     relevant = [a for a in relevant if a["id"] not in flanks]
-                collision = forecast_intersection(path, relevant)
+                steady = not reverse and not shifting_lane and offset == 0 and target >= abs(speed)
+                collision = forecast_intersection(path, relevant, rear_approaches=rear_approaches if steady else None)
                 if collision:
                     reason = "path occupied"
                 if not reverse and block and block["id"] not in flanks and not reason:
@@ -387,10 +429,9 @@ class TrajectoryPlanner:
                     reason=reason,
                     conflict=collision,
                     verifiedFlanks=sorted(flanks),
+                    approachingFromRear=sorted(rear_approaches),
                     targetMps=round(target, 2),
-                    path=preview
-                    if name not in ("yield", "back_off")
-                    else ([[0, 0], [0, -1]] if reverse else [[0, 0]]),
+                    path=[[0, 0], [0, -1]] if reverse else preview,
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
             )
@@ -417,18 +458,16 @@ class TrajectoryPlanner:
             for a in actors
             if a in blockers or any(p["conflict"] and p["conflict"]["actor"] == a["id"] for p in proposals)
         ]
-        if not rule and conflicts:
-            rule = (
-                "check "
-                + next(a["kind"] for a in actors if a["id"] == conflicts[0]["actor"])
-                + " near the planned path"
-            )
+        forward = next(p for p in proposals if p["name"] == forward_name)
+        if not rule and forward["conflict"]:
+            blocking_id = forward["conflict"]["actor"]
+            road_user = next(a["kind"] for a in actors if a["id"] == blocking_id)
+            rule = f"{road_user} conflicts with the forward path"
         if block and any(p["allowed"] and block["id"] in p["verifiedFlanks"] for p in proposals):
             rule = "visible lane space beside stationary vehicle"
         # The car-following envelope has already clamped longitudinal speed.
         # Present one label per distinct trajectory so the model does not split
         # its confidence across "proceed" and "follow" for the same motion.
-        forward = next(p for p in proposals if p["name"] == forward_name)
         follow = next((p for p in proposals if p["name"] == "follow"), None)
         if follow and forward["allowed"] and follow["allowed"] and follow["timed"] == forward["timed"]:
             follow.update(allowed=False, reason="same trajectory as " + forward_name)
@@ -493,6 +532,7 @@ class TrajectoryPlanner:
 
     def accept(self, name, now, station):
         if name in self.lane_changes:
+            self.change_from = None if name == "abort_change" else self.lane_side
             self.lane_side = self.lane_changes[name]
             self.lane_change_time = now
         if name == "back_off" and self.retreat_station is None:

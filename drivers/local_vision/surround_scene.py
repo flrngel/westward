@@ -2,6 +2,7 @@
 
 import json
 import math
+from collections import deque
 from pathlib import Path
 
 import cv2
@@ -368,6 +369,38 @@ def merge_duplicate_bodies(rows, merged):
                     break
 
 
+def measured_velocity(history, body, heading, road_axis):
+    """Measure motion from matched centres, or contacts in a common camera."""
+    centered = [h for h in history if h[2] is not None]
+    use_centres = len(centered) >= 3 and centered[-1][0] - centered[0][0] >= 0.39
+    points = centered if use_centres else history
+    slopes = []
+    for i, (t, point, center, views) in enumerate(points):
+        for then, old_point, old_center, old_views in list(points)[:i]:
+            if t - then < 0.39:
+                continue
+            if use_centres:
+                slopes.append((center - old_center) / (t - then))
+            elif views & old_views:
+                slopes.append((point - old_point) / (t - then))
+    if not slopes:
+        return None
+    velocity = np.median(slopes, axis=0)
+    if body and road_axis is not None and body["boxIoU"] >= 0.65:
+        angle = (body["axisDeg"] - road_axis + 90) % 180 - 90
+        if abs(angle) < 22:
+            # Monocular range jitter in an oblique view also looks like lateral
+            # motion. Use the road and measured body axes only when they agree.
+            yaw = heading + math.radians(road_axis + 0.25 * angle)
+            normal = np.array([math.cos(yaw), -math.sin(yaw)])
+            transverse = np.asarray(slopes) @ normal
+            sideways = float(velocity @ normal)
+            scatter = np.median(np.abs(transverse - np.median(transverse)))
+            noise = 0.20 + scatter + (0.60 if len(slopes) < 5 else 0)
+            velocity -= normal * np.clip(sideways, -noise, noise)
+    return np.clip(velocity, -36.0, 36.0)
+
+
 class SurroundScene:
     def __init__(self):
         self.tracks = {}
@@ -375,7 +408,7 @@ class SurroundScene:
         self.recent_hazard = None
         self.covered_side = {"left": 0, "right": 0}
 
-    def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=()):
+    def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=(), visible_floor=None):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
@@ -478,6 +511,11 @@ class SurroundScene:
             pos = rotation @ group["p"] + origin
             body = group.get("body")
             world_center = rotation @ np.asarray(body["center"]) + origin if body else None
+            sample = (time, pos, world_center, group["views"])
+            history = self.tracks[assigned[j]]["history"] if j in assigned else deque(maxlen=8)
+            while history and time - history[0][0] > 1.5:
+                history.popleft()
+            history.append(sample)
             if j in assigned:
                 track = self.tracks[assigned[j]]
                 dt = max(0.001, time - track["seen"])
@@ -498,6 +536,10 @@ class SurroundScene:
                         turn = (body["axisDeg"] - previous + 90) % 180 - 90
                         body["axisDeg"] = round((previous + 0.52 * turn) % 180, 1)
                 velocity = track["velocity"] + 0.26 * delta / dt
+                if group["kind"] in VEHICLES:
+                    measured = measured_velocity(history, body, heading, road_heading(group["p"], roadbeds))
+                    if measured is not None:
+                        velocity = measured
                 pos = pos - 0.23 * innovation
                 velocity = np.clip(velocity, -36.0, 36.0)
                 seen_count = track["count"] + 1
@@ -515,6 +557,7 @@ class SurroundScene:
             self.tracks[tid] = dict(
                 pos=pos,
                 velocity=velocity,
+                history=history,
                 kind=group["kind"],
                 seen=time,
                 views=sorted(group["views"]),
@@ -528,7 +571,7 @@ class SurroundScene:
                 boxes=group["boxes"],
                 paint=group.get("paint"),
             )
-        rows, threats = [], []
+        rows, threats, cleared = [], [], []
         for tid, t in self.tracks.items():
             age = time - t["seen"]
             if age > 0.001 and t["kind"] in VEHICLES and len(t["views"]) == 1:
@@ -600,6 +643,10 @@ class SurroundScene:
                         ),
                         "source": "last observed body, odometry prediction",
                     }
+                    if visible_floor and visible_floor(row["body"]):
+                        cleared.append(tid)
+                        rows.pop()
+                        continue
                 if (
                     t["kind"] in ("bus", "truck")
                     and t["body"]["lengthM"] < 6
@@ -618,6 +665,8 @@ class SurroundScene:
                         crossing=bool(crossing),
                     )
                 )
+        for tid in cleared:
+            del self.tracks[tid]
         # An unclassified visible flank is supporting geometry, not a second
         # vehicle, when a nearby semantic track sees it through a common view.
         merged = {}

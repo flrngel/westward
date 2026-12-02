@@ -17,7 +17,7 @@ from .sensor_harness import SensorHarness
 from .memory_pressure import require_headroom
 
 from .road_scene import CODES
-from .trajectory_planner import DESCRIPTIONS, TrajectoryPlanner
+from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner
 from .scene_view import draw_scene
 
 
@@ -121,6 +121,7 @@ class SensorPolicy:
                 name: {
                     "targetMph": round(p["targetMps"] / MPS_PER_MPH, 1),
                     "inThreeSecondsM": p["timed"][-1][1:],
+                    "fasterTrafficApproachingFromBehind": bool(p["approachingFromRear"]),
                 }
                 for name, p in allowed.items()
             },
@@ -150,6 +151,8 @@ class SensorPolicy:
                 "type": "choice",
                 "instructions": signal_instruction
                 + " Select the available path that safely advances the route. "
+                "Keep lane and pace for traffic alongside or approaching from behind. "
+                "A conflict listed for a different maneuver does not block your selected path. "
                 "A painted crosswalk can be empty. Yield for a person or vehicle entering your swept path. "
                 "Follow a moving lead at the offered gap. Creep for limited visibility or pass a slow queue "
                 "when a verified lane change is offered.",
@@ -192,20 +195,27 @@ class SensorPolicy:
             wanted = gear
         look = max(4.5, min(13.0, 4.2 + 0.52 * abs(speed)))
         path = plan["path"]
-        if choice in ("back_off", "yield") or shifting:
+        if choice == "back_off" or shifting or (choice == "yield" and abs(speed) < 0.1):
             steer = 0.0
         else:
             right = float(np.interp(look, [p[1] for p in path], [p[0] for p in path]))
             curve = 2 * right / max(1.0, right**2 + look**2)
             steer = min(1.0, max(-1.0, math.degrees(math.atan(2.8 * curve)) * 14.5 / 450))
         uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
-        force = 1.20 * (abs(target) - abs(speed)) + uphill + 0.92 + 0.0024 * speed**2
+        acceleration = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.20 * (abs(target) - abs(speed))))
+        if choice == "yield":
+            ttc = vision["timeToContactS"]
+            imminent = (ttc is not None and 0 <= ttc < 1.25) or any(
+                p["conflict"] and p["conflict"]["timeS"] <= 1 for p in scene["plans"] if p["name"] == "proceed"
+            )
+            acceleration = -8.5 if imminent else -SERVICE_DECEL
+        force = acceleration + uphill + 0.92 + 0.0024 * speed**2
         throttle = (
             min(0.78, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))
             if abs(target) > 0.10
             else 0.0
         )
-        brake = min(1.0, max(0.0, -force / 8.5)) if abs(target) > 0.10 else 0.92
+        brake = min(1.0, max(0.0, -force / 8.5)) if abs(target) > 0.10 or abs(speed) > 0.15 else 0.92
         if shifting:
             throttle, brake = 0.0, 0.92
         command = dict(steer=round(steer, 4), throttle=round(throttle, 4), brake=round(brake, 4))
