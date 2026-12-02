@@ -433,7 +433,14 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
             t["kind"] in ("pedestrian", "bicycle")
             and crosswalk
             and crosswalk["nearM"] - 1 < z < crosswalk["farM"] + 1
-            and crosswalk["leftM"] - 1 < x < crosswalk["rightM"] + 1
+            and (
+                crosswalk["leftM"] - 0.35 < x < crosswalk["rightM"] + 0.35
+                or (
+                    bool(forecast)
+                    and crosswalk["leftM"] - 1 < x < crosswalk["rightM"] + 1
+                    and crosswalk["leftM"] < forecast[0][0] < crosswalk["rightM"]
+                )
+            )
         ):
             relation = "in crosswalk"
         elif crossing and z > 0:

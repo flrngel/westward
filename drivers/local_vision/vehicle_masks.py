@@ -144,6 +144,26 @@ def refine_vehicles(boxes, labels, name):
                 new_top = top + trim - 2
                 box = tuple(float(v) / scale for v in (x, new_top, w, y + h - new_top))
         motors.append((score * (0.70 if revised else 1.0), box, label, score))
+    if name.endswith(("pillar", "repeater")):
+        # A nearby vehicle can fill an edge camera and lose its detector box.
+        # Recover the visible flank from a large connected motor silhouette.
+        vehicle = (labels >= 13) & (labels <= 15)
+        _, parts, stats, _ = cv2.connectedComponentsWithStats(vehicle.astype(np.uint8))
+        for index, (x, y, w, h, area) in enumerate(stats[1:], 1):
+            if (
+                area < width * height * 0.055 or area < w * h * 0.55
+                or y + h < height * 0.68 or h < height * 0.30
+                or min(x, width - x - w) > 2
+            ):
+                continue
+            if any(
+                min(x + w, bx + bw) - max(x, bx) > 0.45 * min(w, bw)
+                and min(y + h, by + bh) - max(y, by) > 0.45 * min(h, bh)
+                for _, (bx, by, bw, bh), _, _ in motors
+            ):
+                continue
+            kind = np.bincount(labels[parts == index]).argmax()
+            motors.append((0.60, tuple(map(float, (x, y, w, h))), {13: 2, 14: 7, 15: 5}[kind], 0.60))
     if motors:
         # A large false bus box can surround a separately detected sedan.
         # Once their silhouettes agree, keep the original tighter detection.

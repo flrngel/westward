@@ -326,6 +326,10 @@ def fit_body(kind, point, images, rig, semantic=None, road_axis=None, lamps=None
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
     if kind == "bus":
         sizes.extend([(5.5, 2.0, 2.23), (4.5, 1.85, 1.55)])
+    if kind == "car" and angular_baseline and radius < 14 and any(
+        box[0] < 4 or box[2] > 316 for *_, box, _ in cameras
+    ):
+        sizes.append((5.5, 2.0, 2.23))
     fits = []
     for length, width, height in sizes:
         depths = [-1, 0, 1.2, 2.4, 3.6]
