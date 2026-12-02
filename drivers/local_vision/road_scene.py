@@ -459,6 +459,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
                 relation=relation,
                 forecast=forecast,
                 ageS=t["ageS"],
+                stationaryObservedS=t.get("stationaryObservedS", 0),
                 views=t["views"],
                 confidence=t["confidence"],
                 paintRgb=t.get("paintRgb"),

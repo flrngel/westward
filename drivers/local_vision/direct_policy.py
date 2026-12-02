@@ -165,6 +165,11 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        if "clear_rear" in allowed:
+            query["maneuver"]["instructions"] += (
+                " The vehicle beside your rear bumper is stationary. The clear_rear path stays straight "
+                "and increases separation from it. Use that path to open space when the road ahead is clear."
+            )
         if "approach_stop" in allowed and not signal["clearingIntersection"]:
             remaining = round(max(0.0, signal["mappedLineM"] - 3.0), 1)
             if not scene["rule"] or scene["rule"].startswith(("stop at ", "approach mapped stop line")):

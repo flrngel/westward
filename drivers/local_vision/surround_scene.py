@@ -681,6 +681,17 @@ class SurroundScene:
                 views=t["views"],
                 ageS=round(age, 2),
             )
+            if dz < 0 and t["kind"] in VEHICLES and np.linalg.norm(t["velocity"]) < 0.5:
+                # Repeated rear observations can bound a stationary flank even
+                # when the adjacent repeater only sees an unclassified panel.
+                last, point, _, common = t["history"][-1]
+                earliest = last
+                for stamp, old, _, views in reversed(t["history"]):
+                    common = common & views
+                    if not common or earliest - stamp > 0.26 or np.linalg.norm(old - point) > 0.35:
+                        break
+                    earliest = stamp
+                row["stationaryObservedS"] = round(last - earliest, 2)
             rows.append(row)
             row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
             if t["paint"] is not None:

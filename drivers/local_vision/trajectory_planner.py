@@ -31,6 +31,7 @@ DESCRIPTIONS = {
     "abort_change": "A gap closed during the merge. Settle back into the lane you still occupy.",
     "follow": "Match a lead road user's pace and preserve stopping distance.",
     "creep": "Advance slowly to improve visibility while keeping room to stop.",
+    "clear_rear": "Advance straight at walking speed to open clearance from the stationary vehicle beside the rear bumper.",
     "ease_left": "Move gently left within the current lane to give right-side traffic space.",
     "ease_right": "Move gently right within the current lane to give left-side traffic space.",
     "yield": "Brake and wait for the controlling signal, crossing traffic, or visible space.",
@@ -87,6 +88,49 @@ def visible_flanks(path, actors, grid):
         ):
             confirmed.add(a["id"])
     return confirmed
+
+
+def opening_rear_clearance(actor, path):
+    """Certify a straight forward motion away from an already overlapping rear estimate."""
+    shape = actor["footprint"]
+    if (
+        actor["kind"] not in ("car", "truck", "bus") or actor["ageS"] > 0.21
+        or (len(actor["views"]) < 2 and (
+            actor.get("stationaryObservedS", 0) < 0.8 or shape.get("boxIoU", 0) < 0.65
+        ))
+        or not actor["forecast"] or shape["axisDeg"] is None
+        or actor["at"][1] >= -1.0 or shape["center"][1] >= -0.6
+    ):
+        return False
+    vx, vz = np.subtract(actor["forecast"][0], actor["at"])
+    if math.hypot(vx, vz) > 0.45:
+        return False
+    cx, cz = shape["center"]
+    angle = math.radians(shape["axisDeg"])
+    sn, cs = math.sin(angle), math.cos(angle)
+    half_l, half_w = shape["lengthM"] / 2, shape["widthM"] / 2
+    if cz + abs(cs) * half_l + abs(sn) * half_w > 1.3:
+        return False
+
+    def gap(x, z):
+        return max(
+            abs(x) - 0.99 - abs(cs) * half_w - abs(sn) * half_l,
+            abs(z) - 2.33 - abs(sn) * half_w - abs(cs) * half_l,
+            abs(cs * x - sn * z) - half_w - abs(cs) * 0.99 - abs(sn) * 2.33,
+            abs(sn * x + cs * z) - half_l - abs(sn) * 0.99 - abs(cs) * 2.33,
+        )
+
+    initial = gap(cx, cz)
+    if initial > 0.10:
+        return False
+    previous_gap, previous_z = initial, cz
+    for t, x, z, heading in path:
+        dz = cz + vz * t - z
+        clearance = gap(cx + vx * t - x, dz)
+        if abs(x) > 0.001 or abs(heading) > 0.001 or clearance < previous_gap - 0.005 or dz > previous_z + 0.005:
+            return False
+        previous_gap, previous_z = clearance, dz
+    return previous_z < cz - 0.3
 
 
 def forecast_intersection(path, actors, *, rear_approaches=None):
@@ -271,6 +315,10 @@ class TrajectoryPlanner:
         # the distant approach "proceed" made D1 stop at the current position.
         forward_name = "approach_stop" if stop_required and not light["clearingIntersection"] else "proceed"
         choices = [("yield", 0.0, 0.0), (forward_name, cap, 0.0), ("creep", min(1.25, cap), 0.0)]
+        if self.change_from is None and abs(speed) <= 1.25 and any(
+            opening_rear_clearance(a, [(1.0, 0, 0.8, 0)]) for a in actors
+        ):
+            choices.append(("clear_rear", min(1.1, cap), 0.0))
         if gap is not None:
             choices.append(("follow", safe, 0.0))
         if block:
@@ -342,6 +390,8 @@ class TrajectoryPlanner:
                 target = math.copysign(min(abs(target), 1.15), target)
 
             def lateral(z):
+                if name == "clear_rear":
+                    return 0.0
                 if change:
                     return approach_x(lane, z, aim + offset, speed)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
@@ -385,7 +435,7 @@ class TrajectoryPlanner:
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
                 if WALK in samples or (YELLOW in samples and abs(offset) > 0.01):
                     reason = reason or "boundary in swept path"
-                if offset and (x - 0.98 < left or x + 0.98 > right):
+                if (offset or name == "clear_rear") and (x - 0.98 < left or x + 0.98 > right):
                     reason = reason or "outside estimated lane"
             if name != "yield":
                 relevant = (
@@ -396,6 +446,15 @@ class TrajectoryPlanner:
                 if not reverse and 0 < target <= 1.25 and abs(speed) <= 1.25:
                     flanks = visible_flanks(path, relevant, grid)
                     relevant = [a for a in relevant if a["id"] not in flanks]
+                if name == "clear_rear":
+                    rear_flanks = {a["id"] for a in relevant if opening_rear_clearance(a, path)}
+                    if not rear_flanks or any(
+                        cell_at(grid, x, z) not in GROUND
+                        for x in (-0.85, 0, 0.85) for z in (3, 4, 5, 6)
+                    ):
+                        reason = "straight clearance unverified"
+                    flanks.update(rear_flanks)
+                    relevant = [a for a in relevant if a["id"] not in rear_flanks]
                 steady = not reverse and not shifting_lane and offset == 0
                 collision = forecast_intersection(path, relevant, rear_approaches=rear_approaches if steady else None)
                 if collision:
