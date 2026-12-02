@@ -423,7 +423,57 @@ def path_axes(lane, z):
     return [float(np.interp(z, [p[1] for p in points], [p[k] for p in points])) for k in (0, 2, 3)]
 
 
-def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
+def opposing_divider(lane, boundaries):
+    """Tangents of centreline segments registered to paint in the camera map."""
+    segments = []
+    for mark in boundaries:
+        if mark["kind"] != "median" or len(mark["evidence"]) < 2:
+            continue
+        (ax, az), (bx, bz) = sorted(mark["points"], key=lambda p: p[1])
+        span = bz - az
+        if span < 0.4 or abs(bx - ax) > 0.55 * span:
+            continue
+        left = path_axes(lane, (az + bz) / 2)[1]
+        if abs((ax + bx) / 2 - left) <= 1.05:
+            segments.append((az, bz, ax, (bx - ax) / span))
+    return segments
+
+
+def opposing_motion(shape, velocity, segments):
+    """Carry observed motion around a measured bend, retaining lateral drift."""
+    x, z = shape["center"]
+    vx, vz = velocity
+    if not (2 < z < 31 and vz < -2 and shape.get("boxIoU", 0) >= 0.64 and shape["axisDeg"] is not None):
+        return None
+
+    def at(station):
+        return next((p for p in segments if p[0] - 0.15 <= station <= p[1] + 0.15), None)
+
+    initial = at(z)
+    if initial is None:
+        return None
+    start, _, origin, slope = initial
+    distance_from_divider = x - (origin + slope * (z - start))
+    yaw_error = (shape["axisDeg"] - math.degrees(math.atan(slope)) + 90) % 180 - 90
+    if not -3.3 < distance_from_divider < -0.75 or abs(vx - vz * slope) > 0.58 or abs(yaw_error) > 12:
+        return None
+    # Integrating measured tangents avoids jumping sideways where independent
+    # paint fits have slightly different lateral offsets at a map seam.
+    dx, tangent = 0.0, slope
+    steps = []
+    for i in range(1, 13):
+        segment = at(z + (i - 0.5) * 0.25 * vz)
+        if segment is not None:
+            tangent = segment[3]
+        dx += 0.25 * (vx + vz * (tangent - slope))
+        yaw_change = math.degrees(math.atan(tangent) - math.atan(slope))
+        steps.append([round(dx, 3), round(i * 0.25 * vz, 3), round(yaw_change, 2)])
+    if all(abs(step[0] - vx * i * 0.25) < 0.09 for i, step in enumerate(steps, 1)):
+        return None
+    return steps
+
+
+def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=()):
     actors = []
     used = set()
     for t in tracks:
@@ -437,6 +487,12 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
             if vel is None
             else [[round(x + dt * vel[0], 2), round(z + dt * vel[1], 2)] for dt in (1, 2, 3)]
         )
+        shape = footprint(t, vel, edges, used)
+        motion = None
+        if divider and vel and t["ageS"] <= 0.21 and t["kind"] in ("car", "truck", "bus"):
+            motion = opposing_motion(shape, vel, divider)
+            if motion:
+                forecast = [[round(x + dx, 2), round(z + dz, 2)] for dx, dz, _ in motion[3::4]]
         center, left, right = path_axes(lane, z)
         radius = 0.38 if t["kind"] in ("pedestrian", "bicycle", "motorcycle") else 0.85
         crossing = bool(
@@ -482,7 +538,8 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges):
                 views=t["views"],
                 confidence=t["confidence"],
                 paintRgb=t.get("paintRgb"),
-                footprint=footprint(t, vel, edges, used),
+                footprint=shape,
+                **({"motionQuarterSeconds": motion} if motion else {}),
             )
         )
     return actors

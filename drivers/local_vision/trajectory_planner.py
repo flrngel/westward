@@ -14,6 +14,7 @@ from .road_scene import (
     cell_at,
     lane_corridor,
     mapped_junction,
+    opposing_divider,
     path_axes,
     relate_tracks,
 )
@@ -201,7 +202,17 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
                 continue
             shape = a["footprint"]
             ax, az = shape["center"]
-            if a["forecast"]:
+            angle_deg = shape["axisDeg"]
+            motion = a.get("motionQuarterSeconds")
+            if motion:
+                pos = min(len(motion), t * 4)
+                index = max(0, math.ceil(pos) - 1)
+                previous = motion[index - 1] if index else (0, 0, 0)
+                dx, dz, turn = (p + (q - p) * (pos - index) for p, q in zip(previous, motion[index]))
+                ax += dx
+                az += dz
+                angle_deg += turn
+            elif a["forecast"]:
                 vx, vz = np.subtract(a["forecast"][0], a["at"])
                 ax += vx * t
                 az += vz * t
@@ -209,11 +220,11 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
             uncertainty = min(0.48, 0.09 * t + 0.3 * a["ageS"])
             right = np.array([math.cos(heading), -math.sin(heading)])
             forward = np.array([math.sin(heading), math.cos(heading)])
-            if shape["axisDeg"] is None:
+            if angle_deg is None:
                 rad = 0.5 * shape["widthM"] + uncertainty
                 overlaps = abs(delta @ right) < 0.99 + rad and abs(delta @ forward) < 2.33 + rad
             else:
-                angle = math.radians(shape["axisDeg"])
+                angle = math.radians(angle_deg)
                 long = np.array([math.sin(angle), math.cos(angle)])
                 side = np.array([long[1], -long[0]])
                 # Separating-axis test for the oriented body and the ego footprint.
@@ -231,7 +242,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None):
                     rear_approaches is not None
                     and a["kind"] in ("car", "truck", "bus")
                     and shape["center"][1] + math.hypot(shape["lengthM"], shape["widthM"]) / 2 < -2.33
-                    and a["forecast"] and vz > 0 and abs(vx) < 0.5 + 0.18 * vz
+                    and not motion and a["forecast"] and vz > 0 and abs(vx) < 0.5 + 0.18 * vz
                     and abs(x) < 0.55 and abs(heading) < 0.16
                     and (
                         delta @ forward < -1.65
@@ -307,9 +318,12 @@ class TrajectoryPlanner:
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
         hazard = surround["cornerHazard"]
         occluded_sides = surround.get("occludedSides", {})
-        actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges)
-        block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         junction = mapped_junction(route, grid)
+        divider = () if crossing or (junction and abs(junction["distanceM"]) < 23) else opposing_divider(
+            travel_lane, vectors["boundaries"]
+        )
+        actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider)
+        block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
         line = light["mappedLineM"]
