@@ -292,21 +292,42 @@ function blockedTurnExit(a,approach,exit,near){
 function priorityGap(a,approach,gap,near,exit){
   const node=approach.b,body=halfLength[a.kind];
   if(!node.isJunction||node.controller||node.signal||gap>45)return Infinity;
-  let arms=priorityArms.get(approach);
-  if(!arms){
-    arms=[];
+  let junction=priorityArms.get(approach);
+  if(!junction){
+    const arms=[];
     const signed=signedApproach(approach);
     for(const arm of node.in){
       const sine=Math.abs(approach.ux*arm.uz-approach.uz*arm.ux);
       if(!arm.drivable||sine<.4||signedApproach(arm))continue;
       if(!signed&&(major(approach)||!major(arm)))continue;
-      const half=roadWidth(arm.road)/2;
-      arms.push({arm,half,setback:half/sine});
+      const half=roadWidth(arm.road)/2,nx=-arm.uz,nz=arm.ux;
+      const side=-Math.sign(approach.ux*nx+approach.uz*nz);
+      const curb=pointAt(arm,1,side*half);
+      arms.push({arm,half,setback:half/sine,sine,nx:nx*side,nz:nz*side,curb});
     }
-    priorityArms.set(approach,arms);
+    junction={arms,setbacks:new Map()};
+    priorityArms.set(approach,junction);
   }
+  const {arms,setbacks}=junction;
+  if(!arms.length)return Infinity;
+  const laneKey=a.kind+':'+a.lane;
+  if(!setbacks.has(laneKey)){
+    const profile=vehicleFootprint(a.kind);
+    const offset=a.kind==='bike'?bikeOffset(approach):laneOffset(approach,a.lane);
+    const end=pointAt(approach,1,offset);
+    // At an oblique junction the approach lane is offset from its way node.
+    // One stop position clears every priority arm, even when the next
+    // arriving rider or car comes from the other direction.
+    const required=arms.map(({arm,setback,sine,nx,nz,curb})=>{
+      const fromCurb=(end[0]-curb[0])*nx+(end[1]-curb[1])*nz;
+      const cosine=Math.abs(approach.ux*arm.ux+approach.uz*arm.uz);
+      const nose=profile.length/2*sine+profile.width/2*cosine;
+      return Math.max(body+setback+.8,(nose+.8-fromCurb)/sine);
+    });
+    setbacks.set(laneKey,Math.max(...required));
+  }
+  const hold=gap-setbacks.get(laneKey);
   for(const {arm,half,setback} of arms){
-    const hold=gap-body-setback-.8;
     // A rider's center can enter the intersection before their turning arc
     // reaches the far shoulder. A through car's rear still occupies that arc.
     const joinsLane=a.kind==='bike'&&exit&&arm.ux*exit.ux+arm.uz*exit.uz>.83;
