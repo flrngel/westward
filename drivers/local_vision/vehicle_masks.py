@@ -106,6 +106,34 @@ def double_yellow_through_box(image, road):
     return np.ptp(rows) > 0.23 * height and np.quantile(abs(cols - np.polyval(fit, rows)), 0.85) < 2
 
 
+def visible_lower_corners(rgb, semantic, road_labels, rect, road_class):
+    """Recover asphalt below an oblique sedan, using its silhouette and the road under the box."""
+    x, y, right, bottom = rect
+    h, w = bottom - y, right - x
+    if w < 48 or h < 26 or bottom + 5 >= road_labels.shape[0]:
+        return None
+    vehicle = np.isin(semantic[y:bottom, x:right], (13, 14, 15, 16))
+    if vehicle.mean() < 0.28 or vehicle.sum(axis=0).max() < 0.55 * h:
+        return None
+    # Keep a margin under the lowest observed body or wheel in neighboring
+    # columns. An incomplete silhouette never clears the middle of the car.
+    row = np.arange(h)[:, None]
+    floor = np.where(vehicle, row, -1).max(axis=0).astype(np.float32)[None]
+    floor = cv2.dilate(floor, np.ones((1, 9), np.uint8)) + max(4, 0.08 * h)
+    corner = np.minimum(np.arange(w), np.arange(w)[::-1]) < 0.31 * w
+    # Every released pixel must connect down its column to high-confidence
+    # asphalt outside the detection with matching colour and visible texture.
+    anchor = rgb[bottom:bottom + 5, x:right].astype(np.int16)
+    anchor_road = (semantic[bottom:bottom + 5, x:right] == 0).all(axis=0)
+    textured = np.ptp(anchor, axis=0).max(axis=1) >= 5
+    asphalt = np.median(anchor, axis=0)
+    patch = rgb[y:bottom, x:right]
+    color_match = np.max(np.abs(patch - asphalt), axis=2) <= 24
+    road = (road_labels[y:bottom, x:right] == road_class) & color_match
+    continuous = np.logical_and.accumulate(road[::-1], axis=0)[::-1]
+    return corner & anchor_road & textured & (row > floor) & continuous
+
+
 def refine_vehicles(boxes, labels, name, *, camera=None, all_boxes=None):
     height, width = labels.shape
     scale = width / (640 if name in ("front-main", "front-wide") else 320)
