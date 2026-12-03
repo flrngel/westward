@@ -166,6 +166,14 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        meeting = allowed.get("slow_for_traffic", {}).get("oncomingSideMarginM")
+        if meeting is not None:
+            inputs["feasiblePaths"]["slow_for_traffic"]["extraSideMarginM"] = meeting
+            inputs["road"]["constraint"] = "Oncoming vehicle beside the left front corner"
+            query["maneuver"]["instructions"] += (
+                " Two cameras located the approaching vehicle. The slow_for_traffic path stays in your lane "
+                "with extra room beside it at the offered speed. Yield if another road user enters your path."
+            )
         for name, plan in allowed.items():
             if (scene["checkedPassageS"] < 10 or name not in ("creep", "ease_left", "ease_right")
                     or not plan["verifiedFlanks"]):

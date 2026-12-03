@@ -570,6 +570,7 @@ class TrajectoryPlanner:
                 continue
             reason = None
             collision = None
+            meeting = False
             flanks = set()
             rear_approaches = set()
             reverse = name == "back_off"
@@ -734,8 +735,11 @@ class TrajectoryPlanner:
                 if not reverse and block and block["id"] not in flanks and not reason:
                     corner_x, corner_z = block["at"]
                     enters_nose = abs(corner_x) < 1.40 and corner_z > 1.2
-                    passing = name == "keep_right" and not hazard["crossing"] and meeting_clearance(block, path)
-                    if not passing and (target > 1.25 or enters_nose or block["relation"] == "crossing path"):
+                    meeting = (
+                        name in ("keep_right", "slow_for_traffic")
+                        and not hazard["crossing"] and meeting_clearance(block, path)
+                    )
+                    if not meeting and (target > 1.25 or enters_nose or block["relation"] == "crossing path"):
                         reason = "front corner occupied"
                 if not reverse and target < 0.12:
                     reason = reason or rule or "standing queue"
@@ -785,8 +789,14 @@ class TrajectoryPlanner:
                 reachable = min(target, abs(speed) + 3 * DRIVE_ACCEL)
                 choices.extend(("slow_for_traffic", reachable * fraction, 0.0)
                                for fraction in (0.8, 0.55, 0.35) if reachable * fraction > 1.6)
+            if (name == "proceed" and reason == "front corner occupied" and target > 1.4
+                    and not (crossing or controlled or shifting_lane or occluded_sides or hazard["crossing"])
+                    and block["kind"] in ("car", "truck", "bus") and block["at"][0] < -1.85):
+                # On a narrow bend the right tire cannot always move toward the
+                # curb. Check the center of the lane at a reduced meeting speed.
+                choices.append(("slow_for_traffic", min(3.4, target), 0.0))
             if name == "slow_for_traffic":
-                if reason:
+                if reason or (block and not meeting):
                     continue
                 reduced_speed_found = True
             indicator = "off"
@@ -804,6 +814,7 @@ class TrajectoryPlanner:
                     conflict=collision,
                     verifiedFlanks=sorted(flanks),
                     approachingFromRear=sorted(rear_approaches),
+                    **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
                     targetMps=round(target, 2),
                     **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
