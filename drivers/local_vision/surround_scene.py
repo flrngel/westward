@@ -13,6 +13,7 @@ from .camera_box import body_line_directions, fit_body, lamp_components, road_he
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, wheel_hubs, CAR
 from .side_clearance import measure_side_wall
+from .windshield_motion import grade_registration
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -832,10 +833,19 @@ class SurroundScene:
                 confirmed = time
             if group["kind"] == "vegetation":
                 velocity = np.zeros(2)
+            exposures = self.tracks[tid]["windshield"] if tid in self.tracks else None
+            registration = None
+            if group["kind"] in VEHICLES and ("front-main" in group["boxes"] or "front-narrow" in group["boxes"]):
+                if exposures is None:
+                    exposures = deque(maxlen=8)
+                exposures.append((time, origin, rotation, group["boxes"]))
+                registration = grade_registration(body, (pos - origin) @ rotation, velocity, exposures, RIG, OPTICS)
             self.tracks[tid] = dict(
                 pos=pos,
                 velocity=velocity,
                 history=history,
+                windshield=exposures,
+                registration=registration,
                 kind=group["kind"],
                 seen=time,
                 views=sorted(group["views"]),
@@ -857,8 +867,9 @@ class SurroundScene:
                     continue
                 if not t["body"] and age > 0.21:
                     continue
-            p = (t["pos"] + age * t["velocity"] - origin) @ rotation
-            v = t["velocity"] @ rotation - [0, ego_speed]
+            contact, motion = t["registration"] or (t["pos"], t["velocity"])
+            p = (contact + age * motion - origin) @ rotation
+            v = motion @ rotation - [0, ego_speed]
             dx, dz = map(float, p)
             gap = clearance(p)
             projected = min(clearance(p + v * horizon) for horizon in (0.3, 0.6, 0.9))
@@ -923,7 +934,7 @@ class SurroundScene:
                 if age < 0.001:
                     row["body"] = t["body"]
                 else:
-                    center = (t["worldCenter"] + age * t["velocity"] - origin) @ rotation
+                    center = (t["worldCenter"] + age * motion - origin) @ rotation
                     row["body"] = {
                         **t["body"],
                         "center": np.round(center, 2).tolist(),
