@@ -10,6 +10,7 @@ import numpy as np
 
 from .front_objects import CLASSES
 from .occluded_vehicle import register_exposed_corners
+from .bus_face import measure_bus_face
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, sedan_flank_box, wheel_hubs, CAR
@@ -473,7 +474,7 @@ def body_image_box(body, name):
 
 def align_moving_body(body, boxes, velocity, previous, heading):
     """Resolve a clipped vehicle's heading when its measured motion also explains the image."""
-    if not body or body.get("wheelViews") or min(np.linalg.norm(velocity), np.linalg.norm(previous)) < 2.8:
+    if not body or body.get("wheelViews") or body.get("stereoFaceViews") or min(np.linalg.norm(velocity), np.linalg.norm(previous)) < 2.8:
         return
     motion = math.atan2(*velocity)
     if math.cos(motion - math.atan2(*previous)) < 0.98:
@@ -776,24 +777,31 @@ class SurroundScene:
                 g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
         register_exposed_corners(groups, ground_point, body_image_box)
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
-        # Follow the same physical axles when one lens clips the rear overhang
-        # or a detector briefly stops reporting the bus across our lane.
+        # Keep a bus associated through detector clipping while its wheels
+        # or a calibrated stereo view still measure its position.
         for tid, track in self.tracks.items():
             previous = track["body"]
-            if not previous or "lastAxlePairS" not in previous:
+            if not previous or ("lastAxlePairS" not in previous and track["kind"] != "bus"):
                 continue
             predicted = (track["worldCenter"] + (time - track["seen"]) * track["velocity"] - origin) @ rotation
             if np.linalg.norm(predicted) > 19:
                 continue
-            if hubs is None:
-                hubs = bus_hubs(cameras, RIG, ground_point)
             angle = previous["axisDeg"] + math.degrees(track["yawAtExposure"] - heading)
-            body = follow_bus_axles(previous, predicted, angle, hubs, time)
+            body = None
+            if "lastAxlePairS" in previous:
+                if hubs is None:
+                    hubs = bus_hubs(cameras, RIG, ground_point)
+                body = follow_bus_axles(previous, predicted, angle, hubs, time)
+            if (body is None and track.get("paint") is not None and previous["lengthM"] >= 8
+                    and 1.1 < abs(predicted[0]) < 6 and 3 < predicted[1] < 16
+                    and abs(math.cos(math.radians(angle))) > 0.80
+                    and ((track["velocity"] @ rotation)[1] < -0.7 or previous.get("stereoFaceViews"))):
+                body = measure_bus_face(cameras, RIG, predicted, previous, track["paint"])
             if body is None:
                 continue
-            if any("axleTrack" in g and math.dist(g["body"]["center"], body["center"]) < 1.5 for g in groups):
+            if any("measuredTrack" in g and math.dist(g["body"]["center"], body["center"]) < 1.5 for g in groups):
                 continue
-            candidates = [g for g in groups if g["kind"] in VEHICLES and "axleTrack" not in g]
+            candidates = [g for g in groups if g["kind"] in VEHICLES and "measuredTrack" not in g]
             projected = {}
             for name in {name for g in candidates for name in g["boxes"]}:
                 rect = body_image_box(body, name)
@@ -818,15 +826,15 @@ class SurroundScene:
             group["p"] = (center - axis * np.clip(center @ axis, -half_length, half_length)
                           - side * np.clip(center @ side, -half_width, half_width))
             group["kind"] = "bus"
-            group["views"].update(body["wheelViews"])
-            group["axleTrack"] = tid
+            group["views"].update(body.get("stereoFaceViews") or body["wheelViews"])
+            group["measuredTrack"] = tid
         matches = []
         for tid, track in self.tracks.items():
             age = time - track["seen"]
             pred = (track["pos"] + track["velocity"] * age - origin) @ rotation
             for j, g in enumerate(groups):
-                if "axleTrack" in g:
-                    if g["axleTrack"] == tid:
+                if "measuredTrack" in g:
+                    if g["measuredTrack"] == tid:
                         matches.append((-1, tid, j))
                     continue
                 cost = gate(g, {**track, "p": pred})

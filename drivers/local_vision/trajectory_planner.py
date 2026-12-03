@@ -348,6 +348,7 @@ class TrajectoryPlanner:
         self.last_rear_corner = -1000.0
         self.passage_since = None
         self.last_passage = -1000.0
+        self.paint_anchor = None
 
     def state(self):
         return dict(
@@ -362,6 +363,7 @@ class TrajectoryPlanner:
             lastRearCorner=self.last_rear_corner,
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
+            **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
         )
 
     def restore(self, data):
@@ -376,6 +378,26 @@ class TrajectoryPlanner:
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
+        self.paint_anchor = data.get("paintAnchor")
+
+    def aligned_lane(self, route, junction, vectors, street, now):
+        observed = junction_lane_alignment(route, junction, vectors)
+        if observed:
+            self.paint_anchor = dict(**observed, x=route.x, z=route.z, heading=route.heading, street=street, time=now)
+            return observed
+        anchor = self.paint_anchor
+        if anchor is None:
+            return None
+        distance = math.hypot(route.x - anchor["x"], route.z - anchor["z"])
+        yaw = route.heading - anchor["heading"]
+        if distance >= 18 or street != anchor["street"] or math.cos(yaw) < 0.85:
+            self.paint_anchor = None
+            return None
+        # A bus hiding the stripe does not move the painted road. Transport
+        # its surveyed lateral offset with the IMU, fading beyond the local view.
+        scale = math.cos(yaw) * min(1.0, (18 - distance) / 6)
+        return dict(rightM=round(anchor["rightM"] * scale, 2), views=anchor["views"],
+                    travelSincePaintM=round(distance, 2), ageS=round(now - anchor["time"], 2))
 
     def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
@@ -383,7 +405,7 @@ class TrajectoryPlanner:
         speed = vehicle["wheelSpeedMps"]
         options = vectors.get("laneOptions", [])
         junction = mapped_junction(route, grid)
-        alignment = junction_lane_alignment(route, junction, vectors)
+        alignment = self.aligned_lane(route, junction, vectors, nav["street"], now)
         lane = lane_corridor(grid, route, speed, vectors["boundaries"], lane_options=options, alignment=alignment)
         bias = lane_offset(options, self.lane_side, 6)
         if bias is None:
