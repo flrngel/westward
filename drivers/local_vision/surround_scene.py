@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from .front_objects import CLASSES
+from .occluded_vehicle import register_exposed_corners
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, sedan_flank_box, wheel_hubs, CAR
@@ -753,6 +754,7 @@ class SurroundScene:
                 if not g.get("body"):
                     g["body"] = measured_body(g["kind"], g["p"], g["boxes"])
                 g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
+        register_exposed_corners(groups, ground_point, body_image_box)
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}
         # Follow the same physical axles when one lens clips the rear overhang
         # or a detector briefly stops reporting the bus across our lane.
@@ -896,12 +898,16 @@ class SurroundScene:
             if group["kind"] in VEHICLES and any(view in group["boxes"] for view in WINDSHIELDS):
                 if exposures is None:
                     exposures = deque(maxlen=8)
-                exposures.append((time, origin, rotation, group["boxes"]))
-                registration = grade_registration(body, (pos - origin) @ rotation, velocity, exposures, RIG, OPTICS)
-                contact, motion = registration or (pos, velocity)
-                optical = approaching_velocity(body, exposures, motion, RIG, OPTICS)
-                if optical is not None:
-                    registration = (contact, optical)
+                # A car emerging from behind another grows in the image even
+                # at constant range. Only compare unobstructed silhouettes.
+                visible = {} if body and body.get("occludedSide") else group["boxes"]
+                exposures.append((time, origin, rotation, visible))
+                if visible:
+                    registration = grade_registration(body, (pos - origin) @ rotation, velocity, exposures, RIG, OPTICS)
+                    contact, motion = registration or (pos, velocity)
+                    optical = approaching_velocity(body, exposures, motion, RIG, OPTICS)
+                    if optical is not None:
+                        registration = (contact, optical)
             self.tracks[tid] = dict(
                 pos=pos,
                 velocity=velocity,
