@@ -491,12 +491,16 @@ def junction_lane_alignment(route, junction, vectors):
                             any(-3.5 < x < 0 and abs(z) < 12 for x, z in m["points"])
                             for m in vectors["boundaries"]):
         return None
+    return measure_lane_shift(route, paint, min(p["pitch"] for p in sections))
+
+
+def measure_lane_shift(route, paint, width, *, max_shift=1.35):
+    """Match near and far yellow stripe rays to a single mapped lane in the vehicle frame."""
     c, s = math.cos(route.heading), math.sin(route.heading)
     relative = np.array([route.point(route.station + d) for d in range(-15, 20, 2)]) - [route.x, route.z]
     xs, zs = relative @ [c, -s], relative @ [s, c]
     if np.any(np.diff(zs) < 1.7):
         return None
-    width = min(p["pitch"] for p in sections)
     observed = {}
     for mark in paint:
         (ax, az), (bx, bz) = sorted(mark["points"], key=lambda p: p[1])
@@ -514,7 +518,7 @@ def junction_lane_alignment(route, junction, vectors):
         if abs(slope) > 0.34 or abs((bx - ax) / (bz - az) - slope) > 0.14:
             continue
         shift = (ax + bx) / 2 - np.interp(z, zs, xs) + 0.5 * width * math.hypot(1, slope)
-        if abs(shift) < 1.35:
+        if abs(shift) < max_shift:
             observed.setdefault(mark["view"], []).append(shift)
     forward_views = sum(k.startswith("front-") for k in observed)
     if len(observed) < 3 or not 0 < forward_views < len(observed):
@@ -632,14 +636,16 @@ def divider_at(segments, z):
 
 
 def across_divider(track, speed, segments):
-    """Identify an approaching body fully beyond the painted median for longitudinal following."""
+    """Identify opposing traffic fully beyond the painted median, including a stopped queue."""
     body = track["body"]
     x, z = body["center"]
     if not 3 < z < 28 or body["axisDeg"] is None or track["relativeForwardMps"] is None:
         return False
     vz = track["relativeForwardMps"] + speed
     center = divider_at(segments, z)
-    if vz >= -1.25 or center is None:
+    stationary = (track.get("stationaryObservedS", 0) >= 0.8 and abs(vz) < 0.8
+                  and body.get("cameraCount", 0) >= 2 and track["ageS"] <= 0.21)
+    if center is None or (vz >= -1.25 and not stationary):
         return False
     slope = center[3]
     lateral_speed = track["relativeRightMps"] - vz * slope

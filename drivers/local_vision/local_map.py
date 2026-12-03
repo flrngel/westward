@@ -97,7 +97,7 @@ class LocalRoadMap:
         self.age = np.full(XX.shape, 99, np.float32)
 
     def update(self, live, route, now, markings=()):
-        x, z, yaw = route.x, route.z, route.heading
+        x, z, yaw = route.inertial_pose()
         static = np.isin(live, [*GROUND, WALK])
         self.surface.fill(0)
         self.age.fill(99)

@@ -14,7 +14,7 @@ from .camera_signal import SignalReconstruction
 from .surround_scene import RIG, SurroundScene
 from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
-from .road_scene import RoadSurface, across_divider, lane_corridor, mapped_junction, opposing_divider, visible_through_body
+from .road_scene import RoadSurface, across_divider, lane_corridor, mapped_junction, measure_lane_shift, opposing_divider, visible_through_body
 from .local_map import LocalRoadMap
 
 DT = 1 / 60
@@ -71,8 +71,16 @@ class RouteEstimate:
         # Lane permissions come from the downloaded itinerary. Keep their real
         # endpoints independent of the much shorter camera display window.
         self.adjacent_runs = {-1: [], 1: []}
+        self.median_runs = []
         for way in plan.get("mapWays", []):
             start, end = way["range"]
+            # One lane on each side of the yellow line supplies an unambiguous
+            # lateral landmark. A turn pocket or divided carriageway does not.
+            if sorted(kind for _, kind in way.get("offsets", ())) == ["edge", "edge", "median"] and not way.get("shifts"):
+                if self.median_runs and abs(self.median_runs[-1][1] - start) < 0.05 and self.median_runs[-1][2] == way["pitch"]:
+                    self.median_runs[-1][1] = end
+                else:
+                    self.median_runs.append([start, end, way["pitch"]])
             for side in way.get("shifts", []):
                 runs = self.adjacent_runs[side]
                 if runs and abs(runs[-1][1] - start) < 0.05:
@@ -98,6 +106,34 @@ class RouteEstimate:
         self.turn_stations = [t[0] for t in self.turns]
         self.sharp_turns = [t for t in self.turns if abs(t[1]) >= 70]
         self.x = self.z = self.heading = self.side = self.station = 0.0
+        self.map_dx = self.map_dz = 0.0
+
+    def register_paint(self, markings):
+        """Correct transverse dead-reckoning drift using independent optical landmarks."""
+        width = next((w for start, end, w in self.median_runs if start + 12 < self.station < end - 16), None)
+        if width is None:
+            return
+        j = bisect.bisect_left(self.junction_stations, self.station - 22)
+        if j < len(self.junction_stations) and self.junction_stations[j] < self.station + 22:
+            return
+        paint = [m for m in markings if m["kind"] == "yellow"]
+        if len(paint) < 3:
+            return
+        match = measure_lane_shift(self, paint, width, max_shift=1.65)
+        if not match or abs(match["rightM"]) < 0.12:
+            return
+        # A stripe to the right of its mapped projection places the vehicle
+        # farther left. Constrain lateral translation only, leaving heading
+        # and longitudinal position to the instruments.
+        shift = max(-0.045, min(0.045, 0.16 * match["rightM"]))
+        dx, dz = -shift * math.cos(self.heading), shift * math.sin(self.heading)
+        self.map_dx += dx
+        self.map_dz += dz
+        self.x += dx
+        self.z += dz
+
+    def inertial_pose(self):
+        return self.x - self.map_dx, self.z - self.map_dz, self.heading
 
     def integrate(self, bus):
         speed = bus["wheelSpeedMps"]
@@ -246,6 +282,7 @@ class SensorHarness:
         bars = np.diff(np.pad(gray_paint, ((0, 0), (1, 1))), axis=1).sum(axis=1)
         crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
         self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes, segments=segments)
+        self.route.register_paint(self.surface.markings)
         navigation = self.route.observe(bus["wheelSpeedMps"])
         self.vectors = self.local_map.update(self.ground, self.route, self.time, self.surface.markings)
         self.vectors["markings"] = self.surface.markings
@@ -258,7 +295,7 @@ class SensorHarness:
         surround = self.surround.update(
             cameras,
             boxes,
-            (self.route.x, self.route.z, self.route.heading),
+            self.route.inertial_pose(),
             self.time,
             bus["wheelSpeedMps"],
             self.surface.semantic,
@@ -312,6 +349,7 @@ class SensorHarness:
                         # The tangent shoots across the median on a bend. This
                         # car still participates in every swept-path check.
                         gap = None
+                        outside_path.add(matched["id"])
                 obj.update(monocularGapM=obj["gapM"], trackId=matched["id"], inPath=gap is not None)
                 if gap is not None:
                     obj["gapM"] = rounded(gap)

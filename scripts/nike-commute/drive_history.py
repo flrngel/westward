@@ -112,6 +112,10 @@ def branch_from(page, harness, source, stop, check_memory):
                         harness.time += 1 / 60
                     harness.started = True
                 speed = row["samples"][-1]["wheelSpeedMps"]
+                # These stroke endpoints were measured in the mounted-camera
+                # images. Preserve the visual localization history on a branch.
+                markings = row.get("roadScene", {}).get("map", {}).get("markings", [])
+                harness.route.register_paint(markings)
                 harness.route.observe(speed)
                 if frame >= approach:
                     # A far-side head can be clipped for an entire red phase.
