@@ -149,7 +149,7 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
             continue
         if any(a in actor["relation"] for a in ("blocking", "crossing", "crosswalk")):
             color = (255, 142, 105)
-        elif actor["kind"] in ("pedestrian", "bicycle"):
+        elif actor["kind"] in ("pedestrian", "bicycle", "motorcycle"):
             color = (255, 212, 113)
         elif actor["kind"] == "vegetation":
             color = (116, 173, 128)
@@ -180,9 +180,10 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
         if (
             "blocking" in actor["relation"]
             or "crossing" in actor["relation"]
-            or actor["kind"] in ("pedestrian", "bicycle")
+            or actor["kind"] in ("pedestrian", "bicycle", "motorcycle")
         ):
-            label(max(X[0] + 0.5, min(x + 1, X[-1] - 7)), z + 0.5, actor["kind"].upper(), color)
+            name = "RIDER" if actor.get("cycleAmbiguous") else actor["kind"].upper()
+            label(max(X[0] + 0.5, min(x + 1, X[-1] - 7)), z + 0.5, name, color)
     cv2.rectangle(canvas, pt(-0.99, 2.33), pt(0.99, -2.33), (224, 244, 243), -1)
     for side, observation in scene.get("occludedSides", {}).items():
         sign = -1 if side == "left" else 1

@@ -16,6 +16,7 @@ from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, sedan_flank_b
 from .side_clearance import measure_side_wall
 from .windshield_motion import WINDSHIELDS, approaching_velocity, grade_registration
 from .traffic_trails import TrafficTrails
+from .rider_geometry import associate_riders
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -391,6 +392,10 @@ def fuse(hits):
                     break
                 continue
             d = gate(hit, group)
+            if {hit["kind"], group["kind"]} == {"bicycle", "motorcycle"} and np.linalg.norm(hit["p"] - group["p"]) < 1.0:
+                agreement = max(reprojection_match(h, hit) for h in group["members"])
+                if agreement >= 0.45:
+                    d = 1.0 - agreement
             if hit["kind"] in VEHICLES and group["kind"] in VEHICLES:
                 delta = np.linalg.norm(hit["p"] - group["p"])
                 if delta < max(7.0, 0.55 * np.linalg.norm(hit["p"])):
@@ -415,6 +420,8 @@ def fuse(hits):
                 }
             )
         else:
+            if {hit["kind"], best["kind"]} == {"bicycle", "motorcycle"}:
+                best["cycleAmbiguous"] = True
             weight = best["weight"] + hit["score"]
             if hit["kind"] == "surface":
                 best["p"] = min((hit["p"], best["p"]), key=clearance)
@@ -606,6 +613,7 @@ def measured_velocity(history, body, heading, road_axis):
 class SurroundScene:
     def __init__(self):
         self.tracks = {}
+        self.riders = {}
         self.next_id = 1
         self.traffic_trails = TrafficTrails()
         self.recent_hazard = None
@@ -810,6 +818,11 @@ class SurroundScene:
                         matches.append((-1, tid, j))
                     continue
                 cost = gate(g, {**track, "p": pred})
+                if ({g["kind"], track["kind"]} == {"bicycle", "motorcycle"} and age < 0.26
+                        and np.linalg.norm(g["p"] - pred) < 1.0):
+                    agreement = image_agreement(track["boxes"], g["boxes"])
+                    if agreement >= 0.45:
+                        cost = 1.0 - agreement
                 # Bottom-centre rays hit different faces as a car passes a
                 # camera seam. Associate reconstructed body centres whenever
                 # both observations support an extent.
@@ -908,6 +921,8 @@ class SurroundScene:
                     optical = approaching_velocity(body, exposures, motion, RIG, OPTICS)
                     if optical is not None:
                         registration = (contact, optical)
+            previous = self.tracks.get(tid, {})
+            mixed = group.get("cycleAmbiguous") or {group["kind"], previous.get("kind")} == {"bicycle", "motorcycle"}
             self.tracks[tid] = dict(
                 pos=pos,
                 velocity=velocity,
@@ -915,6 +930,7 @@ class SurroundScene:
                 windshield=exposures,
                 registration=registration,
                 kind=group["kind"],
+                mixedCycleAt=time if mixed else previous.get("mixedCycleAt", -math.inf),
                 seen=time,
                 views=sorted(group["views"]),
                 score=group["score"],
@@ -995,6 +1011,8 @@ class SurroundScene:
                     earliest = stamp
                 row["stationaryObservedS"] = round(last - earliest, 2)
             rows.append(row)
+            if time - t["mixedCycleAt"] <= 0.61:
+                row["cycleAmbiguous"] = True
             row["imageBoxes"] = {k: box for k, (box, _) in t["boxes"].items()}
             if t["paint"] is not None:
                 row["paintRgb"] = t["paint"]
@@ -1035,30 +1053,9 @@ class SurroundScene:
                 )
         for tid in cleared:
             del self.tracks[tid]
-        # An unclassified visible flank is supporting geometry, not a second
-        # vehicle, when a nearby semantic track sees it through a common view.
-        merged = {}
-        for rider in (r for r in rows if r["kind"] == "pedestrian"):
-            for bike in (r for r in rows if r["kind"] in ("bicycle", "motorcycle")):
-                if math.hypot(rider["rightM"] - bike["rightM"], rider["forwardM"] - bike["forwardM"]) > 2.5:
-                    continue
-                # A rider's torso is above the bicycle, with the lower portion
-                # of its detection overlapping the upper part of the bike.
-                matches = 0
-                for name in rider["imageBoxes"].keys() & bike["imageBoxes"].keys():
-                    x, y, w, h = rider["imageBoxes"][name]
-                    bx, by, bw, bh = bike["imageBoxes"][name]
-                    if (
-                        by > y + h * 0.23
-                        and by < y + h
-                        and y + h < by + bh * 0.97
-                        and min(x + w, bx + bw) - max(x, bx) > min(w, bw) * 0.50
-                    ):
-                        matches += 1
-                if matches >= 2:
-                    merged[rider["id"]] = bike
-                    bike["riderObserved"] = True
-                    break
+        self.riders = {tid: item for tid, item in self.riders.items() if time - item[0] <= 0.61}
+        merged = associate_riders(rows, semantic or {}, project_detection, self.riders, time)
+        # An unclassified visible flank supports a semantic vehicle seen in the same view.
         for surface in (r for r in rows if r["kind"] == "surface" and r["ageS"] <= 0.25):
             candidates = [
                 (
@@ -1083,12 +1080,15 @@ class SurroundScene:
                         ageS=surface["ageS"],
                     )
         merge_duplicate_bodies(rows, merged)
+        riders = {r["id"]: r["kind"] for r in rows if r.get("riderObserved")}
         for warning in threats:
             target = merged.get(warning["id"])
             while target and target["id"] in merged:
                 target = merged[target["id"]]
             if target:
                 warning.update(id=target["id"], kind=target["kind"])
+            elif warning["id"] in riders:
+                warning["kind"] = riders[warning["id"]]
         rows = [r for r in rows if r["id"] not in merged]
         rows.sort(key=lambda r: clearance((r["rightM"], r["forwardM"])))
         hazard = min(threats, key=lambda h: h["clearanceM"], default=None)

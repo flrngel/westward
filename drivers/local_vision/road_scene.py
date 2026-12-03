@@ -771,7 +771,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), c
         if hazard and t["id"] == hazard["id"]:
             relation = "crossing path" if crossing else "blocking front " + hazard["side"]
         elif (
-            t["kind"] in ("pedestrian", "bicycle")
+            (t["kind"] in ("pedestrian", "bicycle") or t.get("cycleAmbiguous"))
             and crosswalk
             and crosswalk["nearM"] - 1 < z < crosswalk["farM"] + 1
             and (
@@ -796,6 +796,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), c
             dict(
                 id=t["id"],
                 kind=t["kind"],
+                **({"cycleAmbiguous": True} if t.get("cycleAmbiguous") else {}),
                 at=[x, z],
                 relation=relation,
                 forecast=forecast,

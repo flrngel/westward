@@ -109,7 +109,7 @@ class SensorPolicy:
             },
             "nearbyRoadUsers": [
                 {
-                    "kind": a["kind"],
+                    "kind": "rider (bicycle or motorcycle)" if a.get("cycleAmbiguous") else a["kind"],
                     "relation": a["relation"],
                     "rightForwardM": a["at"],
                     "conflictsWith": next(
