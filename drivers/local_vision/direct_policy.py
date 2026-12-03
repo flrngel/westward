@@ -7,7 +7,6 @@ import base64
 
 from PIL import Image
 from huggingface_hub import snapshot_download
-import numpy as np
 import mlx.core as mx
 from mlx_vlm import load
 
@@ -18,6 +17,7 @@ from .memory_pressure import require_headroom
 
 from .road_scene import CODES
 from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner, signal_speed_after_step
+from .trajectory_tracking import STEERING_LOCK_DEG, requested_rack
 from .scene_view import draw_scene
 
 
@@ -315,14 +315,11 @@ class SensorPolicy:
         shifting = gear != wanted
         if shifting and abs(speed) > 0.055:
             wanted = gear
-        look = max(4.5, min(13.0, 4.2 + 0.52 * abs(speed)))
         path = plan["path"]
         if choice == "back_off" or shifting or (choice == "yield" and abs(speed) < 0.1):
             steer = 0.0
         else:
-            right = float(np.interp(look, [p[1] for p in path], [p[0] for p in path]))
-            curve = 2 * right / max(1.0, right**2 + look**2)
-            steer = min(1.0, max(-1.0, math.degrees(math.atan(2.8 * curve)) * 14.5 / 450))
+            steer = requested_rack(path, speed) / STEERING_LOCK_DEG
         uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
         acceleration = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.20 * (abs(target) - abs(speed))))
         if choice == "yield":

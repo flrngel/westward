@@ -6,6 +6,7 @@ import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
+from .trajectory_tracking import roll_forward
 from .road_scene import (
     CROSSWALK,
     GROUND,
@@ -635,6 +636,8 @@ class TrajectoryPlanner:
             path = []
             d = 0.0
             v = abs(speed)
+            rolling_start = not reverse and not shifting_lane and abs(speed) <= 1.5
+            pose = (0.0, 0.0, 0.0, vehicle["rackDeg"])
             preview = [[round(lateral(z), 2), z] for z in (0, 2, 4, 6, 9, 12, 16, 20, 25, 30)]
             for step in range(1, 13):
                 dt = 0.25
@@ -651,12 +654,19 @@ class TrajectoryPlanner:
                     # approaches the requested speed. Include this travel.
                     accel = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.2 * (step_target - v)))
                     vnew = v + dt * accel
-                d += (v + vnew) * dt / 2
+                distance = (v + vnew) * dt / 2
+                d += distance
+                if rolling_start:
+                    # The lane line is a steering target. The first tyre movement
+                    # starts at the observed car, including its current wheel angle.
+                    pose = roll_forward(pose, preview, v, distance, dt)
+                    x, z, heading, _ = pose
+                else:
+                    z = -min(reverse_room, d) if reverse else d
+                    x = 0 if reverse else lateral(z)
+                    heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
                 v = vnew
-                z = -min(reverse_room, d) if reverse else d
                 _, left, right = path_axes(travel_lane, z)
-                x = 0 if reverse else lateral(z)
-                heading = 0 if reverse else math.atan2(lateral(z + 0.5) - x, 0.5)
                 path.append([t, x, z, heading])
                 for side in (occluded_sides if name != "yield" else ()):
                     sign = 1 if side == "right" else -1
