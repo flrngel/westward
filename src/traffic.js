@@ -336,6 +336,11 @@ function blockedTurnExit(a,approach,exit,near){
     return side<overlap&&along>=0&&along-other.length/2<clear;
   });
 }
+function continuesThrough(edge){
+  return edge.b.out.some(next=>next.drivable&&next.b!==edge.a&&
+    (edge.road===next.road||edge.road.name&&edge.road.name===next.road.name)&&
+    next.ux*edge.ux+next.uz*edge.uz>.85);
+}
 function priorityGap(a,approach,gap,near,exit){
   const node=approach.b,body=halfLength[a.kind];
   if(!node.isJunction||node.controller||node.signal||gap>45)return Infinity;
@@ -343,10 +348,14 @@ function priorityGap(a,approach,gap,near,exit){
   if(!junction){
     const arms=[];
     const signed=signedApproach(approach);
+    // Two residential roads can have equal map rank. At a T, allow through
+    // traffic to clear before turning in from the road that ends here.
+    const armsAtNode=new Set([...node.in.map(e=>e.a),...node.out.map(e=>e.b)]);
+    const sideOfT=armsAtNode.size===3&&!continuesThrough(approach);
     for(const arm of node.in){
       const sine=Math.abs(approach.ux*arm.uz-approach.uz*arm.ux);
       if(!arm.drivable||sine<.4||signedApproach(arm))continue;
-      if(!signed&&(major(approach)||!major(arm)))continue;
+      if(!signed&&(major(approach)||!major(arm))&&!(sideOfT&&continuesThrough(arm)))continue;
       const half=roadWidth(arm.road)/2,nx=-arm.uz,nz=arm.ux;
       const side=-Math.sign(approach.ux*nx+approach.uz*nz);
       const curb=pointAt(arm,1,side*half);
