@@ -3,7 +3,7 @@ import {RIVER_LEVEL} from './driving-surfaces.js';
 import {terrainElevation} from './terrain-profile.js';
 import { roadWidth } from './road-utils.js';
 import {createRoadHeights} from './city-roads.js';
-import {TUNNEL_CLEARANCE} from './road-profile.js';
+import {tunnelOpenings,cutTunnelTerrain} from './tunnel-terrain.js';
 
 export function createTerrain(data,imagery) {
   const grid = data.terrain;
@@ -144,35 +144,9 @@ export function createTerrain(data,imagery) {
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({map:tex,roughness:.96,alphaTest:.49});
-  // A bare-earth raster has only one height per sample. Where it crosses a
-  // tunnel opening, keep terrain above the roof and clear the bore itself.
-  const boreLines=[],boreProfiles=[];
-  for(const road of data.roads){
-    if(!road.tunnel||![32654068,23530420].includes(road.wayId))continue;
-    for(let i=0;i<road.p.length-1;i++){
-      const a=road.p[i],b=road.p[i+1];
-      boreLines.push(new THREE.Vector4(...a,b[0]-a[0],b[1]-a[1]));
-      boreProfiles.push(new THREE.Vector3(roadHeight(road,...a,i),roadHeight(road,...b,i),roadWidth(road)/2+.45));
-    }
-  }
+  const openings=tunnelOpenings(data.roads,roadHeight);
   mat.onBeforeCompile = shader => {
     imagery.shader(shader);
-    if(boreLines.length){
-      shader.uniforms.boreLines={value:boreLines};shader.uniforms.boreProfiles={value:boreProfiles};
-      shader.vertexShader='varying float groundLevel;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\ngroundLevel=position.y;');
-      shader.fragmentShader=`varying float groundLevel;
-        uniform vec4 boreLines[${boreLines.length}]; uniform vec3 boreProfiles[${boreLines.length}];\n`+
-        shader.fragmentShader.replace('#include <alphatest_fragment>',`
-          #include <alphatest_fragment>
-          for(int i=0;i<${boreLines.length};i++){
-            vec4 line=boreLines[i]; vec3 profile=boreProfiles[i];
-            vec2 delta=vMapXZ-line.xy;
-            float along=dot(delta,line.zw)/dot(line.zw,line.zw);
-            if(along>=0. && along<=1. && length(delta-along*line.zw)<profile.z &&
-               groundLevel<mix(profile.x,profile.y,along)+${TUNNEL_CLEARANCE+.02})discard;
-          }`);
-    }
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       '#include <map_fragment>\nif(orthoOn>.5)diffuseColor.rgb=mix(diffuseColor.rgb,orthoColor(),.88);');
   };
@@ -188,6 +162,7 @@ export function createTerrain(data,imagery) {
     }
     geo.setIndex(retained);
   }
+  cutTunnelTerrain(geo,{x:x0,z:z0,w,h,step},openings);
   for(const patch of patches){
     const fine=new THREE.PlaneGeometry(patch.right-patch.x,patch.bottom-patch.z,patch.w-1,patch.h-1);
     fine.rotateX(-Math.PI/2);
@@ -197,6 +172,7 @@ export function createTerrain(data,imagery) {
       fine.attributes.uv.setXY(k,(x-x0)/sizeX,1-(z-z0)/sizeZ);
     }
     fine.computeVertexNormals();fine.computeBoundingSphere();
+    cutTunnelTerrain(fine,patch,openings);
     const insert=new THREE.Mesh(fine,mat);insert.receiveShadow=true;mesh.add(insert);
   }
   if(riverMesh)mesh.add(riverMesh,bankMesh);
