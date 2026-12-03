@@ -812,6 +812,59 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), c
     return actors
 
 
+def forecast_crossing_queues(actors):
+    """A crossing car cannot keep rolling through a stationary car in its lane."""
+    leaders = [a for a in actors if a["ageS"] == 0 and a["stationaryObservedS"] >= 0.8
+               and a["kind"] in ("car", "truck", "bus") and a["footprint"].get("cameraCount", 0) >= 2
+               and a["footprint"].get("boxIoU", 0) >= 0.70]
+    for actor in actors:
+        shape = actor["footprint"]
+        if (actor["ageS"] or not shape.get("wheelViews") or not actor["forecast"]
+                or not 1 < shape["center"][1] < 25 or actor.get("motionQuarterSeconds")):
+            continue
+        angle = math.radians(shape["axisDeg"])
+        if abs(math.sin(angle)) < 0.72:
+            continue
+        along = np.array([math.sin(angle), math.cos(angle)])
+        normal = np.array([along[1], -along[0]])
+        velocity = np.subtract(actor["forecast"][0], actor["at"])
+        pace = float(velocity @ along)
+        if abs(pace) < 1.5 or abs(velocity @ normal) > 0.80 * abs(pace):
+            continue
+        along *= np.sign(pace)
+        pace = abs(pace)
+        room = math.inf
+        for leader in leaders:
+            if leader["id"] == actor["id"]:
+                continue
+            front = leader["footprint"]
+            delta = np.subtract(front["center"], shape["center"])
+            ahead = delta @ along
+            skew = math.radians(front["axisDeg"]) - angle
+            if ahead <= 0 or abs(math.cos(skew)) < 0.83:
+                continue
+            half_width = (front["widthM"] * abs(math.cos(skew)) + front["lengthM"] * abs(math.sin(skew))) / 2
+            if abs(delta @ normal) > min(1.6, (shape["widthM"] / 2 + half_width) - 0.45):
+                continue
+            half_length = (front["lengthM"] * abs(math.cos(skew)) + front["widthM"] * abs(math.sin(skew))) / 2
+            room = min(room, max(0.0, ahead - shape["lengthM"] / 2 - half_length - 0.35))
+        if room > min(6.0, pace * 1.2):
+            continue
+        # Fit the braking distance to the visible gap. Retain the unimpeded
+        # path as a separate collision check in case the queue starts moving.
+        stop_time = 2 * room / pace
+        motion = []
+        for step in range(1, 13):
+            t = min(step * 0.25, stop_time)
+            travel = pace * t * (1 - t / (2 * stop_time)) if stop_time else 0.0
+            dx, dz = along * travel
+            motion.append([round(dx, 3), round(dz, 3), 0.0])
+        actor["unimpededForecast"] = actor["forecast"]
+        actor["motionQuarterSeconds"] = motion
+        actor["forecast"] = [[round(actor["at"][0] + dx, 2), round(actor["at"][1] + dz, 2)] for dx, dz, _ in motion[3::4]]
+        actor["forecastSource"] = "braking for a camera-observed queue"
+
+
 def mapped_junction(route, grid):
     """Register static map branches using onboard odometry and report their visible surface support."""
     import bisect

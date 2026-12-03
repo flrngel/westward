@@ -977,9 +977,9 @@ class SurroundScene:
                 views=t["views"],
                 ageS=round(age, 2),
             )
-            if dz < 0 and t["kind"] in VEHICLES and np.linalg.norm(t["velocity"]) < 0.5:
-                # Repeated rear observations can bound a stationary flank even
-                # when the adjacent repeater only sees an unclassified panel.
+            if t["kind"] in VEHICLES and np.linalg.norm(t["velocity"]) < 0.5:
+                # A consistent ground contact in a shared camera distinguishes
+                # a standing road user from a brief noisy zero-speed estimate.
                 last, point, _, common = t["history"][-1]
                 earliest = last
                 for stamp, old, _, views in reversed(t["history"]):

@@ -15,6 +15,7 @@ from .road_scene import (
     lane_corridor,
     mapped_junction,
     opposing_divider,
+    forecast_crossing_queues,
     path_axes,
     relate_tracks,
 )
@@ -258,6 +259,9 @@ def opening_rear_clearance(actor, path):
 
 def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
+    if any(a.get("unimpededForecast") for a in actors):
+        actors = [*actors, *({**a, "forecast": a["unimpededForecast"], "motionQuarterSeconds": None}
+                              for a in actors if a.get("unimpededForecast"))]
     previous_t, previous_x, previous_z = 0.0, 0.0, 0.0
     for t, x, z, heading in path:
         for a in actors:
@@ -402,6 +406,8 @@ class TrajectoryPlanner:
         )
         corridor = opposing_divider(travel_lane, vectors["boundaries"], require_paint=False) if divider else ()
         actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider, corridor)
+        if junction and abs(junction["distanceM"]) < 23:
+            forecast_crossing_queues(actors)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
