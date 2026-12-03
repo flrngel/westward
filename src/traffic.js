@@ -1,5 +1,5 @@
 import {clamp, laneOffset, pointAt, roadWidth, speedLimit, MPH} from './road-utils.js';
-import {allowedLanes,bikeOffset,laneCount,laneFits} from './road-profile.js';
+import {allowedLanes,bikeOffset,laneCount,laneFits,pavementHeight} from './road-profile.js';
 import {clearanceEnds,signalState} from './traffic-signals.js';
 import {entryLanes,laneDecision,moveInLane,nearestLane,stoppedQueueGap} from './traffic-lanes.js';
 import {blocksLanePassage,entersEgoClearance,vehicleFootprint} from './vehicle-contact.js';
@@ -556,9 +556,8 @@ export function drive(sim,a,dt){
   if(a!==ego&&a.kind!=='bike'&&Math.abs(a.y-ego.y)<2.7&&Math.hypot(a.x-ego.x,a.z-ego.z)<12){
     // Preview the lane transition too. A rejected pose must not consume a
     // route edge or advance a merge the vehicle did not physically make.
-    const nearEnd=a.t*a.edge.length+travel>=a.edge.length;
-    const next={...a,merge:a.merge&&{...a.merge},plan:nearEnd?[...a.plan]:a.plan,
-      yellowChoices:nearEnd&&a.yellowChoices?new Map(a.yellowChoices):a.yellowChoices};
+    const next={...a,merge:a.merge&&{...a.merge},plan:[...a.plan],
+      yellowChoices:a.yellowChoices&&new Map(a.yellowChoices)};
     advanceInLane(sim,next,travel,dt);
     if(entersEgoClearance(a,next,ego)){
       a.speed=0;a.brake=1;a.brakeUntil=sim.elapsed+.35;
@@ -571,7 +570,7 @@ export function drive(sim,a,dt){
 // Offset lane centrelines at a shallow fork can meet several metres beyond
 // the map node. Steering at the start of the new way would swing into the
 // opposite lane first. Join the actual lane tangents inside the fork.
-function forkConnection(entry,offset,exit,targetOffset,bicycle=false){
+function forkConnection(entry,offset,exit,targetOffset,kind=null){
   if(!entry.b.isJunction)return null;
   const start=pointAt(entry,1,offset),prior=pointAt(entry,Math.max(0,1-1/entry.length),offset);
   const node=pointAt(exit,0,targetOffset);
@@ -579,16 +578,33 @@ function forkConnection(entry,offset,exit,targetOffset,bicycle=false){
   const next=pointAt(exit,Math.min(1,1/exit.length),targetOffset);
   const ax=start[0]-prior[0],az=start[1]-prior[1],bx=next[0]-node[0],bz=next[1]-node[1];
   const lengths=Math.hypot(ax,az)*Math.hypot(bx,bz),cross=ax*bz-az*bx;
-  if(lengths<.01||Math.abs(cross)<.06*lengths||ax*bx+az*bz<(bicycle?-.5:.5)*lengths)return null;
+  const dot=ax*bx+az*bz;
+  if(lengths<.01||Math.abs(cross)<.06*lengths||dot<(kind?-.5:.5)*lengths)return null;
   const dx=node[0]-start[0],dz=node[1]-start[1];
   const alongEntry=(dx*bz-dz*bx)/cross,alongExit=(dx*az-dz*ax)/cross;
   const station=alongExit*Math.hypot(bx,bz);
-  if(bicycle){
-    // The inside shoulders of a right turn intersect before the way node.
-    // Leave the entry shoulder there: aiming back at the exit's map node
-    // would turn the rider left into through traffic before turning right.
+  if(kind){
+    // The inside lane tangents intersect before the way node. Driving to
+    // that node first swings the vehicle back toward through traffic.
     const cornerAt=entry.length+alongEntry*Math.hypot(ax,az);
     if(cross<=0||alongEntry>=0||station<=0||cornerAt<=0)return null;
+    if(kind!=='bike'){
+      const angle=Math.atan2(cross,dot),tangent=Math.tan(angle/2);
+      const [rear,front]=vehicleFootprint(kind).axles;
+      const minRadius=(front-rear)/Math.tan(Math.PI/6);
+      const reach=Math.min(tangent*(minRadius+1),cornerAt,exit.length-station);
+      const radius=reach/tangent;
+      if(radius<minRadius||angle<.5)return null;
+      const length=Math.hypot(ax,az),ux=ax/length,uz=az/length;
+      const before=entry.length-cornerAt+reach,distance=station+reach;
+      const start=pointAt(entry,1-before/entry.length,offset);
+      const turn={entry,angle,radius,start,ux,uz,before,distance,leaveAt:entry.length-before,
+        span:before+distance,arcLength:angle*radius,dx:0,dz:0};
+      const end=pointAt(exit,distance/exit.length,targetOffset),ideal=turnPoint(turn,1);
+      turn.dx=end[0]-ideal[0];turn.dz=end[1]-ideal[1];
+      if(Math.hypot(turn.dx,turn.dz)>.3)return null;
+      return turnFitsPavement(turn,exit,kind)?turn:null;
+    }
     const reach=Math.min(station,3.5,cornerAt,exit.length-station);
     if(reach<.25)return null;
     const leaveAt=cornerAt-reach,distance=station+reach;
@@ -616,14 +632,66 @@ function bicycleCorner(entry,exit){
     entry.b.stop||entry.crosswalks?.length)return null;
   let exits=bicycleCorners.get(entry);
   if(!exits){exits=new WeakMap();bicycleCorners.set(entry,exits);}
-  if(!exits.has(exit))exits.set(exit,forkConnection(entry,bikeOffset(entry),exit,bikeOffset(exit),true));
+  if(!exits.has(exit))exits.set(exit,forkConnection(entry,bikeOffset(entry),exit,bikeOffset(exit),'bike'));
   return exits.get(exit);
+}
+
+function turnPoint(turn,u){
+  const theta=u*turn.angle,along=turn.radius*Math.sin(theta),right=turn.radius*(1-Math.cos(theta));
+  const blend=u*u*(3-2*u);
+  return [turn.start[0]+along*turn.ux-right*turn.uz+blend*turn.dx,
+    turn.start[1]+along*turn.uz+right*turn.ux+blend*turn.dz];
+}
+const flatPavement=()=>0;
+function turnFitsPavement(turn,exit,kind){
+  const body=vehicleFootprint(kind),steps=Math.ceil(turn.arcLength);
+  const entry=turn.entry;
+  const surfaces=[entry,exit,...entry.a.in.filter(e=>e.ux*entry.ux+e.uz*entry.uz>.8),
+    ...exit.b.out.filter(e=>e.ux*exit.ux+e.uz*exit.uz>.8)];
+  for(let i=0;i<=steps;i++){
+    const u=i/steps,[x,z]=turnPoint(turn,u),yaw=Math.atan2(turn.ux,turn.uz)-u*turn.angle;
+    const ux=Math.sin(yaw),uz=Math.cos(yaw);
+    for(const axle of body.axles)for(const side of [-1,1]){
+      const px=x+axle*ux+side*uz*body.width/2,pz=z+axle*uz-side*ux*body.width/2;
+      if(!surfaces.some(e=>pavementHeight(e,px,pz,flatPavement)!==null))return false;
+    }
+  }
+  return true;
+}
+// Multi-node signalized intersections put the stop bar on an earlier
+// approach. Inside the box, round the corner between the offset travel lanes.
+const motorCorners=new WeakMap();
+function insideMotorTurn(a,exit){
+  const entry=a.edge,c=entry.b.controller;
+  if(!c||entry.a.controller!==c||!entry.b.isJunction||!exit||entry.light||entry.crosswalks?.length||
+    !vehicleFootprint(a.kind)?.axles||a.merge||Math.abs(a.offset-laneOffset(entry,a.lane))>.12)return null;
+  let turns=motorCorners.get(entry);
+  if(!turns){turns=new Map();motorCorners.set(entry,turns);}
+  const key=exit.b.id+'/'+a.kind+'/'+a.lane;
+  if(!turns.has(key)){
+    const lane=nearestLane(entryLanes(exit,a.kind),a.lane);
+    turns.set(key,forkConnection(entry,laneOffset(entry,a.lane),exit,laneOffset(exit,lane),a.kind));
+  }
+  return turns.get(key);
+}
+// Map metres driven on the arc to the stations used by traffic signs and
+// lane occupancy. Either end can fall partway through a physics tick.
+function advanceOnTurn(turn,station,travel){
+  if(station+travel<=0||station>=turn.span)return station+travel;
+  travel+=Math.min(0,station);
+  const start=Math.max(0,station),left=(turn.span-start)*turn.arcLength/turn.span;
+  return travel<=left?start+travel*turn.span/turn.arcLength:turn.span+travel-left;
 }
 
 function advanceInLane(sim,a,travel,dt){
   a.stopDistance-=travel;
   if(Number.isFinite(a.laneEnd))a.laneEnd-=travel;
-  let progress=a.t*a.edge.length+travel;
+  const entry=a.edge,station=a.t*entry.length;
+  const outgoing=a.kind!=='bike'&&insideMotorTurn(a,a.plan[0]);
+  const incoming=a.laneConnection?.arcLength?a.laneConnection:null;
+  let progress=station+travel;
+  if(incoming&&station<incoming.distance)progress=advanceOnTurn(incoming,station+incoming.before,travel)-incoming.before;
+  else if(outgoing)progress=outgoing.leaveAt+advanceOnTurn(outgoing,station-outgoing.leaveAt,travel);
   let corner=a.kind==='bike'&&bicycleCorner(a.edge,a.plan[0]);
   if(corner&&progress>=corner.leaveAt){
     progress+=a.edge.length-corner.leaveAt+corner.enterAt;
@@ -635,7 +703,7 @@ function advanceInLane(sim,a,travel,dt){
     if(a.edge.light)a.yellowChoices?.delete(a.edge.light);
     const lanes=entryLanes(next,a.kind);
     const lane=nearestLane(lanes,a.lane);
-    a.laneConnection=corner||(isMotor(a)&&!a.merge?forkConnection(a.edge,a.offset,next,laneOffset(next,lane)):null);
+    a.laneConnection=corner||(a.edge===entry&&outgoing)||(isMotor(a)&&!a.merge?forkConnection(a.edge,a.offset,next,laneOffset(next,lane)):null);
     corner=null;
     a.edge=next;a.requestedLane=null;a.lane=lane;
     if(a.merge&&(!lanes.includes(a.merge.to)||a.merge.to===a.lane))a.merge=null;
@@ -646,7 +714,11 @@ function advanceInLane(sim,a,travel,dt){
   a.offset=moveInLane(a,e,travel,dt,sim.elapsed);
   let [x,z]=pointAt(e,a.t,a.offset);
   const join=a.laneConnection;
-  if(join&&progress<join.distance&&!a.merge){
+  if(join?.arcLength&&progress<join.distance){
+    [x,z]=turnPoint(join,(join.before+progress)/join.span);
+  }else if(e===entry&&outgoing&&progress>=outgoing.leaveAt){
+    [x,z]=turnPoint(outgoing,(progress-outgoing.leaveAt)/outgoing.span);
+  }else if(join&&progress<join.distance&&!a.merge){
     const begin=join.enterAt??0,u=(progress-begin)/(join.distance-begin),v=1-u;
     x=v*v*join.start[0]+2*u*v*join.corner[0]+u*u*join.end[0];
     z=v*v*join.start[1]+2*u*v*join.corner[1]+u*u*join.end[1];
