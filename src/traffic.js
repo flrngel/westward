@@ -468,6 +468,35 @@ function crossingStillOccupied(line,near,driver,ahead,index){
     return paths.some(path=>path.some((p,i)=>i>0&&blocksLanePassage(path[i-1],p,driver,b)));
   });
 }
+
+// A green light can release a rider from the same stop bar as a turning
+// driver. Leave the rider's path open before crossing the right shoulder.
+function rightTurnRiderGap(driver,ahead,index,near){
+  const {e:entry,gap}=ahead[index],node=entry.b;
+  const setback=Math.max(4,Math.min(12,entry.segment.trim[entry.forward?1:0]))+halfLength[driver.kind];
+  const hold=gap-setback;
+  if(hold<-.5)return Infinity;
+  const clearIn=1+(gap+halfLength[driver.kind]+3)/Math.max(3,Math.min(6,driver.speed+1.5));
+  for(const rider of near){
+    if(rider.kind!=='bike'||rider.injury||!rider.edge)continue;
+    if(rider.edge.a===node&&rider.t*rider.edge.length<3.5){
+      const exit=ahead[index+1].e,lane=nearestLane(entryLanes(exit,driver.kind),driver.lane);
+      const from=pointAt(entry,1,laneOffset(entry,driver.lane));
+      const to=pointAt(exit,Math.min(1,7/exit.length),laneOffset(exit,lane));
+      if(blocksLanePassage(from,to,driver,rider))return Math.max(0,hold);
+    }
+    // Follow the rider's actual approach, including map fragments already
+    // behind the driver. A rider exiting before this turn does not conflict.
+    const look=Math.min(32,1+Math.max(2.3,rider.speed)*clearIn);
+    let edge=rider.edge,toTurn=(1-rider.t)*edge.length;
+    for(const next of rider.plan??[]){
+      if(edge===entry||toTurn>look)break;
+      edge=next;toTurn+=edge.length;
+    }
+    if(edge===entry&&toTurn<=look)return Math.max(0,hold);
+  }
+  return Infinity;
+}
 function decide(sim,a){
   const e=a.edge,ahead=roadAhead(sim,a);
   const turningLane=prepareTurn(sim,a,ahead);
@@ -513,6 +542,7 @@ function decide(sim,a){
     const next=ahead[i+1]?.e;
     if(next && Math.abs(wrap(next.yaw-segment.yaw))>.56 && gap<31 && segment.b.isJunction){
       const angle=wrap(next.yaw-segment.yaw);a.indicator=angle<0?'right':'left';
+      if(angle<0&&isMotor(a))stopDistance=Math.min(stopDistance,rightTurnRiderGap(a,ahead,i,near));
       if(angle>0&&node.controller){
         // A circular green is permissive for a left turn. Yield to approaching
         // opposing traffic until there is time to cross its lanes.
