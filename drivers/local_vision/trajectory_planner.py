@@ -925,32 +925,19 @@ class TrajectoryPlanner:
         )
 
     def rank(self, allowed, answers, scene):
-        """Use D1's preference among collision-checked paths; credit space made for cross traffic.
-
-        The bounded one-metre reposition earns a benefit only after another
-        vehicle occupies the front corner, the car is stopped and the complete
-        rear corridor has passed the physical checks.
-        """
-        prior = answers.get("maneuver", {}).get("probabilities", {"yield": 1.0})
+        """Apply the model's returned maneuver among paths that passed the guard."""
+        if len(allowed) == 1 and "yield" in allowed:
+            return "yield", {"yield": {"modelProbability": None, "score": None}}
+        decision = answers["maneuver"]
+        choice = decision["choice"]
+        if choice not in allowed:
+            raise ValueError(f"Model returned an unavailable maneuver: {choice}")
         scores = {}
         for name in allowed:
-            benefit = 0.0
-            if name == "back_off":
-                benefit = (
-                    1.5
-                    if self.retreat_station is not None
-                    else min(1.8, max(0.0, (scene["blockedForS"] - 5) * 0.22))
-                )
-            scores[name] = {
-                "modelProbability": prior[name],
-                "clearanceBenefit": round(benefit, 3),
-                "score": round(math.log(max(0.000001, prior[name])) + benefit, 4),
-            }
-            if name in ("creep", "ease_left", "ease_right") and allowed[name]["verifiedFlanks"]:
-                progress = min(1.0, max(0.0, scene["blockedForS"] - 2.0) * 0.15)
-                scores[name]["verifiedProgressBenefit"] = round(progress, 3)
-                scores[name]["score"] = round(scores[name]["score"] + progress, 4)
-        return max(scores, key=lambda k: scores[k]["score"]), scores
+            probability = decision["probabilities"][name]
+            scores[name] = {"modelProbability": probability, "clearanceBenefit": 0.0,
+                            "score": round(math.log(max(0.000001, probability)), 4)}
+        return choice, scores
 
     def accept(self, name, now, station):
         if name in self.lane_changes:

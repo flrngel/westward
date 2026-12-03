@@ -167,6 +167,30 @@ class SensorPolicy:
             }
         }
         meeting = allowed.get("slow_for_traffic", {}).get("oncomingSideMarginM")
+        forward = next((p for p in scene["plans"] if p["name"] == "proceed"), None)
+        if (set(allowed) == {"yield", "creep"} and forward and scene["stopPositionM"] is None
+                and scene["crosswalk"] is None and forward["reason"] in ("front corner occupied", "path occupied")):
+            conflict = forward["conflict"] or {}
+            corner = packet["surround"]["cornerHazard"] or {}
+            actor = next((a for a in scene["actors"] if a["id"] == conflict.get("actor", corner.get("id"))), None)
+            if (actor and actor["kind"] in ("car", "truck", "bus") and actor["ageS"] <= 0.21
+                    and actor["relation"] in ("alongside left", "alongside right", "blocking front left", "blocking front right")
+                    and not corner.get("crossing")):
+                reach = allowed["creep"]["timed"][-1][2]
+                inputs["road"]["constraint"] = f"The {actor['kind']} restricts the faster path."
+                criteria["creep"] = f"Advance {reach:.1f} m in the next three seconds beside this vehicle at walking speed."
+                query["maneuver"]["instructions"] += (
+                    " The faster path conflicts with nearby traffic. Assess the slower candidate on its own "
+                    "predicted arrival times. Hold if someone is entering that short passage."
+                )
+        if "back_off" in allowed:
+            retreat = allowed["back_off"]
+            inputs["feasiblePaths"]["back_off"]["visibleReverseDistanceM"] = abs(retreat["timed"][-1][2])
+            inputs["road"]["frontBlockedSeconds"] = scene["blockedForS"]
+            query["maneuver"]["instructions"] += (
+                " Your rear cameras show room for the offered short reverse maneuver. Decide whether backing "
+                "away gives the vehicle across your front enough room to move. Stop if the rear becomes occupied."
+            )
         if meeting is not None:
             inputs["feasiblePaths"]["slow_for_traffic"]["extraSideMarginM"] = meeting
             inputs["road"]["constraint"] = "Oncoming vehicle beside the left front corner"
@@ -359,6 +383,7 @@ class SensorPolicy:
         scene["surfaceRows"] = ["".join(CODES[v] for v in row) for row in grid]
         scene["selected"] = choice
         scene["modelPreference"] = preference
+        scene["decisionSource"] = "model maneuver" if preference else "single feasible safety hold"
         scene["trajectoryScores"] = scores
         scene["gridSpec"] = {
             "cellM": 0.30,
