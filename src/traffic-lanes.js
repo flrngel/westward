@@ -30,6 +30,31 @@ function signalsFromEndingLane(other,lane,ahead,part,along){
   return laneRoom(other,from,preview,45,n=>n.isJunction)<=45;
 }
 
+// At a divided fork two stopped cars can still face the incoming road
+// while the lane tangents ahead have turned. Projecting their rectangles
+// on the new tangent alone can make each car appear to lead the other.
+function clearsStoppedAdjacent(a,other){
+  const edge=a.edge;
+  if(!edge.segment.forks||other.edge!==edge||!other.id||!vehicleProfiles[other.kind]||
+     a.lane===other.lane||a.merge||other.merge||a.laneConnection||other.laneConnection||
+     a.requestedLane!=null||other.requestedLane!=null||a.speed>1.5||other.speed>.25||
+     Math.cos(a.yaw-other.yaw)<.9)return false;
+  const ahead=(other.t-a.t)*edge.length;
+  if(ahead<0||ahead>length(a)/2)return false;
+  const offset=laneOffset(edge,a.lane),start=a.t*edge.length;
+  const reach=ahead+(length(a)+length(other))/2+1;
+  if(start+reach>edge.length||!laneFits(edge,a.t,a.lane,width(a)+.5)||
+     !laneFits(edge,(start+reach)/edge.length,a.lane,width(a)+.5))return false;
+  let previous=[a.x,a.z];
+  const steps=Math.ceil(reach/.5);
+  for(let i=1;i<=steps;i++){
+    const next=pointAt(edge,(start+reach*i/steps)/edge.length,offset);
+    if(blocksLanePassage(previous,next,a,other,.25))return false;
+    previous=next;
+  }
+  return true;
+}
+
 // Measure bumper gaps on the planned road, including its next geometry pieces.
 // A driver signalling for a gap occupies it for other drivers' decisions.
 function inspectLane(a,lane,ahead,near){
@@ -71,6 +96,7 @@ function inspectLane(a,lane,ahead,near){
     const passingRider=vehicleProfiles[a.kind]&&other.kind==='bike'&&!other.injury?.body&&part&&cos>.65;
     const sideClearance=passingRider?1.5:.12;
     if(!reserved&&side>(width(a)+width(other)*Math.abs(cos)+length(other)*sin)/2+sideClearance)continue;
+    if(!reserved&&lane===a.lane&&vehicleProfiles[a.kind]&&clearsStoppedAdjacent(a,other))continue;
     const gap=Math.abs(along)-(length(a)+length(other)*Math.abs(cos)+width(other)*sin)/2;
     const current=along>=0?front:rear;
     if(current&&current.gap<=gap)continue;
