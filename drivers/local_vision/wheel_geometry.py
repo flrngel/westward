@@ -7,6 +7,8 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
+from .side_clearance import sample_planes
+
 
 class Hub(NamedTuple):
     camera: str
@@ -111,7 +113,37 @@ def bus_hubs(cameras, rig, ground_point):
     return wheel_hubs(cameras, rig, ground_point, BUS)
 
 
-def axle_body(hubs, boxes, project_box, profile=BUS):
+def continuous_bus_flank(a, b, cameras, rig):
+    """Check for one continuous body panel and window belt between the measured axles."""
+    fractions = np.linspace(0.14, 0.86, 17)
+    points = a.position[:, None] * (1 - fractions) + b.position[:, None] * fractions
+    x, z = points[:, None, :]
+    colors = {}
+    for fraction in (0.30, 0.62):
+        height = np.full_like(x, BUS.roof_height * fraction)
+        images = {}
+        for view in ("front-wide", "front-main", "front-narrow"):
+            img = cv2.resize(cameras[view], (320, 180))
+            color, visible = sample_planes(img, rig[view], x, height, z)
+            images[view] = color[0].astype(float), visible[0]
+        wide, visible = images["front-wide"]
+        for view in ("front-main", "front-narrow"):
+            other, included = images[view]
+            overlap = visible & included
+            if overlap.sum() < 7 or np.ptp(fractions[overlap]) < 0.39:
+                continue
+            color = np.median(wide[overlap], axis=0)
+            matches = (overlap & (np.max(abs(wide - color), axis=1) < 22)
+                       & (np.max(abs(other - color), axis=1) < 22) & (np.max(abs(wide - other), axis=1) < 22))
+            if matches.sum() < 0.75 * overlap.sum() or np.ptp(fractions[matches]) < 0.36:
+                continue
+            if view in colors and np.max(abs(colors[view] - color)) > 24:
+                return True
+            colors[view] = color
+    return False
+
+
+def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None):
     def in_detection(hub):
         if hub.camera not in boxes:
             return False
@@ -121,14 +153,21 @@ def axle_body(hubs, boxes, project_box, profile=BUS):
 
     best = None
     for a, b in combinations(hubs, 2):
+        windshield_bus = (
+            profile == BUS and cameras is not None and a.camera != b.camera
+            and a.camera.startswith("front-") and b.camera.startswith("front-")
+            and in_detection(a) and in_detection(b) and len(boxes) >= 3
+        )
         if profile == CAR:
             # Adjacent passenger cars can fill the same camera. Both actual
             # axles must fall in this vehicle's associated detections.
             if not (in_detection(a) and in_detection(b)) or len(boxes) < 2:
                 continue
-        elif math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (in_detection(a) or in_detection(b)):
+        elif not windshield_bus and (
+            math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (in_detection(a) or in_detection(b))
+        ):
             continue
-        if np.max(abs(a.color - b.color)) > 26 or np.max(abs(a.paint - b.paint)) > 42:
+        if np.max(abs(a.color - b.color)) > 26 or (not windshield_bus and np.max(abs(a.paint - b.paint)) > 42):
             continue
         delta = b.position - a.position
         wheelbase = np.linalg.norm(delta)
@@ -173,6 +212,8 @@ def axle_body(hubs, boxes, project_box, profile=BUS):
         # in each clipped lens, even when its annotated roof edge is low.
         clipped_car = (profile == CAR and a.camera != b.camera
                        and len(clipped_coverage) == len(boxes) and min(clipped_coverage) >= .95)
+        if windshield_bus and (len(scores) != len(boxes) or min(scores) < 0.85 or not continuous_bus_flank(a, b, cameras, rig)):
+            continue
         if (
             len(scores) == len(boxes)
             and min(scores) >= (0.65 if clipped_car else 0.68 if profile == CAR else 0.77)

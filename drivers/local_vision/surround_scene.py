@@ -605,7 +605,7 @@ class SurroundScene:
             if near_bus or clipped_truck:
                 if hubs is None:
                     hubs = bus_hubs(cameras, RIG, ground_point)
-                measured = axle_body(hubs, boxes, body_image_box)
+                measured = axle_body(hubs, boxes, body_image_box, cameras=cameras, rig=RIG)
                 if measured:
                     measured["lastAxlePairS"] = time
                     return measured
