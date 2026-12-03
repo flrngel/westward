@@ -1,7 +1,38 @@
 // Evaluator geometry in ego-right / ego-forward metres at camera exposure.
-import {junctionHull,laneOffset,pointAt,sectionPoint} from '../../src/road-profile.js';
+import {junctionHull,laneCount,laneOffset,pointAt,roadLayout,sectionPoint} from '../../src/road-profile.js';
 import {signalState} from '../../src/traffic-signals.js';
 import {vehicleProfiles} from '../../src/vehicle-contact.js';
+
+// Evaluate the bumper in the episode which produced the camera exposure.
+// Use the two ends of the painted bar, including any taper at this station.
+export function routeSignalCrossings(sim){
+  const bars=[...new Set(sim.route)].filter(edge=>edge.light).map(edge=>{
+    const half=roadLayout(edge.road).pitch/2,t=edge.light.t;
+    const [x,z]=pointAt(edge,t,laneOffset(edge,0)-half+.12);
+    const [rightX,rightZ]=pointAt(edge,t,laneOffset(edge,laneCount(edge)-1)+half-.12);
+    const dx=rightX-x,dz=rightZ-z,length=Math.hypot(dx,dz);
+    const ux=dx/length,uz=dz/length,sign=Math.sign(uz*edge.ux-ux*edge.uz);
+    return {edge,x,z,length,ux,uz,nx:sign*uz,nz:-sign*ux,y:sim.city.roadElevation(edge.road,x,z,edge.segment.index)};
+  });
+  function nose(){
+    const e=sim.ego,half=vehicleProfiles.ego.length/2;
+    return [e.x+half*Math.sin(e.yaw),e.z+half*Math.cos(e.yaw)];
+  }
+  let previous=nose();
+  return events=>{
+    const next=nose();
+    for(const b of bars){
+      const dx=previous[0]-b.x,dz=previous[1]-b.z;
+      const before=dx*b.nx+dz*b.nz,after=(next[0]-b.x)*b.nx+(next[1]-b.z)*b.nz;
+      if(before>=0||after<0||Math.abs(sim.ego.y-b.y)>3||Math.cos(sim.ego.yaw-b.edge.yaw)<.7)continue;
+      const t=-before/(after-before);
+      const along=(dx+t*(next[0]-previous[0]))*b.ux+(dz+t*(next[1]-previous[1]))*b.uz;
+      if(along>=0&&along<=b.length)events.push({frame:sim.frame,odometerM:sim.ego.odometer,
+        wayId:b.edge.road.wayId,aspect:signalState(b.edge,sim.signalTime)});
+    }
+    previous=next;
+  };
+}
 
 export function referenceGeometry(sim){
   const net=sim.net,roadElevation=sim.city.roadElevation;

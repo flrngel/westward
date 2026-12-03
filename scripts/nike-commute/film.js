@@ -11,7 +11,7 @@ import {vehicleSample} from '/src/vehicle-sensors.js';
 import {onboardItinerary} from '/src/onboard-itinerary.js';
 import {locations} from '/src/road-utils.js';
 import {commute} from './traffic.js';
-import {referenceGeometry} from './operator-reference.js';
+import {referenceGeometry,routeSignalCrossings} from './operator-reference.js';
 
 const width=1600,height=900,deg=180/Math.PI;
 const views=[
@@ -146,12 +146,16 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity}={}){
   }
   if(modelDrive){
     let lastReference;
+    const auditSignals=routeSignalCrossings(s);
     function step(command){
+      const crossings=[];
       s.command(command);
       for(let tick=0;tick<12&&!s.disabled&&!s.arrived;tick++){
         s.step(DT);
+        auditSignals(crossings);
         samples.push(vehicleSample(s.ego,before,DT));
       }
+      return crossings;
     }
     return {
       observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside')),net),
@@ -165,8 +169,9 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity}={}){
         // pre-action pose, matching the camera exposure in this frame.
         const reference=referenceGeometry(s);
         lastReference=reference;
-        step(policy.command);
+        const crossings=step(policy.command);
         const shot=snapshot(policy,null,false);
+        if(crossings.length)shot.info.signalCrossings=crossings;
         if(s.frame%captureTicks===0||s.disabled||s.arrived){
           renderMap(nav,s,'follow',null,{width:316,height:152});
           shot.jpeg=await sceneFrame(film,sensors,nav,policy,shot.info,null,reference);
