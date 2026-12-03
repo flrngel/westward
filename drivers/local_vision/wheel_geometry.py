@@ -32,13 +32,13 @@ BUS = WheelProfile(0.48, (0.42, 0.88), (5.2, 8.3), 2.5, 3.15)
 CAR = WheelProfile(0.33, (0.25, 0.61), (2.25, 3.35), 1.85, 1.55)
 
 
-def wheel_hubs(cameras, rig, ground_point, profile):
+def wheel_hubs(cameras, rig, ground_point, profile, *, tire_threshold=54):
     hubs = []
     for name, image in cameras.items():
         image = cv2.resize(image, (320, 180))
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         contours, hierarchy = cv2.findContours(
-            (gray < 54).astype("uint8"), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE
+            (gray < tire_threshold).astype("uint8"), cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE
         )
         if hierarchy is None:
             continue
@@ -69,7 +69,7 @@ def wheel_hubs(cameras, rig, ground_point, profile):
             ):
                 continue
             col, row = round(u), round(v)
-            if not (0 <= col < 320 and 0 <= row < 180 and gray[row, col] >= 55):
+            if not (0 <= col < 320 and 0 <= row < 180 and gray[row, col] > tire_threshold):
                 continue
             if gray[max(0, y - 1) : y + h + 1, max(0, x - 1) : x + w + 1].min() > 34:
                 continue
@@ -110,7 +110,21 @@ def wheel_hubs(cameras, rig, ground_point, profile):
 
 
 def bus_hubs(cameras, rig, ground_point):
-    return wheel_hubs(cameras, rig, ground_point, BUS)
+    hubs = wheel_hubs(cameras, rig, ground_point, BUS)
+    if any(h.camera.startswith("front-") for h in hubs):
+        # At a grazing angle a narrow sunlit tire can blend with its body
+        # panel. Require the same bright rim in two calibrated focal lengths.
+        front = {name: im for name, im in cameras.items() if name.startswith("front-")}
+        bright = wheel_hubs(front, rig, ground_point, BUS, tire_threshold=96)
+        for hub in bright:
+            if (any(other.camera != hub.camera and same_rim(other, hub) for other in bright)
+                    and not any(other.camera == hub.camera and same_rim(other, hub) for other in hubs)):
+                hubs.append(hub)
+    return hubs
+
+
+def same_rim(a, b):
+    return np.linalg.norm(a.position - b.position) < 0.45 and np.max(abs(a.color - b.color)) < 23
 
 
 def continuous_bus_flank(a, b, cameras, rig):
@@ -118,8 +132,8 @@ def continuous_bus_flank(a, b, cameras, rig):
     fractions = np.linspace(0.14, 0.86, 17)
     points = a.position[:, None] * (1 - fractions) + b.position[:, None] * fractions
     x, z = points[:, None, :]
-    colors = {}
-    for fraction in (0.30, 0.62):
+    panels = {}
+    for fraction in (0.30, 0.46, 0.62):
         height = np.full_like(x, BUS.roof_height * fraction)
         images = {}
         for view in ("front-wide", "front-main", "front-narrow"):
@@ -137,9 +151,10 @@ def continuous_bus_flank(a, b, cameras, rig):
                        & (np.max(abs(other - color), axis=1) < 22) & (np.max(abs(wide - other), axis=1) < 22))
             if matches.sum() < 0.75 * overlap.sum() or np.ptp(fractions[matches]) < 0.36:
                 continue
-            if view in colors and np.max(abs(colors[view] - color)) > 24:
+            if fraction != 0.62:
+                panels.setdefault(view, []).append(color)
+            elif any(np.max(abs(panel - color)) > 24 for panel in panels.get(view, ())):
                 return True
-            colors[view] = color
     return False
 
 
@@ -241,10 +256,15 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
 
     best = None
     for a, b in combinations(hubs, 2):
+        rim_views = set()
+        if profile == BUS and a.camera != b.camera and a.camera.startswith("front-") and b.camera.startswith("front-"):
+            rim_views = {h.camera for h in hubs
+                         if h.camera.startswith("front-") and (same_rim(h, a) or same_rim(h, b))}
         windshield_bus = (
             profile == BUS and cameras is not None and a.camera != b.camera
             and a.camera.startswith("front-") and b.camera.startswith("front-")
-            and in_detection(a) and in_detection(b) and len(boxes) >= 3
+            and in_detection(a) and in_detection(b)
+            and (len(boxes) >= 3 or (len(boxes) >= 2 and len(rim_views) == 3))
         )
         pillar = next((view for view in boxes if view.endswith("pillar")), None)
         partial_sedan = (
@@ -306,14 +326,20 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
                 upper = semantic[camera][max(0, math.ceil(y)):max(0, math.floor(top) - 2),
                                          max(0, math.ceil(left)):min(320, math.floor(right))]
                 loose_roof = upper.size > 80 and np.mean(upper == 10) > 0.45
-            if min(x, 320-x-w, 180-y-h) <= 5:
+            if min(x, y if windshield_bus else 180, 320-x-w, 180-y-h) <= 5:
                 clipped_coverage.append(shared / (w*h))
         # A bumper outside the image gives only a lower bound on extent.
         # Independent axle measurements must explain the entire visible box
         # in each clipped lens, even when its annotated roof edge is low.
         clipped_car = (profile == CAR and a.camera != b.camera
                        and len(clipped_coverage) == len(boxes) and min(clipped_coverage) >= .95)
-        if windshield_bus and (len(scores) != len(boxes) or min(scores) < 0.85 or not continuous_bus_flank(a, b, cameras, rig)):
+        # A windshield detector can return only the middle of a passing bus
+        # while a different focal length sees the complete projected side.
+        partial_bus = (windshield_bus and len(rim_views) == 3 and abs(axis[1]) > 0.9 and scores
+                       and len(clipped_coverage) == len(boxes) and min(clipped_coverage) >= 0.93
+                       and min(scores) >= 0.53 and max(scores) >= 0.85)
+        if windshield_bus and (len(scores) != len(boxes) or (min(scores) < 0.85 and not partial_bus)
+                               or not continuous_bus_flank(a, b, cameras, rig)):
             continue
         if len(scores) != len(boxes):
             continue
@@ -322,7 +348,10 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
             and (profile != CAR or clipped_car or max(scores) >= 0.80)
             and (profile != CAR or (in_detection(a) and in_detection(b)))
         )
-        if not ordinary_fit:
+        if partial_bus:
+            body.update(source="two axles and continuous bus side in three windshield lenses",
+                        rimConfirmationViews=sorted(rim_views))
+        elif not ordinary_fit:
             # A sky-high windshield box may contain the complete car and a
             # hillside. Retain its raw IoU and require positive wheel evidence
             # in the other lenses, plus a separate well-fitting side silhouette.
