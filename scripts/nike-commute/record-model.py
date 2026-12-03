@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from zipfile import ZipFile
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as PlaywrightError, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
@@ -138,8 +138,25 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 ZipFile(inputs_path, "x") as inputs,
                 subprocess.Popen(encode, stdin=subprocess.PIPE) as encoder,
             ):
+                state = None
+                has_video = False
+
+                def evaluate(expression, *args):
+                    try:
+                        return page.evaluate(expression, *args)
+                    except PlaywrightError as error:
+                        if not has_video or not (
+                            page.is_closed() or not browser.is_connected()
+                            or error.name == "TargetClosedError" or "Page crashed" in str(error)
+                        ):
+                            raise
+                        return None
+
                 while True:
-                    observation = page.evaluate("window.rec.observe()")
+                    observation = evaluate("window.rec.observe()")
+                    if observation is None:
+                        host_stop = reason = "Browser closed before the next camera exposure"
+                        break
                     jpeg = base64.b64decode(observation["jpeg"], validate=True)
                     command, label, summary, inference = policy.decide(jpeg, observation["samples"])
                     decision = dict(
@@ -156,13 +173,19 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         observationSpeed=inference["modelInput"]["vehicle"]["speedMph"],
                         allowed=[p["name"] for p in inference["roadScene"]["plans"] if p["allowed"]],
                     )
-                    shot = page.evaluate("p => window.rec.advance(p)", decision)
+                    shot = evaluate("p => window.rec.advance(p)", decision)
+                    if shot is None:
+                        # Nothing from this interval reached the archive. The
+                        # session supervisor resumes at the last applied receipt.
+                        host_stop = reason = "Browser closed before the next applied control receipt"
+                        break
                     state = shot["info"]
                     if any(state["actualCommand"][key] != value for key, value in command.items()):
                         raise RuntimeError("The simulator applied different controls to this interval")
                     inputs.writestr(f"{first_frame:07}.jpg", jpeg)
                     if "jpeg" in shot:
                         encoder.stdin.write(base64.b64decode(shot["jpeg"]))
+                        has_video = True
                     log.write(
                         json.dumps(
                             dict(
