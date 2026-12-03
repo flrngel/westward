@@ -10,6 +10,31 @@ import numpy as np
 from .road_scene import CELL, GROUND, ROAD, WALK, WHITE, YELLOW, X, XX, Z, ZZ
 
 
+def through_median(markings):
+    """Fit the yellow stripe beside the car using separate front and rear observations."""
+    front, rear = [], []
+    for mark in markings:
+        if mark["kind"] != "yellow":
+            continue
+        (ax, az), (bx, bz) = sorted(mark["points"], key=lambda p: p[1])
+        if bz - az < 3 or abs(bx - ax) > 0.12 * (bz - az):
+            continue
+        slope = (bx - ax) / (bz - az)
+        intercept = ax - slope * az
+        if not -2.8 < intercept < -0.4:
+            continue
+        if mark["view"].startswith("front-") and az <= 6 and bz >= 5:
+            front.append((intercept, slope))
+        if mark["view"] in ("rear", "left-repeater") and az <= -4 and bz >= -5:
+            rear.append((intercept, slope))
+    matches = [line for line in front if any(
+        abs(line[0] - other[0]) < 0.28 and abs(line[1] - other[1]) < 0.045 for other in rear
+    )]
+    if not matches or max(p[0] for p in matches) - min(p[0] for p in matches) > 0.45:
+        return None
+    return np.median(matches, axis=0)
+
+
 def register_diverging_median(nominal, axis, normal, shift, markings):
     """Disambiguate two nearby yellow lines at a fork using their image-space directions."""
     length = float((nominal[-1] - nominal[0]) @ axis)
@@ -126,6 +151,7 @@ class LocalRoadMap:
         return vectors
 
     def vectors(self, route, markings=()):
+        stripe = through_median(markings)
         s, c = math.sin(route.heading), math.cos(route.heading)
         origin = np.array([route.x, route.z])
         rotation = np.array([[c, s], [-s, c]])
@@ -217,12 +243,16 @@ class LocalRoadMap:
                 # Preserve actual supporting measurements; dashed gaps remain inferred.
                 support = hit[:, j] if confirmed else np.zeros(len(points), bool)
                 observed = np.flatnonzero(support)
+                continuous = (kind == "median" and confirmed and stripe is not None and
+                              max(abs(points[0, 1]), abs(points[-1, 1])) < 18 and
+                              all(abs(x - stripe[0] - stripe[1] * z) < 0.28 for x, z in points[[0, -1]]))
                 result.append(
                     dict(
                         kind=kind,
                         points=np.round(points[[0, -1]], 2).tolist(),
                         source="multiview yellow stripe + map" if matched else "paint/curb + map" if confirmed else "map prior",
                         evidence=evidence if matched else np.round(points[observed], 2).tolist(),
+                        **({"frontRearStripe": True} if continuous else {}),
                     )
                 )
         return dict(

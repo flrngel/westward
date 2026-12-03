@@ -498,6 +498,7 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()
         row = grid[min(len(Z) - 1, max(0, round(111.5 - z / CELL)))]
         sides = []
         median_slope = None
+        median_correction = 0.8
         for sign in (-1, 1):
             dist = (X - x) * sign
             registered = []
@@ -507,7 +508,8 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()
                 (ax, az), (bx, bz) = line["points"]
                 if min(az, bz) <= z <= max(az, bz) and abs(bz - az) > abs(bx - ax):
                     side = ax + (bx - ax) * (z - az) / (bz - az)
-                    if 0.75 < (side - x) * sign < 2.6:
+                    near = 0.4 if sign == -1 and line.get("frontRearStripe") else 0.75
+                    if near < (side - x) * sign < 2.6:
                         registered.append((side, line))
             if registered:
                 side, line = min(registered, key=lambda item: abs(item[0] - x - sign * 1.7))
@@ -519,6 +521,8 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()
                     reach = 2.6 if line.get("source") == "multiview yellow stripe + map" else 2.0
                     if abs(bz - az) >= 1.5 and abs(slope) <= 0.5 and nearby_paint <= reach:
                         median_slope = slope
+                        if line.get("frontRearStripe"):
+                            median_correction = 1.2
                 continue
             idx = np.flatnonzero((dist > 0.65) & (dist < 3.1) & np.isin(row, [WHITE, YELLOW, WALK]))
             if idx.size:
@@ -537,7 +541,7 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()
             if section and not section["shifts"]:
                 width = section["pitch"] * math.hypot(1, median_slope)
                 measured = sides[0][0] + width / 2
-                if abs(measured - x) <= 0.8:
+                if abs(measured - x) <= median_correction:
                     center = measured
                     sides[1] = (sides[0][0] + width, "mapped width from median")
         lane.append(
