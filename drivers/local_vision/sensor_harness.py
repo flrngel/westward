@@ -246,7 +246,7 @@ class SensorHarness:
         crosswalk = bool(np.count_nonzero((gray_paint.mean(axis=1) > 0.20) & (bars >= 6)) >= 3)
         self.ground, self.crossing, self.edges = self.surface.reconstruct(cameras, crosswalk, boxes, segments=segments)
         navigation = self.route.observe(bus["wheelSpeedMps"])
-        self.vectors = self.local_map.update(self.ground, self.route, self.time)
+        self.vectors = self.local_map.update(self.ground, self.route, self.time, self.surface.markings)
         self.vectors["markings"] = self.surface.markings
         boxes = self.surface.boxes
         self.boxes = boxes

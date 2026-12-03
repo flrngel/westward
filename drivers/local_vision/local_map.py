@@ -10,6 +10,48 @@ import numpy as np
 from .road_scene import CELL, GROUND, ROAD, WALK, WHITE, YELLOW, X, XX, Z, ZZ
 
 
+def register_diverging_median(nominal, axis, normal, shift, markings):
+    """Disambiguate two nearby yellow lines at a fork using their image-space directions."""
+    length = float((nominal[-1] - nominal[0]) @ axis)
+    aligned = []
+    diverges = False
+    for mark in markings:
+        if mark["kind"] != "yellow":
+            continue
+        relative = np.asarray(mark["points"]) - nominal[0]
+        along, across = relative @ axis, relative @ normal
+        span = along[1] - along[0]
+        if abs(span) < 1.4:
+            continue
+        slope = (across[1] - across[0]) / span
+        start, end = min(along), max(along)
+        low, high = max(0.0, start), min(length, end)
+        if high < low - 1.8:
+            continue
+        at = (low + high) / 2
+        offset = across[0] + slope * (at - along[0])
+        if high - low > 0.7 and 0.055 < abs(slope) < 0.35 and abs(offset - shift) < 0.28:
+            diverges = True
+        if abs(span) >= 3 and abs(slope) < 0.04 and abs(offset) < 0.95:
+            aligned.append((offset, mark["view"], low, high))
+    if not diverges:
+        return None
+    for offset, _, _, _ in aligned:
+        group = [row for row in aligned if abs(row[0] - offset) < 0.18]
+        if len({row[1] for row in group}) < 2 or max(row[3] - row[2] for row in group) < 1.6:
+            continue
+        measured = float(np.median([row[0] for row in group]))
+        if abs(measured - shift) < 0.36 or any(abs(row[0] - measured) > 0.36 for row in aligned):
+            continue
+        evidence = []
+        for _, _, low, high in group:
+            if high - low >= 0.7:
+                for at in np.linspace(low, high, math.ceil(high - low) + 1):
+                    evidence.append(nominal[0] + at * axis + measured * normal)
+        return measured, np.round(evidence, 2).tolist()
+    return None
+
+
 class LocalRoadMap:
     def __init__(self, ways, surroundings=()):
         self.ways = ways
@@ -29,7 +71,7 @@ class LocalRoadMap:
         self.surface = np.zeros(XX.shape, np.uint8)
         self.age = np.full(XX.shape, 99, np.float32)
 
-    def update(self, live, route, now):
+    def update(self, live, route, now, markings=()):
         x, z, yaw = route.x, route.z, route.heading
         static = np.isin(live, [*GROUND, WALK])
         self.surface.fill(0)
@@ -61,7 +103,7 @@ class LocalRoadMap:
         self.age[static] = 0
         if not self.keyframes or now - self.keyframes[-1][0] >= 0.5:
             self.keyframes.append((now, x, z, yaw, np.where(static, live, 0)))
-        vectors = self.vectors(route)
+        vectors = self.vectors(route, markings)
         # Camera history describes the road under an occluder. Only live
         # pixels feed the planner's clearance checks.
         recent = np.where(~static, self.surface, 0)
@@ -83,7 +125,7 @@ class LocalRoadMap:
         vectors["recentSurfacePng"] = base64.b64encode(png).decode("ascii")
         return vectors
 
-    def vectors(self, route):
+    def vectors(self, route, markings=()):
         s, c = math.sin(route.heading), math.cos(route.heading)
         origin = np.array([route.x, route.z])
         rotation = np.array([[c, s], [-s, c]])
@@ -166,6 +208,11 @@ class LocalRoadMap:
                 j = int(scores.argmax())
                 confirmed = hit[:, j].sum() >= 2 and hit[:, j].mean() >= 0.12 and scores[j] >= 1.0
                 shift = offsets[j] if confirmed else 0.0
+                matched = None
+                if confirmed and kind == "median" and markings and np.min(np.linalg.norm(nominal, axis=1)) < 18:
+                    matched = register_diverging_median(nominal, axis, normal, shift, markings)
+                if matched:
+                    shift, evidence = matched
                 points = nominal + shift * normal
                 # Preserve actual supporting measurements; dashed gaps remain inferred.
                 support = hit[:, j] if confirmed else np.zeros(len(points), bool)
@@ -174,8 +221,8 @@ class LocalRoadMap:
                     dict(
                         kind=kind,
                         points=np.round(points[[0, -1]], 2).tolist(),
-                        source="paint/curb + map" if confirmed else "map prior",
-                        evidence=np.round(points[observed], 2).tolist(),
+                        source="multiview yellow stripe + map" if matched else "paint/curb + map" if confirmed else "map prior",
+                        evidence=evidence if matched else np.round(points[observed], 2).tolist(),
                     )
                 )
         return dict(

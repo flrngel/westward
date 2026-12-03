@@ -508,7 +508,8 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()
                     (ax, az), (bx, bz) = line["points"]
                     slope = (bx - ax) / (bz - az)
                     nearby_paint = min(abs(pz - z) for _, pz in line["evidence"])
-                    if abs(bz - az) >= 1.5 and abs(slope) <= 0.5 and nearby_paint <= 2:
+                    reach = 2.6 if line.get("source") == "multiview yellow stripe + map" else 2.0
+                    if abs(bz - az) >= 1.5 and abs(slope) <= 0.5 and nearby_paint <= reach:
                         median_slope = slope
                 continue
             idx = np.flatnonzero((dist > 0.65) & (dist < 3.1) & np.isin(row, [WHITE, YELLOW, WALK]))
