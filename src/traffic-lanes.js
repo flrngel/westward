@@ -91,13 +91,22 @@ function safeGap(view,speed){
     (!rear||rear.gap>2+.65*Math.max(0,rear.speed)+Math.max(0,rear.speed-speed)*2.5);
 }
 
-function oncomingInMerge(a,lane,distance,ahead,near){
+function canStartMerge(a,lane,distance,ahead,near,view,ending){
+  let yielding;
+  if(!safeGap(view,a.speed)){
+    const rear=view.rear;
+    // A stopped driver behind a taper can yield a shorter gap while the
+    // leading car pulls away. Check the entire turn against its actual body.
+    if(!ending||a.speed>.25||!rear||!rear.actor.brake||Math.abs(rear.actor.speed)>.25||
+       rear.gap<.45||!safeGap({front:view.front,rear:null},a.speed))return false;
+    yielding=rear.actor;
+  }
   // An oncoming rider may be on a different map edge at a curved ramp.
   // Check the lane change and the space needed to clear it in road coordinates.
   const reach=distance+length(a)+Math.max(2,a.speed);
-  const opposing=near.filter(b=>!b.injury?.body&&vehicleFootprint(b.kind??'ego')&&
-    Math.cos(b.yaw-a.yaw)<-.5&&Math.hypot(b.x-a.x,b.z-a.z)<reach+length(b)+Math.max(0,b.speed));
-  if(!opposing.length)return false;
+  const crossing=near.filter(b=>b===yielding||(!b.injury?.body&&vehicleFootprint(b.kind??'ego')&&
+    Math.cos(b.yaw-a.yaw)<-.5&&Math.hypot(b.x-a.x,b.z-a.z)<reach+length(b)+Math.max(0,b.speed)));
+  if(!crossing.length)return true;
   let previous=[a.x,a.z];
   for(const {e,gap} of ahead){
     const start=Math.max(0,gap-e.length),end=Math.min(reach,gap);
@@ -108,12 +117,12 @@ function oncomingInMerge(a,lane,distance,ahead,near){
       const station=start+(end-start)*j/steps,t=1-(gap-station)/e.length;
       const u=Math.min(1,station/distance),blend=u*u*(3-2*u);
       const next=pointAt(e,t,from+(to-from)*blend);
-      if(opposing.some(b=>blocksLanePassage(previous,next,a,b)))return true;
+      if(crossing.some(b=>blocksLanePassage(previous,next,a,b)))return false;
       previous=next;
     }
     if(end>=reach)break;
   }
-  return false;
+  return true;
 }
 
 // When two approach lanes feed one exit, reserve space before the paths
@@ -189,8 +198,8 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
   if(a.merge){
     targetView=inspectLane(a,a.merge.to,ahead,near);
     const stalled=a.merge.progress<.08&&a.speed<.15&&sim.elapsed>a.merge.start+2.5;
-    if(stalled||(a.merge.progress===0&&(!safeGap(targetView,a.speed)||controlGap<distance+length(a)/2||
-      oncomingInMerge(a,a.merge.to,a.merge.distance,ahead,near)))){
+    if(stalled||(a.merge.progress===0&&(controlGap<distance+length(a)/2||
+      !canStartMerge(a,a.merge.to,a.merge.distance,ahead,near,targetView,Number.isFinite(a.laneEnd))))){
       a.merge=null;a.mergeAt=sim.elapsed+(stalled?3:.5);
     }
   }else if(motor&&sim.elapsed>=a.mergeAt){
@@ -226,7 +235,7 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
         if(available<(ending?Math.max(distance,room+length(a)):horizon))continue;
         if((ending||prepare)&&a.requestedLane===null)a.requestedLane=lane;
         const target=inspectLane(a,lane,ahead,near);
-        if(!safeGap(target,a.speed)||oncomingInMerge(a,lane,distance,ahead,near))continue;
+        if(!canStartMerge(a,lane,distance,ahead,near,target,ending))continue;
         const cost=target.rear?Math.max(0,target.rear.speed-a.speed)*.3:0;
         const score=followingSpeed(free,target.front,headway,2.3)-cost;
         if(score>bestScore){best=lane;bestScore=score;targetView=target;}
@@ -243,7 +252,8 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
   if(a.merge){
     // Once moving out, creep forward into the reserved space while the actual
     // bumper still clears the old leader. Never translate a stationary car.
-    if(sim.elapsed>=a.merge.start)speed=followingSpeed(free,lead,headway,.7);
+    const aheadMerging=lead&&(lead.actor.requestedLane===a.merge.to||lead.actor.merge?.to===a.merge.to);
+    if(sim.elapsed>=a.merge.start&&!aheadMerging)speed=followingSpeed(free,lead,headway,.7);
     speed=followingSpeed(speed,targetView.front,headway,2.3);
     if(a.merge.finishBeforeTurn){
       // Signal at the taper, then keep longitudinal travel within the
