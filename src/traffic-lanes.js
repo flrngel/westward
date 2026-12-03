@@ -1,5 +1,5 @@
 import {allowedLanes,bikeOffset,laneFits,laneOffset,pointAt} from './road-profile.js';
-import {vehicleProfiles} from './vehicle-contact.js';
+import {blocksLanePassage,vehicleFootprint,vehicleProfiles} from './vehicle-contact.js';
 
 const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'||a.kind==='loose-bike'?1.9:.64);
 const width=a=>vehicleProfiles[a.kind??'ego']?.width??.65;
@@ -91,6 +91,31 @@ function safeGap(view,speed){
     (!rear||rear.gap>2+.65*Math.max(0,rear.speed)+Math.max(0,rear.speed-speed)*2.5);
 }
 
+function oncomingInMerge(a,lane,distance,ahead,near){
+  // An oncoming rider may be on a different map edge at a curved ramp.
+  // Check the lane change and the space needed to clear it in road coordinates.
+  const reach=distance+length(a)+Math.max(2,a.speed);
+  const opposing=near.filter(b=>!b.injury?.body&&vehicleFootprint(b.kind??'ego')&&
+    Math.cos(b.yaw-a.yaw)<-.5&&Math.hypot(b.x-a.x,b.z-a.z)<reach+length(b)+Math.max(0,b.speed));
+  if(!opposing.length)return false;
+  let previous=[a.x,a.z];
+  for(const {e,gap} of ahead){
+    const start=Math.max(0,gap-e.length),end=Math.min(reach,gap);
+    const steps=Math.ceil((end-start)/2);
+    const lanes=entryLanes(e,a.kind);
+    const from=laneOffset(e,nearestLane(lanes,a.lane)),to=laneOffset(e,nearestLane(lanes,lane));
+    for(let j=1;j<=steps;j++){
+      const station=start+(end-start)*j/steps,t=1-(gap-station)/e.length;
+      const u=Math.min(1,station/distance),blend=u*u*(3-2*u);
+      const next=pointAt(e,t,from+(to-from)*blend);
+      if(opposing.some(b=>blocksLanePassage(previous,next,a,b)))return true;
+      previous=next;
+    }
+    if(end>=reach)break;
+  }
+  return false;
+}
+
 // When two approach lanes feed one exit, reserve space before the paths
 // converge. Both drivers see the same order even on a curved junction.
 function mergeYieldDistance(a,ahead,near){
@@ -164,7 +189,8 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
   if(a.merge){
     targetView=inspectLane(a,a.merge.to,ahead,near);
     const stalled=a.merge.progress<.08&&a.speed<.15&&sim.elapsed>a.merge.start+2.5;
-    if(stalled||(a.merge.progress===0&&(!safeGap(targetView,a.speed)||controlGap<distance+length(a)/2))){
+    if(stalled||(a.merge.progress===0&&(!safeGap(targetView,a.speed)||controlGap<distance+length(a)/2||
+      oncomingInMerge(a,a.merge.to,a.merge.distance,ahead,near)))){
       a.merge=null;a.mergeAt=sim.elapsed+(stalled?3:.5);
     }
   }else if(motor&&sim.elapsed>=a.mergeAt){
@@ -200,7 +226,7 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
         if(available<(ending?Math.max(distance,room+length(a)):horizon))continue;
         if((ending||prepare)&&a.requestedLane===null)a.requestedLane=lane;
         const target=inspectLane(a,lane,ahead,near);
-        if(!safeGap(target,a.speed))continue;
+        if(!safeGap(target,a.speed)||oncomingInMerge(a,lane,distance,ahead,near))continue;
         const cost=target.rear?Math.max(0,target.rear.speed-a.speed)*.3:0;
         const score=followingSpeed(free,target.front,headway,2.3)-cost;
         if(score>bestScore){best=lane;bestScore=score;targetView=target;}
