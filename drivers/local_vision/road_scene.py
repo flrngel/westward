@@ -740,8 +740,22 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), c
         )
         shape = footprint(t, vel, edges, used)
         motion = None
+        from_passes = False
         if divider and vel and t["ageS"] <= 0.21 and t["kind"] in ("car", "truck", "bus"):
             motion = lane_following_forecast(shape, vel, divider, corridor) or opposing_motion(shape, vel, divider, samples)
+            if not motion and t.get("observedPassMotion"):
+                # Keep the predicted traffic stream across the registered
+                # median. Junctions and crosswalks have no divider forecast.
+                cx, cz = shape["center"]
+                candidate = t["observedPassMotion"]
+                seen = []
+                for dx, dz in [[0, 0]] + [step[:2] for step in candidate]:
+                    section = divider_at(divider, cz + dz)
+                    if section:
+                        left = section[2] + section[3] * (cz + dz - section[0])
+                        seen.append(left - cx - dx)
+                if len(seen) >= 2 and min(seen) >= 0.65:
+                    motion, from_passes = candidate, True
             if motion:
                 forecast = [[round(x + dx, 2), round(z + dz, 2)] for dx, dz, _ in motion[3::4]]
         center, left, right = path_axes(lane, z)
@@ -791,6 +805,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), c
                 paintRgb=t.get("paintRgb"),
                 footprint=shape,
                 **({"motionQuarterSeconds": motion} if motion else {}),
+                **({"forecastSource": "recent camera-observed traffic paths"} if from_passes else {}),
             )
         )
     return actors

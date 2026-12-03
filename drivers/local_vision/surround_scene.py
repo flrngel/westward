@@ -14,6 +14,7 @@ from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, wheel_hubs, CAR
 from .side_clearance import measure_side_wall
 from .windshield_motion import WINDSHIELDS, approaching_velocity, grade_registration
+from .traffic_trails import TrafficTrails
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -554,6 +555,7 @@ class SurroundScene:
     def __init__(self):
         self.tracks = {}
         self.next_id = 1
+        self.traffic_trails = TrafficTrails()
         self.recent_hazard = None
         self.covered_side = {"left": 0, "right": 0}
 
@@ -1049,6 +1051,7 @@ class SurroundScene:
         output = (local + [r for r in rows if r["id"] not in selected])[:48]
         if hazard and all(r["id"] != hazard["id"] for r in output):
             output[-1] = next(r for r in rows if r["id"] == hazard["id"])
+        self.traffic_trails.update(output, origin, rotation, time, ego_speed)
         return dict(
             tracks=output, trackedCount=len(rows), cornerHazard=hazard, occludedSides=side_visibility,
             rejectedWideBoxes=sorted(rejected),
