@@ -173,6 +173,64 @@ def corroborated_wheels(a, b, axis, pillar, cameras, rig, semantic):
     return True
 
 
+def sedan_flank_box(hub, pillar, detections, project_box, cameras, rig, semantic):
+    """Use a measured wheel and a separate pillar silhouette to locate a partial sedan."""
+    fits = []
+    for degrees in range(-32, 33, 4):
+        yaw = math.radians(degrees)
+        axis = np.array([math.sin(yaw), math.cos(yaw)])
+        normal = np.array([axis[1], -axis[0]]) * np.sign(hub.position[0])
+        for end in (-1, 1):
+            center = hub.position + CAR.width / 2 * normal + end * 1.35 * axis
+            body = dict(center=center, axisDeg=degrees, lengthM=4.55, widthM=CAR.width,
+                        heightM=CAR.roof_height, roadHeightRelativeM=0)
+            rect = project_box(body, pillar)
+            if rect is None:
+                continue
+            left, top, right, bottom = rect
+            for x, y, width, height in detections:
+                shared = max(0, min(right, x + width) - max(left, x)) * max(0, min(bottom, y + height) - max(top, y))
+                iou = shared / max(1, width * height + (right - left) * (bottom - top) - shared)
+                if iou >= 0.78:
+                    fits.append((iou, body, axis, end, (x, y, width, height)))
+    if not fits:
+        return None
+    best, body, axis, end, pillar_box = max(fits, key=lambda p: p[0])
+    if any(score > best - 0.05 and np.linalg.norm(other["center"] - body["center"]) > 0.65
+           for score, other, _, _, _ in fits):
+        return None
+    stations = np.linspace(-1.65, 1.65, 21) + end * 1.35
+    heights = np.linspace(0.53, 0.87, 5)[:, None] * np.ones_like(stations)
+    x = hub.position[0] + axis[0] * stations + np.zeros_like(heights)
+    z = hub.position[1] + axis[1] * stations + np.zeros_like(heights)
+    # Both lenses must resolve the same painted door. At bus-window height,
+    # one sees open sky and the other sees the background above the sedan.
+    sides = []
+    visible = np.ones_like(x, dtype=bool)
+    for name in ("front-wide", pillar):
+        pixels, inside = sample_planes(cv2.resize(cameras[name], (320, 180)), rig[name], x, heights, z)
+        sides.append(pixels.astype(float))
+        visible &= inside
+        labels, above = sample_planes(semantic[name], rig[name], x, heights + 1.4, z, interpolation=cv2.INTER_NEAREST)
+        if above.sum() < 12:
+            return None
+        classes = labels[above]
+        if name == pillar and np.mean(classes == 10) < 0.55:
+            return None
+        if np.mean(np.isin(classes, [2, 8, 9, 10])) < 0.80:
+            return None
+    if visible.sum() < 20:
+        return None
+    a, b = (p[visible] for p in sides)
+    paint = np.maximum(abs(a - hub.paint).max(axis=1), abs(b - hub.paint).max(axis=1))
+    if np.mean(abs(a - b).max(axis=1) < 25) < 0.8 or np.mean(paint < 35) < 0.64:
+        return None
+    body["center"] = np.round(body["center"], 2).tolist()
+    body["source"] = "wheel and door panel registered in pillar and windshield"
+    body["wheelViews"] = [hub.camera]
+    return body, pillar_box, float(best)
+
+
 def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, semantic=None):
     def in_detection(hub):
         if hub.camera not in boxes:

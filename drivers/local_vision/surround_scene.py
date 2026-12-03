@@ -11,7 +11,7 @@ import numpy as np
 from .front_objects import CLASSES
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
-from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, wheel_hubs, CAR
+from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, sedan_flank_box, wheel_hubs, CAR
 from .side_clearance import measure_side_wall
 from .windshield_motion import WINDSHIELDS, approaching_velocity, grade_registration
 from .traffic_trails import TrafficTrails
@@ -255,6 +255,52 @@ def remove_background_roofs(boxes, semantic):
         boxes["front-wide"] = [item for i, item in enumerate(boxes["front-wide"]) if i not in rejected]
 
 
+def refine_passing_cars(boxes, semantic, cameras):
+    registered = {}
+    hubs = None
+    for i, (box, label, score) in enumerate(boxes["front-wide"]):
+        x, y, w, h = np.asarray(box) / 2
+        if label != 5 or min(x, 320 - x - w) > 3 or y > 8 or h < 130 or not 60 < w < 180:
+            continue
+        side = "left-pillar" if x < 3 else "right-pillar"
+        sedan_boxes = [b for b, kind, confidence in boxes[side]
+                       if kind == 2 and confidence >= 0.55 and b[2] > 70 and b[3] > 45]
+        if not sedan_boxes:
+            continue
+        if hubs is None:
+            hubs = wheel_hubs({"front-wide": cameras["front-wide"]}, RIG, ground_point, CAR)
+        for hub in hubs:
+            u, v = hub.pixel
+            if not (x <= u <= x + w and y <= v <= y + h):
+                continue
+            fit = sedan_flank_box(hub, side, sedan_boxes, body_image_box, cameras, RIG, semantic)
+            if fit is None:
+                continue
+            body, pillar_box, pillar_score = fit
+            rect = body_image_box(body, "front-wide")
+            if rect is None:
+                continue
+            left, roof, right, bottom = rect
+            if roof - y < h * 0.3 or min(right, x + w) - max(left, x) < 0.72 * w:
+                continue
+            sky = semantic["front-wide"][max(0, math.ceil(y)):math.floor(roof) - 2,
+                                        max(0, math.ceil(left)):min(320, math.floor(right))]
+            if sky.size < 200 or np.mean(sky == 10) < 0.35:
+                continue
+            shared = max(0, min(right, x + w) - max(left, x)) * max(0, min(bottom, y + h) - max(roof, y))
+            wide_score = shared / max(1, w * h + (right - left) * (bottom - roof) - shared)
+            body.update(cameraCount=2, boxIoU=round(float(wide_score + pillar_score) / 2, 3),
+                        worstViewIoU=round(min(float(wide_score), pillar_score), 3), view=None)
+            left, roof = max(0, left - 2), max(0, roof - 2)
+            right, bottom = min(320, right + 2), min(180, max(y + h, bottom))
+            measured = [float(v) for v in (left, roof, right - left, bottom - roof)]
+            boxes["front-wide"][i] = ([v * 2 for v in measured], 2, score)
+            for name, b in (("front-wide", measured), (side, pillar_box)):
+                registered[(name, tuple(round(float(v), 2) for v in b))] = body
+            break
+    return registered
+
+
 def refine_wide_roofs(boxes, semantic):
     """Resolve a loose wide-angle roof against wheel-aligned detections at both longer focal lengths."""
     projected = {}
@@ -332,11 +378,16 @@ def image_agreement(previous, current):
 
 def fuse(hits):
     groups = []
-    for hit in sorted(hits, key=lambda h: -h["score"]):
+    for hit in sorted(hits, key=lambda h: ("body" not in h, -h["score"])):
         best = None
         cost = 1.0
         for group in groups:
             if hit["camera"] in group["views"]:
+                continue
+            if "body" in hit and "body" in group:
+                if hit["body"] is group["body"]:
+                    best = group
+                    break
                 continue
             d = gate(hit, group)
             if hit["kind"] in VEHICLES and group["kind"] in VEHICLES:
@@ -560,12 +611,17 @@ class SurroundScene:
         self.covered_side = {"left": 0, "right": 0}
 
     def update(self, cameras, detections, pose, time, ego_speed, semantic=None, roadbeds=(), visible_floor=None,
-               rear_panel=None, markings=()):
+               rear_panel=None, markings=(), registered=None):
         x, z, heading = pose
         sn, cs = math.sin(heading), math.cos(heading)
         rotation = np.array([[cs, sn], [-sn, cs]])
         origin = np.array([x, z])
         hits = observations(cameras, detections, semantic)
+        if registered:
+            for hit in hits:
+                body = registered.get((hit["camera"], tuple(hit.get("box", ()))))
+                if body is not None:
+                    hit["body"] = body
         side_visibility = {}
         for side in self.covered_side:
             view = side + "-pillar"

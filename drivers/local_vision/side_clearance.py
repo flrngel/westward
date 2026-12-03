@@ -30,7 +30,7 @@ def paired_edge(markings, side):
     return None
 
 
-def sample_planes(image, spec, x, y, z):
+def sample_planes(image, spec, x, y, z, *, interpolation=cv2.INTER_LINEAR):
     """Row i contains projections of the same world samples on candidate plane i."""
     yaw, pitch = np.radians([spec["yaw"], spec["pitch"]])
     sx, sy, sz = spec["position"]
@@ -42,7 +42,7 @@ def sample_planes(image, spec, x, y, z):
     u = 160 + scale * (right * math.cos(yaw) - along * math.sin(yaw))
     v = 90 - scale * (up * math.cos(pitch) - forward * math.sin(pitch))
     inside = (depth > 0.15) & (u > 2) & (u < 317) & (v > 2) & (v < 177)
-    return cv2.remap(image, u.astype("f"), v.astype("f"), cv2.INTER_LINEAR), inside
+    return cv2.remap(image, u.astype("f"), v.astype("f"), interpolation), inside
 
 
 def stereo_distance(left, right, distances, color):

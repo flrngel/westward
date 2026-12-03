@@ -7,7 +7,7 @@ import numpy as np
 import onnxruntime as ort
 from huggingface_hub import hf_hub_download
 
-from .surround_scene import RIG, ground_point, refine_wide_roofs, remove_background_roofs
+from .surround_scene import RIG, ground_point, refine_passing_cars, refine_wide_roofs, remove_background_roofs
 from .lane_paint import camera_markings
 from .vehicle_masks import refine_vehicles
 
@@ -339,6 +339,7 @@ class RoadSurface:
             for name, labels in self.semantic.items()
         }
         remove_background_roofs(self.boxes, self.semantic)
+        self.registered_cars = refine_passing_cars(self.boxes, self.semantic, cameras)
         confidence = np.zeros(XX.shape, np.float32)
         grid = np.zeros(XX.shape, np.uint8)
         texture = np.zeros((*XX.shape, 3), np.uint8)
