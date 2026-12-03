@@ -550,11 +550,11 @@ def path_axes(lane, z):
     return [float(np.interp(z, [p[1] for p in points], [p[k] for p in points])) for k in (0, 2, 3)]
 
 
-def opposing_divider(lane, boundaries):
-    """Tangents of centreline segments registered to paint in the camera map."""
+def opposing_divider(lane, boundaries, *, require_paint=True):
+    """Centreline segments alongside this lane, optionally including its occluded map sections."""
     segments = []
     for mark in boundaries:
-        if mark["kind"] != "median" or len(mark["evidence"]) < 2:
+        if mark["kind"] != "median" or (require_paint and len(mark["evidence"]) < 2):
             continue
         (ax, az), (bx, bz) = sorted(mark["points"], key=lambda p: p[1])
         span = bz - az
@@ -621,6 +621,69 @@ def fitted_divider(samples, z):
     return (mean_x - slope * mid, slope) if abs(slope) <= 0.55 else None
 
 
+def lane_following_forecast(shape, velocity, observed, corridor):
+    """Transport a lane-aligned body along the bend registered to camera paint."""
+    x, z = shape["center"]
+    vx, vz = velocity
+    if not (2 < z < 35 and vz < -2 and shape.get("cameraCount", 0) >= 2
+            and shape.get("boxIoU", 0) >= 0.72 and shape["axisDeg"] is not None and observed and corridor):
+        return None
+
+    def nearest(sections, station):
+        return min(sections, key=lambda row: max(row[0] - station, station - row[1], 0))
+
+    def slope_at(station):
+        lo, hi, _, slope = nearest(corridor, station)
+        return slope if lo - 1 <= station <= hi + 1 else None
+
+    def displacement(start, end):
+        # Independent lateral paint fits can step sideways at section seams.
+        # Integrate their directions; a vehicle cannot jump sideways there.
+        count = max(1, math.ceil(abs(end - start) / 1.25))
+        step = (end - start) / count
+        total = 0.0
+        for index in range(count):
+            slope = slope_at(start + (index + 0.5) * step)
+            if slope is None:
+                return None
+            total += slope * step
+        return total
+
+    lo, hi, paint_x, paint_slope = nearest(observed, z)
+    anchor = min(hi, max(lo, z))
+    slope = slope_at(z)
+    if slope is None or abs(anchor - z) > 7:
+        return None
+    offset = displacement(anchor, z)
+    if offset is None:
+        return None
+    side = x - (paint_x + (anchor - lo) * paint_slope + offset)
+    yaw = (shape["axisDeg"] - math.degrees(math.atan(slope)) + 90) % 180 - 90
+    drift = vx - vz * slope
+    angle = math.radians(yaw)
+    width = (abs(math.cos(angle)) * shape["widthM"] + abs(math.sin(angle)) * shape["lengthM"]) / 2
+    if not -3.0 < side < -width - 0.22 or abs(yaw) > 8.5 or abs(drift) > 0.58:
+        return None
+
+    previous_z, tangent, dx = z, slope, 0.0
+    motion = []
+    for i in range(1, 13):
+        t = i * 0.25
+        at = z + t * vz
+        step = displacement(previous_z, at)
+        if step is None and at > 0:
+            return None
+        dx += (at - previous_z) * tangent if step is None else step
+        next_slope = slope_at(at)
+        if next_slope is not None:
+            tangent = next_slope
+        residual = drift * 0.85 * (1 - math.exp(-t / 0.85))
+        turn = math.degrees(math.atan(tangent) - math.atan(slope))
+        motion.append([round(dx + residual, 3), round(t * vz, 3), round(turn, 2)])
+        previous_z = at
+    return motion
+
+
 def opposing_motion(shape, velocity, segments, samples=None):
     """Follow a measured bend while preserving observed motion towards the centreline."""
     x, z = shape["center"]
@@ -659,7 +722,7 @@ def opposing_motion(shape, velocity, segments, samples=None):
     return steps
 
 
-def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=()):
+def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), corridor=()):
     actors = []
     used = set()
     samples = divider_samples(divider)
@@ -677,7 +740,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=()):
         shape = footprint(t, vel, edges, used)
         motion = None
         if divider and vel and t["ageS"] <= 0.21 and t["kind"] in ("car", "truck", "bus"):
-            motion = opposing_motion(shape, vel, divider, samples)
+            motion = lane_following_forecast(shape, vel, divider, corridor) or opposing_motion(shape, vel, divider, samples)
             if motion:
                 forecast = [[round(x + dx, 2), round(z + dz, 2)] for dx, dz, _ in motion[3::4]]
         center, left, right = path_axes(lane, z)

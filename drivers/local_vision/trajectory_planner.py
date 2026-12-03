@@ -400,7 +400,8 @@ class TrajectoryPlanner:
         divider = () if crossing or (junction and abs(junction["distanceM"]) < 23) else opposing_divider(
             travel_lane, vectors["boundaries"]
         )
-        actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider)
+        corridor = opposing_divider(travel_lane, vectors["boundaries"], require_paint=False) if divider else ()
+        actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider, corridor)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
