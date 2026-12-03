@@ -204,6 +204,42 @@ def stop_bar_offset(markings, line, tangent):
     return float(np.median(offsets))
 
 
+def converging_approaches(route, station, along):
+    """Find a separate incoming carriageway beside our single approach lane."""
+    stations = getattr(route, "junction_stations", ())
+    i = bisect.bisect_left(stations, station)
+    if i == len(stations) or stations[i] - station > 26:
+        return []
+    arms = []
+    for arm in route.junctions[i].get("arms", ()):
+        if not arm["inLanes"]:
+            continue
+        node = np.asarray(arm["start"])
+        vector = node - arm["end"]
+        direction = vector / max(.01, np.linalg.norm(vector))
+        arms.append((direction @ along, arm, node, direction))
+    if sum(score > .97 for score, *_ in arms) != 1:
+        return []
+    own = next(arm for score, arm, *_ in arms if score > .97)
+    if own["inLanes"] != 1:
+        return []
+    return [(node, direction, arm["inLanes"]) for score, arm, node, direction in arms if .65 < score < .95]
+
+
+def over_adjacent_approach(position, side, alternatives):
+    # Our lane's far-side head stays near the forward projection of the
+    # stop bar. A skew ramp's head may face the windshield just a lane away.
+    if abs(side) < 3.2:
+        return False
+    for node, direction, lanes in alternatives:
+        delta = position - node
+        forward = delta @ direction
+        lateral = abs(delta[0] * direction[1] - delta[1] * direction[0])
+        if 1 < forward < 28 and lateral <= 1.6 * lanes and abs(side) - lateral > 1.0:
+            return True
+    return False
+
+
 class SignalReconstruction:
     def __init__(self):
         self.line_station = self.last_aspect = None
@@ -277,6 +313,7 @@ class SignalReconstruction:
         if self.paint_offset is not None:
             scene["lineSource"] = "camera paint and wheel odometry"
         scene["approachDirection"] = tangent.round(3).tolist()
+        alternatives = converging_approaches(route, station, along)
         matching = []
         for head in heads:
             dx, dz = np.asarray(head["at"]) - line
@@ -285,6 +322,9 @@ class SignalReconstruction:
             # Far-side overhead mounts can span several lanes. Reject near-side
             # cross-street heads and the next intersection on the same bearing.
             aligned = 5 < ahead < 43 and abs(side) < 4.9 and tangent[1] > 0.65
+            if aligned and alternatives and over_adjacent_approach(ego + rotation.T @ head["at"], side, alternatives):
+                aligned = False
+                head["association"] = "adjacent converging approach"
             # A partial single-camera housing must coincide with a head that
             # was previously seen whole at this approach. Store its position
             # relative to the stop line so ego motion cannot move the anchor.
@@ -306,7 +346,10 @@ class SignalReconstruction:
         if not matching and distance < 15:
             right = np.array([tangent[1], -tangent[0]])
             for side, ahead in self.housing_positions:
-                head = read_wide_housing(cameras["front-wide"], line + side * right + ahead * tangent)
+                position = line + side * right + ahead * tangent
+                if alternatives and over_adjacent_approach(ego + rotation.T @ position, side, alternatives):
+                    continue
+                head = read_wide_housing(cameras["front-wide"], position)
                 if head:
                     heads.append(head)
                     matching.append(head)
