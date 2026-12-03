@@ -684,15 +684,17 @@ class SurroundScene:
                     return measured
             arguments = (kind, point, boxes, RIG, semantic, road_heading(point, roadbeds), lamps, directions)
             body = fit_body(*arguments)
-            if (kind == "car" and np.linalg.norm(point) < 12 and len(boxes) >= 2
-                    and any(name.startswith("front-") and (x < 3 or x+w > 317) and h > 30
-                            for name, ((x, y, w, h), _) in boxes.items())):
-                # A clipped front bumper and its wider side profile can also
-                # fit a transverse cuboid. The two visible axles resolve it.
+            wide = boxes.get("front-wide")
+            broad_side = wide and wide[0][2] >= 55 and wide[0][3] >= 30
+            clipped_front = len(boxes) >= 2 and any(
+                name.startswith("front-") and (x < 3 or x+w > 317) and h > 30
+                for name, ((x, y, w, h), _) in boxes.items()
+            )
+            if kind == "car" and np.linalg.norm(point) < 12 and (clipped_front or broad_side):
                 if car_hubs is None:
                     car_hubs = wheel_hubs(cameras, RIG, ground_point, CAR)
                 measured = axle_body(car_hubs, boxes, body_image_box, CAR, cameras=cameras, rig=RIG, semantic=semantic)
-                if measured:
+                if measured and (clipped_front or measured.get("rimConfirmationViews")):
                     return measured
             if (not semantic or len(boxes) < 3 or np.linalg.norm(point) > 12
                     or (body and body["worstViewIoU"] >= 0.74 and body["boxIoU"] >= 0.78)):
@@ -767,6 +769,10 @@ class SurroundScene:
             if g["kind"] in VEHICLES:
                 if not g.get("body"):
                     g["body"] = measured_body(g["kind"], g["p"], g["boxes"])
+                if g["body"]:
+                    # A matched wheel remains a camera observation when its
+                    # detector box disappears. Compare the same axle centres.
+                    g["views"].update(g["body"].get("rimConfirmationViews", ()))
                 g["paint"] = paint_color(cameras, semantic, g["boxes"]) if semantic else None
         register_exposed_corners(groups, ground_point, body_image_box)
         self.tracks = {i: t for i, t in self.tracks.items() if time - t["seen"] <= 0.65}

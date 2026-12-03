@@ -94,6 +94,16 @@ def wheel_hubs(cameras, rig, ground_point, profile, *, tire_threshold=54):
                 colored = colors[(np.ptp(colors, axis=1) > 55) & (colors.max(axis=1) > 75)]
                 if len(colored) >= max(8, len(colors) * .35):
                     paint = colored
+                else:
+                    # A dark painted arch can have only a few bright
+                    # background pixels. Use its dominant chromatic panel.
+                    arch = image[max(0, int(v-1.25*h)):max(1, int(v-.69*h)),
+                                 max(0, int(u-.45*w)):min(320, int(u+.45*w)+1)].reshape(-1, 3).astype(float)
+                    if len(arch) >= 8:
+                        tone = np.median(arch, axis=0)
+                        consistent = np.max(abs(arch - tone), axis=1) < 15
+                        if 24 <= max(tone) < 80 and np.ptp(tone) >= 15 and consistent.mean() > .7:
+                            paint = arch[consistent]
             if len(paint) >= 8:
                 hubs.append(
                     Hub(
@@ -246,6 +256,29 @@ def sedan_flank_box(hub, pillar, detections, project_box, cameras, rig, semantic
     return body, pillar_box, float(best)
 
 
+def matched_door(a, b, pillar, cameras, rig, semantic):
+    """Confirm that both measured axles bound one painted side in two views."""
+    t = np.linspace(.12, .88, 17)
+    x, z = a.position[:, None] + (b.position - a.position)[:, None] * t
+    heights = np.broadcast_to([[.56], [.76]], (2, len(t)))
+    x, z = np.broadcast_to(x, heights.shape), np.broadcast_to(z, heights.shape)
+    panel = (a.paint + b.paint) / 2
+    samples = []
+    visible = np.ones(heights.shape, dtype=bool)
+    for name in ("front-wide", pillar):
+        image = cv2.resize(cameras[name], (320, 180))
+        colors, inside = sample_planes(image, rig[name], x, heights, z)
+        samples.append(colors.astype(float))
+        visible &= inside
+    labels, _ = sample_planes(semantic["front-wide"], rig["front-wide"], x, heights, z,
+                              interpolation=cv2.INTER_NEAREST)
+    if visible.sum() < 16 or np.mean(np.isin(labels[visible], [13, 14, 15, 16])) < .3:
+        return False
+    wide, side = (colors[visible] for colors in samples)
+    matches = (abs(wide - side).max(axis=1) < 20) & (abs(wide - panel).max(axis=1) < 25)
+    return matches.mean() >= .85 and np.ptp(x[visible][matches]) >= .5 * abs(a.position[0] - b.position[0])
+
+
 def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, semantic=None):
     def in_detection(hub):
         if hub.camera not in boxes:
@@ -256,6 +289,14 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
 
     best = None
     for a, b in combinations(hubs, 2):
+        # A turning sedan can present its whole flank to the wide lens
+        # while the pillar detector clips or misses its bumper. Require a
+        # second optical centre to resolve the same physical wheel.
+        crossing_pillar = None
+        if (profile == CAR and semantic is not None and a.camera == b.camera == "front-wide"
+                and in_detection(a) and in_detection(b)):
+            crossing_pillar = next((h.camera for h in hubs if h.camera.endswith("pillar")
+                                    and (same_rim(a, h) or same_rim(b, h))), None)
         rim_views = set()
         if profile == BUS and a.camera != b.camera and a.camera.startswith("front-") and b.camera.startswith("front-"):
             rim_views = {h.camera for h in hubs
@@ -276,7 +317,7 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
         if profile == CAR:
             # Adjacent passenger cars can fill the same camera. Both actual
             # axles must fall in this vehicle's associated detections.
-            if (not partial_sedan and not (in_detection(a) and in_detection(b))) or len(boxes) < 2:
+            if (not partial_sedan and not (in_detection(a) and in_detection(b))) or (len(boxes) < 2 and not crossing_pillar):
                 continue
         elif not windshield_bus and (
             math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (in_detection(a) or in_detection(b))
@@ -289,6 +330,13 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
         if not profile.wheelbase_range[0] <= wheelbase <= profile.wheelbase_range[1]:
             continue
         axis = delta / wheelbase
+        if crossing_pillar:
+            if abs(axis[0]) < .65:
+                crossing_pillar = None
+                if len(boxes) < 2:
+                    continue
+            elif not matched_door(a, b, crossing_pillar, cameras, rig, semantic):
+                continue
         normal = np.array([axis[1], -axis[0]])
         middle = (a.position + b.position) / 2
         side_a, side_b = (a.mount - middle) @ normal, (b.mount - middle) @ normal
@@ -307,6 +355,10 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
             wheelViews=[a.camera, b.camera],
             view=None,
         )
+        if crossing_pillar:
+            body.update(lengthM=max(4.5, body["lengthM"]), wheelViews=["front-wide", crossing_pillar],
+                        rimConfirmationViews=[crossing_pillar],
+                        source="transverse sedan axles and pillar rim")
         scores = []
         clipped_coverage = []
         loose_roof = False
@@ -351,7 +403,7 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, 
         if partial_bus:
             body.update(source="two axles and continuous bus side in three windshield lenses",
                         rimConfirmationViews=sorted(rim_views))
-        elif not ordinary_fit:
+        elif not ordinary_fit and not (crossing_pillar and min(scores) >= .63 and scores[list(boxes).index("front-wide")] >= .70):
             # A sky-high windshield box may contain the complete car and a
             # hillside. Retain its raw IoU and require positive wheel evidence
             # in the other lenses, plus a separate well-fitting side silhouette.
