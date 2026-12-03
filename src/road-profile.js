@@ -96,7 +96,8 @@ export function prepareRoadProfiles(roads){
       if(branches.length!==2||outbound(branches[0])===outbound(branches[1]))continue;
       if(!stem.road.bridge && branches.some(a=>{
         const right=outbound(a)===(stem.end===1);
-        return a.s.base.left+a.s.base.right!==(right?stem.s.base.right:stem.s.base.left);
+        const through=right?stem.s.base.right:stem.s.base.left;
+        return !through||a.s.base.left+a.s.base.right<through;
       }))continue;
       reserved.add(stem);
       for(const arm of branches){
@@ -177,6 +178,14 @@ export function prepareRoadProfiles(roads){
     if(s.nx*parent.nx+s.nz*parent.nz<0)offsets.reverse();
     const targets=offsets.map(o=>sectionPoint(parent,stem.end,o));
     const stations=targets.length===2?[-branch.half,branch.half]:[-branch.half,branch.lo,branch.hi,branch.half];
+    // Keep the through lanes at full width where a divided road fans out.
+    // Additional curb lanes start at the outer stripe, then open downstream.
+    const through=towardRight?l.right:l.left;
+    if(!stem.road.bridge&&branch.left+branch.right>through){
+      const forward=arm.road.oneway===1;
+      stations.splice(2,0,forward?branch.lo+through*branch.pitch:branch.hi-through*branch.pitch);
+      targets.splice(2,0,targets[forward?2:1]);
+    }
     const reach=Math.min(s.length,35);
     s.forks??=[];
     s.forks[end]={targets,stations,reach,inside:arm.road.oneway===1?-1:1};
