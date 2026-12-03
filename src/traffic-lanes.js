@@ -37,21 +37,25 @@ function inspectLane(a,lane,ahead,near){
     if(other===a||Math.abs(other.y-a.y)>2.7)continue;
     const part=!other.injury?.body&&ahead.find(p=>p.e===other.edge);
     const behind=!part&&!other.injury?.body&&other.edge?.b===a.edge.a&&Math.cos(other.edge.yaw-a.edge.yaw)>.75;
-    const edge=part||behind?other.edge:a.edge;
-    const t=part||behind?other.t:a.t;
+    // An approaching vehicle can be on the reverse of a later bend. Measure
+    // it against our lane at its actual station, using the same road surface.
+    const opposing=!part&&!behind&&!other.injury?.body&&other.edge&&
+      ahead.find(p=>p.e.segment===other.edge.segment&&p.e.forward!==other.edge.forward);
+    const edge=part||behind?other.edge:(opposing?.e??a.edge);
+    const t=part||behind?other.t:(opposing?1-other.t:a.t);
     const nominal=laneOffset(edge,lane??a.lane);
     // Follow the vehicle's physical path while midway through a lane change.
     let offset=nominal;
     if(lane===null)offset=a.kind==='bike'?bikeOffset(edge):nominal+a.offset-laneOffset(a.edge,a.lane);
     const [x,z]=pointAt(edge,t,offset),dx=other.x-x,dz=other.z-z;
     let ux=edge.ux,uz=edge.uz;
-    if(edge.segment.forks||edge.segment.shift){
+    if(opposing||edge.segment.forks||edge.segment.shift){
       const delta=Math.min(.5,1/edge.length);
       const p=pointAt(edge,Math.max(0,t-delta),offset),q=pointAt(edge,Math.min(1,t+delta),offset);
       const d=Math.hypot(q[0]-p[0],q[1]-p[1]);
       if(d>.01){ux=(q[0]-p[0])/d;uz=(q[1]-p[1])/d;}
     }
-    const along=part?part.gap-(1-other.t)*edge.length:
+    const along=part||opposing?(part||opposing).gap-(1-t)*edge.length:
       behind?-a.t*a.edge.length-(1-other.t)*edge.length:dx*ux+dz*uz;
     const side=Math.abs(dx*uz-dz*ux);
     const cos=Math.sin(other.yaw)*ux+Math.cos(other.yaw)*uz,sin=Math.abs(Math.sin(other.yaw)*uz-Math.cos(other.yaw)*ux);
