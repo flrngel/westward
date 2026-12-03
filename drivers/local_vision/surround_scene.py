@@ -13,7 +13,7 @@ from .camera_box import body_line_directions, fit_body, lamp_components, road_he
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, wheel_hubs, CAR
 from .side_clearance import measure_side_wall
-from .windshield_motion import grade_registration
+from .windshield_motion import WINDSHIELDS, approaching_velocity, grade_registration
 
 RIG = {s["id"]: s for s in json.loads((Path(__file__).resolve().parents[2] / "src/rig.json").read_text())}
 HALF_WIDTH, HALF_LENGTH = 0.99, 2.33
@@ -835,11 +835,15 @@ class SurroundScene:
                 velocity = np.zeros(2)
             exposures = self.tracks[tid]["windshield"] if tid in self.tracks else None
             registration = None
-            if group["kind"] in VEHICLES and ("front-main" in group["boxes"] or "front-narrow" in group["boxes"]):
+            if group["kind"] in VEHICLES and any(view in group["boxes"] for view in WINDSHIELDS):
                 if exposures is None:
                     exposures = deque(maxlen=8)
                 exposures.append((time, origin, rotation, group["boxes"]))
                 registration = grade_registration(body, (pos - origin) @ rotation, velocity, exposures, RIG, OPTICS)
+                contact, motion = registration or (pos, velocity)
+                optical = approaching_velocity(body, exposures, motion, RIG, OPTICS)
+                if optical is not None:
+                    registration = (contact, optical)
             self.tracks[tid] = dict(
                 pos=pos,
                 velocity=velocity,
