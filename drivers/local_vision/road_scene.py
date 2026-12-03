@@ -343,6 +343,8 @@ class RoadSurface:
         confidence = np.zeros(XX.shape, np.float32)
         grid = np.zeros(XX.shape, np.uint8)
         texture = np.zeros((*XX.shape, 3), np.uint8)
+        material_scores = np.zeros((2, *XX.shape), np.float32)
+        material_colors = np.zeros((2, *texture.shape), np.uint8)
         for name, (u, v, weight) in self.pixels.items():
             rgb, ids, prob = segments[name]
             semantic = self.semantic[name]
@@ -384,11 +386,28 @@ class RoadSurface:
                 else:
                     roi[~ground] = OCCLUDED
             observation = labels[v, u]
-            score = weight * cv2.resize(prob, (320, 180))[v, u]
+            certainty = cv2.resize(prob, (320, 180))[v, u]
+            score = weight * certainty
+            # A telephoto pixel has finer spatial resolution, but its crop
+            # can exclude the curbs that distinguish asphalt from sidewalk.
+            # Compare class evidence from overlapping views of the same patch.
+            bounded = certainty.clip(.5, .99)
+            odds = np.log(bounded / (1 - bounded))
+            evidence = np.minimum(1, np.sqrt(weight)) * odds
+            sampled_rgb = rgb[v, u]
+            for k, material in enumerate((ROAD, WALK)):
+                stronger = (observation == material) & (evidence > material_scores[k])
+                material_scores[k, stronger] = evidence[stronger]
+                material_colors[k, stronger] = sampled_rgb[stronger]
             valid = (observation != UNKNOWN) & (score > confidence)
             grid[valid] = observation[valid]
-            texture[valid] = rgb[v[valid], u[valid]]
+            texture[valid] = sampled_rgb[valid]
             confidence[valid] = score[valid]
+        same_patch = np.max(np.abs(material_colors[0].astype(np.int16) - material_colors[1]), axis=2) <= 18
+        disputed = same_patch & (material_scores.min(axis=0) > 0)
+        advantage = material_scores[0] - material_scores[1]
+        grid[disputed & (grid == WALK) & (advantage > 1)] = ROAD
+        grid[disputed & (grid == ROAD) & (advantage < -1)] = WALK
         refine_wide_roofs(self.boxes, self.semantic)
         grid[(np.abs(XX) < 1.0) & (np.abs(ZZ) < 2.35)] = UNKNOWN
         refine_curb(grid, texture)

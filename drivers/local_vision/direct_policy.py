@@ -291,9 +291,12 @@ class SensorPolicy:
         if "approach_junction" in allowed:
             remaining = max(0.0, scene["stopPositionM"] - 3.0)
             if scene.get("yieldForLeftTurn"):
-                criteria["approach_junction"] = f"Advance to the waiting position {remaining:.1f} m ahead."
-                query["maneuver"]["instructions"] += (
-                    " Opposing traffic has priority. Wait in the approach lane until a gap allows the whole left turn."
+                criteria["approach_junction"] = f"Drive the clear {remaining:.1f} m up to the waiting position."
+                criteria["yield"] = "Brake at the current position if the approach itself is blocked or the wait point is reached."
+                query["maneuver"]["instructions"] = (
+                    "Choose where to wait for oncoming traffic. The offered approach ends before the turn. "
+                    "When the waiting position is still ahead and the approach is clear, advance to it. "
+                    "Enter the turn only after the opposing lanes clear."
                 )
             else:
                 criteria["approach_junction"] = f"Advance to the near curb {remaining:.1f} m ahead and wait outside."
