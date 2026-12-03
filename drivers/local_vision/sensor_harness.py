@@ -301,7 +301,10 @@ class SensorHarness:
                         divider = []
                         if not junction or abs(junction["distanceM"]) > 23:
                             boundaries = self.vectors["boundaries"]
-                            lane = lane_corridor(self.ground, self.route, bus["wheelSpeedMps"], boundaries)
+                            lane = lane_corridor(
+                                self.ground, self.route, bus["wheelSpeedMps"], boundaries,
+                                lane_options=self.vectors.get("laneOptions", []),
+                            )
                             divider = opposing_divider(lane, boundaries)
                     if across_divider(matched, bus["wheelSpeedMps"], divider):
                         # The tangent shoots across the median on a bend. This

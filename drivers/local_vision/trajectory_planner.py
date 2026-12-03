@@ -375,8 +375,8 @@ class TrajectoryPlanner:
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
-        lane = lane_corridor(grid, route, speed, vectors["boundaries"])
         options = vectors.get("laneOptions", [])
+        lane = lane_corridor(grid, route, speed, vectors["boundaries"], lane_options=options)
         bias = lane_offset(options, self.lane_side, 6)
         if bias is None:
             self.lane_side, bias = 0, 0.0

@@ -472,7 +472,7 @@ def mark_crossings(grid, direction):
     return crosswalk
 
 
-def lane_corridor(grid, route, speed, boundaries=(), offset=0.0):
+def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()):
     """Fuse the pre-trip lane path with measured paint or curb on each cross-section."""
     s0 = route.station
     lane = []
@@ -489,6 +489,7 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0):
         x, z = dx * c - dz * s, dx * s + dz * c
         row = grid[min(len(Z) - 1, max(0, round(111.5 - z / CELL)))]
         sides = []
+        median_slope = None
         for sign in (-1, 1):
             dist = (X - x) * sign
             registered = []
@@ -499,11 +500,16 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0):
                 if min(az, bz) <= z <= max(az, bz) and abs(bz - az) > abs(bx - ax):
                     side = ax + (bx - ax) * (z - az) / (bz - az)
                     if 0.75 < (side - x) * sign < 2.6:
-                        registered.append(side)
+                        registered.append((side, line))
             if registered:
-                sides.append(
-                    (min(registered, key=lambda v: abs(v - x - sign * 1.7)), "registered boundary")
-                )
+                side, line = min(registered, key=lambda item: abs(item[0] - x - sign * 1.7))
+                sides.append((side, "registered boundary"))
+                if sign == -1 and line["kind"] == "median" and len(line["evidence"]) >= 2:
+                    (ax, az), (bx, bz) = line["points"]
+                    slope = (bx - ax) / (bz - az)
+                    nearby_paint = min(abs(pz - z) for _, pz in line["evidence"])
+                    if abs(bz - az) >= 1.5 and abs(slope) <= 0.5 and nearby_paint <= 2:
+                        median_slope = slope
                 continue
             idx = np.flatnonzero((dist > 0.65) & (dist < 3.1) & np.isin(row, [WHITE, YELLOW, WALK]))
             if idx.size:
@@ -513,6 +519,18 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0):
                 sides.append((x + sign * 1.7, "route prior"))
         observed = all(k != "route prior" for _, k in sides) and 2.5 <= sides[1][0] - sides[0][0] <= 4.7
         center = x + (np.clip((sides[0][0] + sides[1][0]) / 2 - x, -0.45, 0.45) if observed else 0)
+        if median_slope is not None and not offset and sides[1][1] == "route prior":
+            # The right stripe can disappear under traffic. A registered
+            # yellow divider still locates a single mapped lane on a bend.
+            section = next((
+                p for p in lane_options if p["range"][0] - 0.01 <= ahead <= p["range"][1] + 0.01
+            ), None)
+            if section and not section["shifts"]:
+                width = section["pitch"] * math.hypot(1, median_slope)
+                measured = sides[0][0] + width / 2
+                if abs(measured - x) <= 0.8:
+                    center = measured
+                    sides[1] = (sides[0][0] + width, "mapped width from median")
         lane.append(
             [round(float(v), 2) for v in (center, z, sides[0][0], sides[1][0])] + [sides[0][1], sides[1][1]]
         )
