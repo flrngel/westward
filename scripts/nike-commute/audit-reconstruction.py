@@ -31,12 +31,13 @@ def compare(scene, reference):
         return abs(x) < 11 and -2 < z < 25
 
     actual = [a for a in reference["actors"] if a["kind"] in ("car", "van", "bus") and nearby(a)]
-    predicted = [
-        a["footprint"]
+    tracked = [
+        a
         for a in scene["actors"]
         if a["kind"] in ("car", "truck", "bus") and nearby(a["footprint"])
     ]
-    centers, angles = [], []
+    predicted = [a["footprint"] for a in tracked]
+    centers, angles, forecasts = [], [], {}
     if actual and predicted:
         distances = np.asarray([[math.dist(a["center"], p["center"]) for p in predicted] for a in actual])
         # Penalize out-of-range pairings before matching, so an in-range
@@ -46,6 +47,13 @@ def compare(scene, reference):
             if distances[row, col] > 3:
                 continue
             centers.append(float(distances[row, col]))
+            actor, truth = tracked[col], actual[row]
+            if truth.get("actorId") is not None and len(actor.get("forecast", [])) >= 2:
+                # The trajectory is a displacement of the visible contact. Apply
+                # it to the fitted body centre when scoring the physical car.
+                forecasts[truth["actorId"]] = [
+                    c + future - at for c, future, at in zip(predicted[col]["center"], actor["forecast"][1], actor["at"])
+                ]
             axis = predicted[col]["axisDeg"]
             if axis is not None:
                 angles.append(abs((actual[row]["axisDeg"] - axis + 90) % 180 - 90))
@@ -58,7 +66,24 @@ def compare(scene, reference):
         angles,
         int((observed & real).sum()),
         int((observed | real).sum()),
+        forecasts,
     )
+
+
+def forecast_errors(forecasts, origin, reference):
+    """Compare 2 s body positions in the coordinate frame of the original exposure."""
+    current = reference["observerPose"]
+    sine, cosine = math.sin(current["yawRad"]), math.cos(current["yawRad"])
+    old_sine, old_cosine = math.sin(origin["yawRad"]), math.cos(origin["yawRad"])
+    for actor in reference["actors"]:
+        prediction = forecasts.get(actor["actorId"])
+        if prediction is None:
+            continue
+        right, forward = actor["center"]
+        dx = current["x"] - origin["x"] - cosine * right + sine * forward
+        dz = current["z"] - origin["z"] + sine * right + cosine * forward
+        future = [old_sine * dz - old_cosine * dx, old_sine * dx + old_cosine * dz]
+        yield abs(prediction[0] - future[0]), math.dist(prediction, future)
 
 
 def ratio(a, b):
@@ -111,6 +136,9 @@ def audit(path):
     surface_samples = history_samples = 0
     aspects = Counter()
     head_error_sum = paired_heads = 0
+    pending = {}
+    forecast_count = 0
+    lateral_error = position_error = 0.0
     for line in path.open():
         row = json.loads(line)
         reference = row.get("operatorReference")
@@ -118,7 +146,17 @@ def audit(path):
             continue
         if reference["frame"] != row["observationFrame"]:
             raise ValueError("Camera estimate and simulator reference have different exposure frames")
-        n, p, distances, headings, overlap, area = compare(row["roadScene"], reference)
+        n, p, distances, headings, overlap, area, forecasts = compare(row["roadScene"], reference)
+        frame = reference["frame"]
+        if "observerPose" in reference:
+            if frame in pending:
+                targets, pose = pending[frame]
+                for lateral, distance in forecast_errors(targets, pose, reference):
+                    lateral_error += lateral
+                    position_error += distance
+                    forecast_count += 1
+            pending = {end: data for end, data in pending.items() if end > frame}
+            pending[frame + 120] = (forecasts, reference["observerPose"])
         signal = signal_sample(row["roadScene"], reference)
         if signal:
             actual, observed, error = signal
@@ -169,6 +207,11 @@ def audit(path):
         precision=ratio(matches, estimates),
         recall=ratio(matches, truth),
         meanMatchedCentreErrorM=ratio(distance_sum, matches),
+        twoSecondVehicleForecast=dict(
+            matchedEndpoints=forecast_count,
+            meanAbsoluteLateralErrorM=ratio(lateral_error, forecast_count),
+            meanPositionErrorM=ratio(position_error, forecast_count),
+        ),
         matchedWithHeading=known,
         meanUnsignedAxisErrorDeg=ratio(heading_sum, known),
     )
