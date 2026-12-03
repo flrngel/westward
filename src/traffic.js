@@ -327,13 +327,31 @@ function blockedTurnExit(a,approach,exit,near){
   const body=vehicleFootprint(a.kind);
   const clear=roadWidth(approach.road)/2+body.length+stoppedQueueGap;
   return near.some(b=>{
-    if(!b.edge||b.injury?.body||Math.cos(b.yaw-exit.yaw)<.78)return false;
-    const dx=b.x-x,dz=b.z-z;
-    const along=dx*exit.ux+dz*exit.uz,side=Math.abs(dx*exit.uz-dz*exit.ux);
+    if(!b.edge||b.injury?.body)return false;
     const other=vehicleFootprint(b.kind??'ego');
     if(!other)return false;
+    // The front axle can enter the exit before the turning body lines up.
+    if(b.edge===exit&&b.lane===lane&&b.t*exit.length-other.length/2<clear)return true;
+    if(Math.cos(b.yaw-exit.yaw)<.78)return false;
+    const dx=b.x-x,dz=b.z-z;
+    const along=dx*exit.ux+dz*exit.uz,side=Math.abs(dx*exit.uz-dz*exit.ux);
     const overlap=(body.width+other.width)/2+.15;
     return side<overlap&&along>=0&&along-other.length/2<clear;
+  });
+}
+function opposingRightTurn(a,approach,exit,near){
+  if(!isMotor(a)||!exit||wrap(exit.yaw-approach.yaw)<=.35)return false;
+  const target=nearestLane(entryLanes(exit,a.kind),a.lane);
+  return near.some(b=>{
+    const e=b.edge;
+    if(!e||!isMotor(b)||b.injury?.body||e.b!==approach.b||b.plan?.[0]!==exit)return false;
+    if(Math.cos(e.yaw-approach.yaw)>-.75||wrap(exit.yaw-e.yaw)>=-.35||
+      nearestLane(entryLanes(exit,b.kind),b.lane)!==target)return false;
+    // Both approaches can be stopped for the same through traffic. When
+    // it clears, the left turn yields to the opposing right into its lane.
+    const sine=Math.abs(e.ux*exit.uz-e.uz*exit.ux);
+    const toCurb=roadWidth(exit.road)/2/Math.max(.3,sine)+halfLength[b.kind]+2;
+    return (1-b.t)*e.length<=toCurb+Math.max(0,b.speed)*3;
   });
 }
 function continuesThrough(edge){
@@ -383,6 +401,7 @@ function priorityGap(a,approach,gap,near,exit){
     setbacks.set(laneKey,Math.max(...required));
   }
   const hold=gap-setbacks.get(laneKey);
+  if(hold>=-.5&&opposingRightTurn(a,approach,exit,near))return Math.max(0,hold);
   for(const {arm,half,setback} of arms){
     // A rider's center can enter the intersection before their turning arc
     // reaches the far shoulder. A through car's rear still occupies that arc.
