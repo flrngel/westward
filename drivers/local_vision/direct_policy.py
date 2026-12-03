@@ -351,7 +351,7 @@ class SensorPolicy:
         if choice == "back_off" or shifting or (choice == "yield" and abs(speed) < 0.1):
             steer = 0.0
         else:
-            steer = requested_rack(path, speed) / STEERING_LOCK_DEG
+            steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
         uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
         acceleration = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.20 * (abs(target) - abs(speed))))
         if choice == "yield":

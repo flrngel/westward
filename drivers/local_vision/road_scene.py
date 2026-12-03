@@ -479,12 +479,13 @@ def mark_crossings(grid, direction):
     return crosswalk
 
 
-def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()):
+def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=(),
+                  stations=(0, 3, 6, 9, 12, 16, 20, 25, 30)):
     """Fuse the pre-trip lane path with measured paint or curb on each cross-section."""
     s0 = route.station
     lane = []
-    for ahead in (0, 3, 6, 9, 12, 16, 20, 25, 30):
-        station = min(route.path[-1, 0], s0 + ahead)
+    for ahead in stations:
+        station = max(0.0, min(route.path[-1, 0], s0 + ahead))
         dx, dz = route.point(station) - [route.x, route.z]
         if offset:
             tangent = route.point(station + 1) - route.point(station - 1)

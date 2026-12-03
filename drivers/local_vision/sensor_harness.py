@@ -96,6 +96,7 @@ class RouteEstimate:
             else:
                 self.turns.append((station, angle, station))
         self.turn_stations = [t[0] for t in self.turns]
+        self.sharp_turns = [t for t in self.turns if abs(t[1]) >= 70]
         self.x = self.z = self.heading = self.side = self.station = 0.0
 
     def integrate(self, bus):

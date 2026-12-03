@@ -390,6 +390,12 @@ class TrajectoryPlanner:
         if abs(route_center + bias) < 0.55:
             self.change_from = None
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
+        apex_ahead = next((start - route.station for start, _, end in route.sharp_turns
+                           if start - 18 <= route.station <= end + 6), None)
+        turn_lane = None
+        if apex_ahead is not None:
+            turn_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias, options,
+                                      stations=(-2, 0, 2, 4, 6, 8, 10, 12, 15, 20, 25))
         lane_end = route.lane_end_ahead(self.lane_side) if self.lane_side else None
         # Use the street's travel speed so a slowdown in a queue does not
         # make the upcoming merge disappear from the driver's preview.
@@ -640,6 +646,10 @@ class TrajectoryPlanner:
             rolling_start = not reverse and not shifting_lane and abs(speed) <= 1.5
             pose = (0.0, 0.0, 0.0, vehicle["rackDeg"])
             preview = [[round(lateral(z), 2), z] for z in (0, 2, 4, 6, 9, 12, 16, 20, 25, 30)]
+            turning = turn_lane is not None and not (reverse or shifting_lane or offset or straight_creep or name == "clear_rear")
+            if turning:
+                preview = [[x, z] for x, z, *_ in turn_lane]
+                target = min(target, 3.4)
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
@@ -657,10 +667,10 @@ class TrajectoryPlanner:
                     vnew = v + dt * accel
                 distance = (v + vnew) * dt / 2
                 d += distance
-                if rolling_start:
+                if rolling_start or turning:
                     # The lane line is a steering target. The first tyre movement
                     # starts at the observed car, including its current wheel angle.
-                    pose = roll_forward(pose, preview, v, distance, dt)
+                    pose = roll_forward(pose, preview, v, distance, dt, apex_ahead=apex_ahead if turning else None)
                     x, z, heading, _ = pose
                 else:
                     z = -min(reverse_room, d) if reverse else d
@@ -696,6 +706,10 @@ class TrajectoryPlanner:
                               "occupied junction" if junction_first else
                               "occupied crosswalk" if crossing_first else "brake before stop line")
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
+                if turning:
+                    sn, cs = math.sin(heading), math.cos(heading)
+                    samples = [cell_at(grid, x + 2.33*sn + w*cs, z + 2.33*cs - w*sn)
+                               for w in (-0.88, 0, 0.88)]
                 if walls and nose >= 2.8 and any(cell not in GROUND for cell in samples):
                     reason = reason or "pavement beside wall unverified"
                 if name == "keep_right":
@@ -773,6 +787,8 @@ class TrajectoryPlanner:
                 # near lane surface ahead, outside the vehicle's camera blind area.
                 if not reverse and not reason:
                     support = [cell_at(grid, lateral(z), z) in GROUND for z in (4, 5, 6, 7, 8)]
+                    if turning:
+                        support = [cell_at(grid, px, pz) in GROUND for px, pz in preview[3:6]]
                     if sum(support) < 2 and (target > 1.25 or name != "creep"):
                         reason = "insufficient visible road"
                     if not any(support):
@@ -842,6 +858,7 @@ class TrajectoryPlanner:
                     targetMps=round(target, 2),
                     **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
+                    **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
             )
