@@ -444,12 +444,20 @@ function crossingStillOccupied(line,near,driver,ahead,index){
   let paths;
   return near.some(b=>{
     const edge=b.edge;
-    if(!edge||b.injury?.body||b.speed>2.2)return false;
+    if(!edge||b.injury?.body)return false;
+    const other=edge.signalApproach;
+    const committed=other?.control===control&&(edge!==other.edge||b.t>other.t);
+    // When the bar is upstream on a separate OSM edge, a driver can still
+    // be approaching the merge after its signal has changed. Give it the
+    // receiving space before releasing the newly green, converging arm.
+    if(committed&&other.entry.b===approach.b&&other.entry.a!==approach.a&&
+       other.entry.ux*approach.ux+other.entry.uz*approach.uz>.5)return true;
+    if(b.speed>2.2)return false;
     const alignment=Math.sin(b.yaw)*approach.ux+Math.cos(b.yaw)*approach.uz;
     if(Math.abs(alignment)>.83)return false;
     const internal=edge.a.controller===control?
       edge.b.controller===control||b.t*edge.length<(halfLength[b.kind]??2.33):
-      edge.light?.control===control&&b.t>edge.light.t;
+      committed;
     if(!internal)return false;
     // Linked junctions can share a phase. A queue on a different arm only
     // holds this green if it occupies the driver's actual route through it.

@@ -35,18 +35,37 @@ function trace(start,limit,accept){
 function stageFor(axes,edge){
   return axes.reduce((best,axis,i)=>Math.abs(dot(edge,axis))>Math.abs(dot(edge,axes[best]))?i:best,0);
 }
+// Parallel headings can belong to separate approaches that converge at the
+// same node. Releasing both queues together can trap their noses upstream of
+// the node, even when their final lane numbers differ.
+function converging(a,b){
+  return a.b===b.b&&a.a!==b.a&&dot(a,b)>.5;
+}
+function entryStages(entries,axes){
+  const stage=new Map(entries.map(e=>[e,stageFor(axes,e)]));
+  const assigned=[];
+  for(const e of [...entries].sort((a,b)=>Number(a.road.kind.endsWith('_link'))-Number(b.road.kind.endsWith('_link')))){
+    if(assigned.some(other=>stage.get(other)===stage.get(e)&&converging(other,e))){
+      stage.set(e,axes.length);axes.push(e);
+    }
+    assigned.push(e);
+  }
+  return stage;
+}
 function makeLine(entry,setback,group,stage){
   let edge=entry;
+  const approach=[entry];
   // Keep the bar in front of the crossing even when OSM splits the approach
   // into pieces shorter than the setback.
   while(setback>edge.length){
     const prev=edge.a.in.filter(e=>e.a!==edge.b&&dot(e,edge)>.82&&!group.has(e.a));
     if(edge.a.isJunction||prev.length!==1)break;
-    setback-=edge.length;edge=prev[0];
+    setback-=edge.length;edge=prev[0];approach.push(edge);
   }
   const t=Math.max(0,1-setback/edge.length);
   const line={edge,t,stage,entry};
   edge.light=line;
+  for(const piece of approach)piece.signalApproach=line;
   (edge.segment.stopBars??=[]).push(line);
   return line;
 }
@@ -89,11 +108,12 @@ export function installSignals(net,marks){
     const axes=[];
     entries.sort((a,b)=>laneCount(b)-laneCount(a)||a.a.id-b.a.id);
     for(const e of entries)if(!axes.some(axis=>Math.abs(dot(e,axis))>.84))axes.push(e);
+    const stages=entryStages(entries,axes);
     const first=entries[0].b;
     const control={offset:Math.abs(Math.round(first.x/6)+Math.round(first.z/7))%59,count:Math.max(2,axes.length),axes};
     for(const n of group){n.signal=true;n.controller=control;}
     for(const entry of entries){
-      const stage=stageFor(axes,entry);
+      const stage=stages.get(entry);
       const trim=entry.segment.trim[entry.forward?1:0];
       let setback=entry.b.isJunction?Math.max(3,Math.min(22,trim)+.7):.8;
       // The leading corner of an angled zebra can reach upstream of its map node.
@@ -120,7 +140,10 @@ export function installSignals(net,marks){
   }
   for(const m of marks){
     const c=m.edge.b.controller;
-    if(c){m.signalized=true;m.control=c;m.stage=stageFor(c.axes,m.edge);}
+    if(c){
+      const line=m.edge.signalApproach;
+      m.signalized=true;m.control=c;m.stage=line?.control===c?line.stage:stageFor(c.axes,m.edge);
+    }
   }
 }
 function clock(control,time){
