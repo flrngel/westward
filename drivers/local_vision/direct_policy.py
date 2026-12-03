@@ -290,11 +290,17 @@ class SensorPolicy:
             )
         if "approach_junction" in allowed:
             remaining = max(0.0, scene["stopPositionM"] - 3.0)
-            criteria["approach_junction"] = f"Advance to the near curb {remaining:.1f} m ahead and wait outside."
-            query["maneuver"]["instructions"] += (
-                " A stopped vehicle occupies your path through the intersection. Keep the junction clear "
-                "until there is space for your whole vehicle beyond it."
-            )
+            if scene.get("yieldForLeftTurn"):
+                criteria["approach_junction"] = f"Advance to the waiting position {remaining:.1f} m ahead."
+                query["maneuver"]["instructions"] += (
+                    " Opposing traffic has priority. Wait in the approach lane until a gap allows the whole left turn."
+                )
+            else:
+                criteria["approach_junction"] = f"Advance to the near curb {remaining:.1f} m ahead and wait outside."
+                query["maneuver"]["instructions"] += (
+                    " A stopped vehicle occupies your path through the intersection. Keep the junction clear "
+                    "until there is space for your whole vehicle beyond it."
+                )
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
             merge = "change_" + side

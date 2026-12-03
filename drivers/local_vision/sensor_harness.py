@@ -104,7 +104,12 @@ class RouteEstimate:
             else:
                 self.turns.append((station, angle, station))
         self.turn_stations = [t[0] for t in self.turns]
-        self.sharp_turns = [t for t in self.turns if abs(t[1]) >= 70]
+        # An oblique intersection can turn across the windshield even when
+        # the smoothed nine-metre map samples report less than a right angle.
+        self.sharp_turns = [
+            t for t in self.turns if abs(t[1]) >= 70 or
+            (abs(t[1]) >= 45 and any(abs(station-t[0]) <= 8 for station in self.junction_stations))
+        ]
         self.x = self.z = self.heading = self.side = self.station = 0.0
         self.map_dx = self.map_dz = 0.0
 

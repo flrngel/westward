@@ -161,6 +161,46 @@ def occupied_junction(junction, lane, actors, pitch):
     return None
 
 
+def left_turn_gap(junction, turn, street, actors, pitch, speed):
+    """Estimate whether opposing traffic will occupy the turn before our rear clears it."""
+    if not junction or not turn or turn["angleDeg"] > -45 or abs(turn["distanceM"]-junction["distanceM"]) > 8:
+        return None
+    for arm in junction["arms"]:
+        if arm["street"] != street or not arm["inLanes"]:
+            continue
+        direction = np.subtract(arm["end"], arm["start"], dtype=float)
+        direction /= max(0.01, np.linalg.norm(direction))
+        ux, uz = direction
+        if uz < 0.75:
+            continue
+        cz = arm["start"][1]
+        # With a permissive left, wait with straight wheels before the
+        # turning arc. Once committed the ordinary swept checks still apply.
+        wait_line = cz - 4.5
+        if wait_line < 1.8:
+            continue
+        clear_time = 1.1 + (arm["inLanes"]*pitch + 4.65) / max(3.0, min(6.0, speed + 1))
+        for a in actors:
+            if a["kind"] not in ("car", "truck", "bus", "bicycle", "motorcycle") or a["ageS"] > .3:
+                continue
+            x, z = np.subtract(a["at"], arm["start"])
+            side, along = x*uz - z*ux, x*ux + z*uz
+            if not -arm["inLanes"]*pitch-.3 < side < .25:
+                continue
+            nose = a["footprint"]["lengthM"]*.5
+            if along < -nose or along > 60:
+                continue
+            motion = np.subtract(a["forecast"][0], a["at"]) if a["forecast"] else (0., 0.)
+            closing = -float(direction @ motion)
+            # An approaching car close to the crossing can traverse it
+            # during our turn before a reliable optical velocity is available.
+            if a["stationaryObservedS"] < 1.0 and along < 14:
+                closing = max(closing, 3.0)
+            if along <= nose+2.0 or (closing > .65 and along-nose <= closing*clear_time):
+                return wait_line
+    return None
+
+
 def meeting_clearance(actor, path):
     """Verify the passing margin beside a directly observed, oncoming vehicle."""
     shape = actor["footprint"]
@@ -349,6 +389,7 @@ class TrajectoryPlanner:
         self.passage_since = None
         self.last_passage = -1000.0
         self.paint_anchor = None
+        self.left_yield = None
 
     def state(self):
         return dict(
@@ -364,6 +405,7 @@ class TrajectoryPlanner:
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
             **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
+            **({"leftYield": self.left_yield} if self.left_yield else {}),
         )
 
     def restore(self, data):
@@ -376,6 +418,7 @@ class TrajectoryPlanner:
         self.last_retreat = data["lastRetreat"]
         self.last_retreat_station = data.get("lastRetreatStation")
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
+        self.left_yield = data.get("leftYield")
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
         self.paint_anchor = data.get("paintAnchor")
@@ -461,6 +504,16 @@ class TrajectoryPlanner:
             stop_line = crossing_line
         pitch = next((p["pitch"] for p in options if p["range"][0] <= 0 <= p["range"][1]), 3.2)
         junction_line = occupied_junction(intersection, travel_lane, actors, pitch)
+        wait_line = left_turn_gap(intersection, nav["nextTurn"], nav["street"], actors, pitch, speed)
+        if wait_line is not None:
+            self.left_yield = (now, route.station + wait_line)
+        elif self.left_yield and now-self.left_yield[0] < 1.0:
+            wait_line = self.left_yield[1] - route.station
+        else:
+            self.left_yield = None
+        left_first = wait_line is not None and (junction_line is None or wait_line < junction_line)
+        if left_first:
+            junction_line = wait_line
         junction_first = junction_line is not None and (stop_line is None or junction_line < stop_line)
         if junction_first:
             stop_line = junction_line
@@ -481,6 +534,7 @@ class TrajectoryPlanner:
             if signal_cap <= safe:
                 safe = signal_cap
                 rule = (
+                    "wait for opposing traffic before turning left" if junction_first and left_first else
                     "keep blocked junction clear" if junction_first else
                     "yield at crosswalk" if crossing_first else "stop at " + light["aspect"] + " signal"
                     if light["associated"]
@@ -963,6 +1017,7 @@ class TrajectoryPlanner:
             crosswalk=crossing,
             signal=light,
             stopPositionM=stop_line,
+            **({"yieldForLeftTurn": True} if junction_first and left_first else {}),
             **({"laneEndAheadM": round(lane_end, 1)} if lane_end is not None else {}),
             actors=actors,
             rule=rule,
