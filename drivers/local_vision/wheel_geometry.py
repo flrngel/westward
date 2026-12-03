@@ -143,7 +143,37 @@ def continuous_bus_flank(a, b, cameras, rig):
     return False
 
 
-def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None):
+def corroborated_wheels(a, b, axis, pillar, cameras, rig, semantic):
+    """Verify each wheel's bright hub and dark tire in a second calibrated view."""
+    angles = np.linspace(0, 2 * math.pi, 16, endpoint=False)
+    radii = CAR.hub_height * np.array([[0.25], [0.82]])
+    along = radii * np.cos(angles)
+    heights = CAR.hub_height + radii * np.sin(angles)
+    for wheel in (a, b):
+        second = pillar if wheel.camera == "front-wide" else "front-wide"
+        image = cv2.resize(cameras[second], (320, 180))
+        x = wheel.position[0] + axis[0] * along
+        z = wheel.position[1] + axis[1] * along
+        pixels, visible = sample_planes(image, rig[second], x, heights, z)
+        if min(visible.sum(axis=1)) < 8:
+            return False
+        rim = pixels[0, visible[0]].astype(float)
+        tire = pixels[1, visible[1]].mean(axis=1)
+        if np.mean(np.max(abs(rim - wheel.color), axis=1) < 40) < 0.75 or np.mean(tire < 62) < 0.65:
+            return False
+    # Axles on two queued cars can have the same paint. Check that vehicle
+    # pixels fill the side panel between the wheels in the wide lens.
+    t = np.linspace(0.12, 0.88, 17)
+    x, z = a.position[:, None] * (1 - t) + b.position[:, None] * t
+    motor = (np.isin(semantic["front-wide"], [13, 14, 15, 16]) * 255).astype(np.uint8)
+    for height in (0.56, 0.76):
+        values, visible = sample_planes(motor, rig["front-wide"], x[None], np.full((1, len(t)), height), z[None])
+        if not np.all(visible) or np.min(values) < 160:
+            return False
+    return True
+
+
+def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None, semantic=None):
     def in_detection(hub):
         if hub.camera not in boxes:
             return False
@@ -158,10 +188,17 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None):
             and a.camera.startswith("front-") and b.camera.startswith("front-")
             and in_detection(a) and in_detection(b) and len(boxes) >= 3
         )
+        pillar = next((view for view in boxes if view.endswith("pillar")), None)
+        partial_sedan = (
+            profile == CAR and cameras is not None and semantic is not None and pillar
+            and a.camera != b.camera and "front-wide" in (a.camera, b.camera)
+            and a.camera.startswith("front-") and b.camera.startswith("front-")
+            and "front-wide" in boxes and (in_detection(a) or in_detection(b))
+        )
         if profile == CAR:
             # Adjacent passenger cars can fill the same camera. Both actual
             # axles must fall in this vehicle's associated detections.
-            if not (in_detection(a) and in_detection(b)) or len(boxes) < 2:
+            if (not partial_sedan and not (in_detection(a) and in_detection(b))) or len(boxes) < 2:
                 continue
         elif not windshield_bus and (
             math.cos(a.yaw - b.yaw) > math.cos(math.radians(55)) or not (in_detection(a) or in_detection(b))
@@ -194,6 +231,7 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None):
         )
         scores = []
         clipped_coverage = []
+        loose_roof = False
         for camera, ((x, y, w, h), _) in boxes.items():
             rect = project_box(body, camera)
             if rect is None:
@@ -205,6 +243,11 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None):
             scores.append(
                 shared / max(1, (right - left) * (bottom - top) + w * h - shared)
             )
+            if (partial_sedan and camera == "front-wide" and top - y > 0.35 * h
+                    and abs(bottom - y - h) < 7 and abs(x - left) + abs(x + w - right) < max(17, 0.13 * w)):
+                upper = semantic[camera][max(0, math.ceil(y)):max(0, math.floor(top) - 2),
+                                         max(0, math.ceil(left)):min(320, math.floor(right))]
+                loose_roof = upper.size > 80 and np.mean(upper == 10) > 0.45
             if min(x, 320-x-w, 180-y-h) <= 5:
                 clipped_coverage.append(shared / (w*h))
         # A bumper outside the image gives only a lower bound on extent.
@@ -214,12 +257,23 @@ def axle_body(hubs, boxes, project_box, profile=BUS, *, cameras=None, rig=None):
                        and len(clipped_coverage) == len(boxes) and min(clipped_coverage) >= .95)
         if windshield_bus and (len(scores) != len(boxes) or min(scores) < 0.85 or not continuous_bus_flank(a, b, cameras, rig)):
             continue
-        if (
-            len(scores) == len(boxes)
-            and min(scores) >= (0.65 if clipped_car else 0.68 if profile == CAR else 0.77)
+        if len(scores) != len(boxes):
+            continue
+        ordinary_fit = (
+            min(scores) >= (0.65 if clipped_car else 0.68 if profile == CAR else 0.77)
             and (profile != CAR or clipped_car or max(scores) >= 0.80)
-            and (best is None or min(scores) > best["worstViewIoU"])
-        ):
+            and (profile != CAR or (in_detection(a) and in_detection(b)))
+        )
+        if not ordinary_fit:
+            # A sky-high windshield box may contain the complete car and a
+            # hillside. Retain its raw IoU and require positive wheel evidence
+            # in the other lenses, plus a separate well-fitting side silhouette.
+            if (not loose_roof or min(v for name, v in zip(boxes, scores) if name != "front-wide") < 0.74
+                    or not corroborated_wheels(a, b, axis, pillar, cameras, rig, semantic)):
+                continue
+            body["source"] = "wheel hubs confirmed in windshield and pillar cameras"
+            body["rimConfirmationViews"] = sorted({a.camera, b.camera, pillar})
+        if best is None or min(scores) > best["worstViewIoU"]:
             best = dict(
                 body,
                 cameraCount=len(scores),

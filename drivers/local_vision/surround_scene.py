@@ -611,14 +611,14 @@ class SurroundScene:
                     return measured
             arguments = (kind, point, boxes, RIG, semantic, road_heading(point, roadbeds), lamps, directions)
             body = fit_body(*arguments)
-            if (kind == "car" and body and np.linalg.norm(point) < 12 and len(boxes) >= 2
+            if (kind == "car" and np.linalg.norm(point) < 12 and len(boxes) >= 2
                     and any(name.startswith("front-") and (x < 3 or x+w > 317) and h > 30
                             for name, ((x, y, w, h), _) in boxes.items())):
                 # A clipped front bumper and its wider side profile can also
                 # fit a transverse cuboid. The two visible axles resolve it.
                 if car_hubs is None:
                     car_hubs = wheel_hubs(cameras, RIG, ground_point, CAR)
-                measured = axle_body(car_hubs, boxes, body_image_box, CAR)
+                measured = axle_body(car_hubs, boxes, body_image_box, CAR, cameras=cameras, rig=RIG, semantic=semantic)
                 if measured:
                     return measured
             if (not semantic or len(boxes) < 3 or np.linalg.norm(point) > 12
