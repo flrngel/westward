@@ -535,28 +535,63 @@ export function drive(sim,a,dt){
 // Offset lane centrelines at a shallow fork can meet several metres beyond
 // the map node. Steering at the start of the new way would swing into the
 // opposite lane first. Join the actual lane tangents inside the fork.
-function forkConnection(entry,offset,exit,lane){
+function forkConnection(entry,offset,exit,targetOffset,bicycle=false){
   if(!entry.b.isJunction)return null;
   const start=pointAt(entry,1,offset),prior=pointAt(entry,Math.max(0,1-1/entry.length),offset);
-  const targetOffset=laneOffset(exit,lane),node=pointAt(exit,0,targetOffset);
+  const node=pointAt(exit,0,targetOffset);
   if(Math.hypot(node[0]-start[0],node[1]-start[1])<.5)return null;
   const next=pointAt(exit,Math.min(1,1/exit.length),targetOffset);
   const ax=start[0]-prior[0],az=start[1]-prior[1],bx=next[0]-node[0],bz=next[1]-node[1];
   const lengths=Math.hypot(ax,az)*Math.hypot(bx,bz),cross=ax*bz-az*bx;
-  if(lengths<.01||Math.abs(cross)<.06*lengths||ax*bx+az*bz<.5*lengths)return null;
+  if(lengths<.01||Math.abs(cross)<.06*lengths||ax*bx+az*bz<(bicycle?-.5:.5)*lengths)return null;
   const dx=node[0]-start[0],dz=node[1]-start[1];
   const alongEntry=(dx*bz-dz*bx)/cross,alongExit=(dx*az-dz*ax)/cross;
   const station=alongExit*Math.hypot(bx,bz);
+  if(bicycle){
+    // The inside shoulders of a right turn intersect before the way node.
+    // Leave the entry shoulder there: aiming back at the exit's map node
+    // would turn the rider left into through traffic before turning right.
+    const cornerAt=entry.length+alongEntry*Math.hypot(ax,az);
+    if(cross<=0||alongEntry>=0||station<=0||cornerAt<=0)return null;
+    const reach=Math.min(station,3.5,cornerAt,exit.length-station);
+    if(reach<.25)return null;
+    const leaveAt=cornerAt-reach,distance=station+reach;
+    const begin=pointAt(entry,leaveAt/entry.length,offset);
+    const corner=[start[0]+alongEntry*ax,start[1]+alongEntry*az];
+    const end=pointAt(exit,distance/exit.length,targetOffset);
+    // Measure the curved shoulder so the rider covers it at riding speed.
+    let previous=begin,arc=0;
+    for(let i=1;i<=8;i++){
+      const u=i/8,v=1-u;
+      const p=begin.map((x,k)=>v*v*x+2*u*v*corner[k]+u*u*end[k]);
+      arc+=Math.hypot(p[0]-previous[0],p[1]-previous[1]);previous=p;
+    }
+    return {start:begin,corner,end,leaveAt,enterAt:Math.max(0,distance-arc),distance};
+  }
   if(alongEntry<=0||station<=0||station>Math.min(12,exit.length*.65))return null;
   const distance=Math.min(2*station,exit.length);
   return {start,corner:[start[0]+alongEntry*ax,start[1]+alongEntry*az],
     end:pointAt(exit,distance/exit.length,targetOffset),distance};
 }
 
+const bicycleCorners=new WeakMap();
+function bicycleCorner(entry,exit){
+  if(!exit||!entry.b.isJunction||entry.light||entry.b.controller||entry.b.signal||
+    entry.b.stop||entry.crosswalks?.length)return null;
+  let exits=bicycleCorners.get(entry);
+  if(!exits){exits=new WeakMap();bicycleCorners.set(entry,exits);}
+  if(!exits.has(exit))exits.set(exit,forkConnection(entry,bikeOffset(entry),exit,bikeOffset(exit),true));
+  return exits.get(exit);
+}
+
 function advanceInLane(sim,a,travel,dt){
   a.stopDistance-=travel;
   if(Number.isFinite(a.laneEnd))a.laneEnd-=travel;
   let progress=a.t*a.edge.length+travel;
+  let corner=a.kind==='bike'&&bicycleCorner(a.edge,a.plan[0]);
+  if(corner&&progress>=corner.leaveAt){
+    progress+=a.edge.length-corner.leaveAt+corner.enterAt;
+  }else corner=null;
   while(progress>=a.edge.length){
     progress-=a.edge.length;
     const next=a.plan.shift()||chooseExit(sim,a,a.edge);
@@ -564,7 +599,8 @@ function advanceInLane(sim,a,travel,dt){
     if(a.edge.light)a.yellowChoices?.delete(a.edge.light);
     const lanes=entryLanes(next,a.kind);
     const lane=nearestLane(lanes,a.lane);
-    a.laneConnection=isMotor(a)&&!a.merge?forkConnection(a.edge,a.offset,next,lane):null;
+    a.laneConnection=corner||(isMotor(a)&&!a.merge?forkConnection(a.edge,a.offset,next,laneOffset(next,lane)):null);
+    corner=null;
     a.edge=next;a.requestedLane=null;a.lane=lane;
     if(a.merge&&(!lanes.includes(a.merge.to)||a.merge.to===a.lane))a.merge=null;
     a.decisionAt=0;
@@ -575,7 +611,7 @@ function advanceInLane(sim,a,travel,dt){
   let [x,z]=pointAt(e,a.t,a.offset);
   const join=a.laneConnection;
   if(join&&progress<join.distance&&!a.merge){
-    const u=progress/join.distance,v=1-u;
+    const begin=join.enterAt??0,u=(progress-begin)/(join.distance-begin),v=1-u;
     x=v*v*join.start[0]+2*u*v*join.corner[0]+u*u*join.end[0];
     z=v*v*join.start[1]+2*u*v*join.corner[1]+u*u*join.end[1];
   }else a.laneConnection=null;
