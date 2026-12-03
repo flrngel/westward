@@ -479,8 +479,54 @@ def mark_crossings(grid, direction):
     return crosswalk
 
 
+def junction_lane_alignment(route, junction, vectors):
+    """Register a through lane across an interruption in its painted centre divider."""
+    if not junction or abs(junction["distanceM"]) > 18:
+        return None
+    sections = [p for p in vectors["laneOptions"] if p["range"][0] < 14 and p["range"][1] > -12]
+    if not sections or any(p["shifts"] for p in sections):
+        return None
+    paint = [m for m in vectors["markings"] if m["kind"] == "yellow"]
+    if not paint or not any(m["kind"] == "median" and m["evidence"] and
+                            any(-3.5 < x < 0 and abs(z) < 12 for x, z in m["points"])
+                            for m in vectors["boundaries"]):
+        return None
+    c, s = math.cos(route.heading), math.sin(route.heading)
+    relative = np.array([route.point(route.station + d) for d in range(-15, 20, 2)]) - [route.x, route.z]
+    xs, zs = relative @ [c, -s], relative @ [s, c]
+    if np.any(np.diff(zs) < 1.7):
+        return None
+    width = min(p["pitch"] for p in sections)
+    observed = {}
+    for mark in paint:
+        (ax, az), (bx, bz) = sorted(mark["points"], key=lambda p: p[1])
+        z = (az + bz) / 2
+        if bz - az < 1.5 or not -13 < z < 16 or abs(z) < 1:
+            continue
+        front = mark["view"].startswith("front-")
+        rear = mark["view"] in ("left-repeater", "right-repeater", "rear")
+        if not ((front and z > 0) or (rear and z < 0)):
+            continue
+        lo, hi = max(zs[0], az), min(zs[-1], bz)
+        if hi - lo < 1.4:
+            continue
+        slope = (np.interp(hi, zs, xs) - np.interp(lo, zs, xs)) / (hi - lo)
+        if abs(slope) > 0.34 or abs((bx - ax) / (bz - az) - slope) > 0.14:
+            continue
+        shift = (ax + bx) / 2 - np.interp(z, zs, xs) + 0.5 * width * math.hypot(1, slope)
+        if abs(shift) < 1.35:
+            observed.setdefault(mark["view"], []).append(shift)
+    forward_views = sum(k.startswith("front-") for k in observed)
+    if len(observed) < 3 or not 0 < forward_views < len(observed):
+        return None
+    shifts = [np.median(v) for v in observed.values()]
+    if max(shifts) - min(shifts) > 0.45:
+        return None
+    return dict(rightM=round(float(np.median(shifts)), 2), views=sorted(observed))
+
+
 def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=(),
-                  stations=(0, 3, 6, 9, 12, 16, 20, 25, 30)):
+                  stations=(0, 3, 6, 9, 12, 16, 20, 25, 30), alignment=None):
     """Fuse the pre-trip lane path with measured paint or curb on each cross-section."""
     s0 = route.station
     lane = []
@@ -495,6 +541,8 @@ def lane_corridor(grid, route, speed, boundaries=(), offset=0.0, lane_options=()
                 dz -= offset * tangent[0] / length
         c, s = math.cos(route.heading), math.sin(route.heading)
         x, z = dx * c - dz * s, dx * s + dz * c
+        if alignment:
+            x += alignment["rightM"] * min(1.0, max(0.0, (20 - abs(z)) / 6))
         row = grid[min(len(Z) - 1, max(0, round(111.5 - z / CELL)))]
         sides = []
         median_slope = None

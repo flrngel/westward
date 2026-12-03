@@ -13,6 +13,7 @@ from .road_scene import (
     WALK,
     YELLOW,
     cell_at,
+    junction_lane_alignment,
     lane_corridor,
     mapped_junction,
     opposing_divider,
@@ -381,7 +382,9 @@ class TrajectoryPlanner:
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
         options = vectors.get("laneOptions", [])
-        lane = lane_corridor(grid, route, speed, vectors["boundaries"], lane_options=options)
+        junction = mapped_junction(route, grid)
+        alignment = junction_lane_alignment(route, junction, vectors)
+        lane = lane_corridor(grid, route, speed, vectors["boundaries"], lane_options=options, alignment=alignment)
         bias = lane_offset(options, self.lane_side, 6)
         if bias is None:
             self.lane_side, bias = 0, 0.0
@@ -408,7 +411,6 @@ class TrajectoryPlanner:
         occluded_sides = surround.get("occludedSides", {})
         measured_edges = {side: v.get("stereoWall") or v.get("observedMargin") for side, v in occluded_sides.items()
                           if "stereoWall" in v or "observedMargin" in v}
-        junction = mapped_junction(route, grid)
         divider = () if crossing or (junction and abs(junction["distanceM"]) < 23) else opposing_divider(
             travel_lane, vectors["boundaries"]
         )
@@ -933,6 +935,7 @@ class TrajectoryPlanner:
             road=nav["street"],
             location=location,
             lane=travel_lane,
+            **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
             junction=junction,
             crosswalk=crossing,
