@@ -21,9 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
-def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None):
+def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
+           episode_limit_seconds=4200):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
+    if episode_limit_seconds <= 0:
+        raise ValueError("Episode time limit must be positive")
     if output.suffix.lower() != ".mp4":
         raise ValueError("Choose an .mp4 filename")
     log_path = output.with_suffix(".jsonl")
@@ -216,7 +219,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         reason = "Contact with a vehicle or solid obstacle"
                     elif state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
                         reason = "Less than 2 m traveled in 90 seconds"
-                    elif state["simSeconds"] >= 4200:
+                    elif state["simSeconds"] >= episode_limit_seconds:
                         reason = "episode time limit"
                     if not reason and seconds is not None and first_frame - start_frame >= seconds * 60:
                         reason = "Evaluation window complete"
@@ -259,6 +262,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             instrumentHz=60,
                             decisionHz=5,
                             playbackSpeed=playback,
+                            episodeLimitSeconds=episode_limit_seconds,
                             reason=reason,
                             paused=bool(host_stop and reason == host_stop),
                             final=state,
@@ -279,6 +283,8 @@ if __name__ == "__main__":
     parser.add_argument("--branch-from", type=Path)
     parser.add_argument("--start-frame", type=int, default=0)
     parser.add_argument("--seconds", type=float)
+    parser.add_argument("--episode-limit-seconds", type=int, default=4200,
+                        help="Maximum simulated seconds since departure (default: 4200)")
     args = parser.parse_args()
     record(
         args.output,
@@ -288,4 +294,5 @@ if __name__ == "__main__":
         args.branch_from,
         args.start_frame,
         args.seconds,
+        args.episode_limit_seconds,
     )
