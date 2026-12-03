@@ -1,32 +1,44 @@
 import {BufferAttribute} from 'three';
-import {roadTileCount,tunnelWallBases,TUNNEL_CLEARANCE} from './road-profile.js';
+import {roadPavement,roadTileCount,tunnelWallBases,TUNNEL_CLEARANCE} from './road-profile.js';
 
 export function tunnelOpenings(roads,height){
   const openings=[];
+  const strips=[];
   for(const road of roads){
-    if(!road.tunnel)continue;
-    for(const segment of road.segments){
+    for(const segment of road.segments||[]){
       if(!segment)continue;
+      if(height.cutApproaches?.has(segment)){
+        for(const rows of roadPavement(road,segment,height).tiles){
+          for(let i=1;i<rows.length;i++){
+            const [a,d]=rows[i-1],[b,c]=rows[i];
+            strips.push([a,b,c,d]);
+          }
+        }
+      }
+      if(!road.tunnel)continue;
       const count=roadTileCount(segment.length);
       for(let i=0;i<count;i++){
         const [[a,b],[d,c]]=tunnelWallBases(road,segment,i/count,(i+1)/count,height);
-        // Use the same two roof triangles as the visible shell, including
-        // skewed joints. A terrain sample above the roof stays on the hillside.
-        for(const corners of [[a,b,c],[c,d,a]]){
-          const [p,q,r]=corners;
-          const dx=q[0]-p[0],dz=q[2]-p[2],ex=r[0]-p[0],ez=r[2]-p[2];
-          const det=dx*ez-dz*ex;
-          if(Math.abs(det)<1e-6)continue;
-          const gx=((q[1]-p[1])*ez-(r[1]-p[1])*dz)/det;
-          const gz=(dx*(r[1]-p[1])-ex*(q[1]-p[1]))/det;
-          const planes=corners.map((a,j)=>{
-            const b=corners[(j+1)%3];
-            return v=>Math.sign(det)*((b[0]-a[0])*(v[2]-a[2])-(b[2]-a[2])*(v[0]-a[0]));
-          });
-          planes.push(v=>p[1]+gx*(v[0]-p[0])+gz*(v[2]-p[2])+TUNNEL_CLEARANCE+.02-v[1]);
-          openings.push({corners,planes});
-        }
+        strips.push([a,b,c,d]);
       }
+    }
+  }
+  for(const [a,b,c,d] of strips){
+    // Use the same two roof triangles as the visible shell, including
+    // skewed joints. A terrain sample above the roof stays on the hillside.
+    for(const corners of [[a,b,c],[c,d,a]]){
+      const [p,q,r]=corners;
+      const dx=q[0]-p[0],dz=q[2]-p[2],ex=r[0]-p[0],ez=r[2]-p[2];
+      const det=dx*ez-dz*ex;
+      if(Math.abs(det)<1e-6)continue;
+      const gx=((q[1]-p[1])*ez-(r[1]-p[1])*dz)/det;
+      const gz=(dx*(r[1]-p[1])-ex*(q[1]-p[1]))/det;
+      const planes=corners.map((a,j)=>{
+        const b=corners[(j+1)%3];
+        return v=>Math.sign(det)*((b[0]-a[0])*(v[2]-a[2])-(b[2]-a[2])*(v[0]-a[0]));
+      });
+      planes.push(v=>p[1]+gx*(v[0]-p[0])+gz*(v[2]-p[2])+TUNNEL_CLEARANCE+.02-v[1]);
+      openings.push({corners,planes});
     }
   }
   return openings;

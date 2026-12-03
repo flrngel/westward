@@ -81,9 +81,36 @@ export function createRoadHeights(roads,elevation) {
       if(n)n.height=a+(b-a)*clamp(((n.p[0]-x)*dx+(n.p[1]-z)*dz)/(dx*dx+dz*dz),0,1);
     }
   }
+  // At the Sylvan interchange the bare-earth raster samples the two upper
+  // ramps at the tunnel mouths. Estimate the lower ramp independently from
+  // exposed pavement 14 m outside both portals, preserving the upper surfaces.
+  const approaches=new Map(),cutApproaches=new WeakSet();
+  const bore=roads.find(r=>r.wayId===30326231);
+  const entry=roads.find(r=>r.wayId===15740473),exit=roads.find(r=>r.wayId===1024568513);
+  if(bore&&entry&&exit){
+    const [a,b]=bore.p,dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz);
+    const ux=dx/length,uz=dz/length,reach=14;
+    const start=elevation(a[0]-ux*reach,a[1]-uz*reach),end=elevation(b[0]+ux*reach,b[1]+uz*reach);
+    const floor=station=>start+(end-start)*(station+reach)/(length+2*reach);
+    nodes.get(bore.ids[0]).height=floor(0);nodes.get(bore.ids.at(-1)).height=floor(length);
+    for(const [road,index,portal] of [[entry,entry.p.length-2,0],[exit,0,length]]){
+      const segment=road.segments?.[index];
+      if(!segment)continue;
+      cutApproaches.add(segment);
+      approaches.set(road,{index,sample(x,z){
+        const station=(x-a[0])*ux+(z-a[1])*uz;
+        const blend=clamp((Math.abs(station-portal)-5)/(reach-5),0,1);
+        if(blend===1)return elevation(x,z);
+        return floor(station)+(elevation(x,z)-floor(station))*blend*blend*(3-2*blend);
+      }});
+    }
+  }
   for(const [road,heights] of special) for(const id of road.ids) heights.push(nodes.get(id).height);
   function at(road,x,z,i) {
-    if(!special.has(road)) return elevation(x,z)+.2;
+    if(!special.has(road)){
+      const approach=approaches.get(road);
+      return (approach&&(i===undefined||i===approach.index)?approach.sample(x,z):elevation(x,z))+.2;
+    }
     const p=road.p, heights=special.get(road);
     let best=Infinity,h=heights[0];
     const start=i===undefined?0:i, end=i===undefined?p.length-1:i+1;
@@ -95,6 +122,7 @@ export function createRoadHeights(roads,elevation) {
     }
     return (hasDeckSurface(road)?Math.max(h,elevation(x,z)):h)+.2;
   }
+  at.cutApproaches=cutApproaches;
   at.terrainGrid=elevation.grid;
   at.terrainAt=elevation;
   return at;
@@ -151,7 +179,8 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
     return [x,y+h,z];
   }
   const deck=hasDeckSurface(road);
-  const grid=road.tunnel?null:ctx.elevation.grid;
+  const cut=ctx.roadHeight.cutApproaches?.has(segment);
+  const grid=road.tunnel||cut?null:ctx.elevation.grid;
   const roadY=(x,z)=>ctx.elevation(x,z)+.2;
   function strip(s,e,l,r,h,color,surface=-1,step=12) {
     s=Math.max(start,s);e=Math.min(end,e);if(e<=s+.02 || r<=l)return;
@@ -162,7 +191,7 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
       for(let j=1;j<=count;j++){
         const at=first+length*j/count,L=point(at,l,h),R=point(at,r,h);
         const verts=[prevL,prevR,R,L];
-        if(deck&&l>=-hw-(road.bridge?BRIDGE_WALKWAY:0)&&r<=hw+(road.bridge?BRIDGE_WALKWAY:0))deckRibbon(batch,verts,rows,grid,roadY,h,color,surface);
+        if((deck||cut)&&l>=-hw-(road.bridge?BRIDGE_WALKWAY:0)&&r<=hw+(road.bridge?BRIDGE_WALKWAY:0))deckRibbon(batch,verts,rows,grid,roadY,h,color,surface);
         else drapeFace(batch,verts,grid,roadY,h,color,surface,deck);
         prevL=L;prevR=R;
       }
@@ -177,6 +206,15 @@ export function addRoad(batch,{road,i,from,to},ctx,detail) {
   for(let k=1;k<rows.length;k++){
     const [left,right]=rows[k-1],[nextLeft,nextRight]=rows[k];
     drapeFace(batch,[left,right,nextRight,nextLeft],grid,roadY,0,ground,SURFACE.asphalt,deck);
+  }
+  if(cut){
+    // Expose the excavated shoulder at the cut edge. The upper ramp still
+    // sits on its original terrain and retains its own road and tyre heights.
+    for(let k=1;k<rows.length;k++)for(const side of [0,1]){
+      const a=rows[k-1][side],b=rows[k][side];
+      const top=p=>[p[0],Math.max(p[1],ctx.elevation(p[0],p[2])),p[2]];
+      if(top(a)[1]-a[1]>.02||top(b)[1]-b[1]>.02)batch.face([a,b,top(b),top(a)],0x938679);
+    }
   }
   for(const [end,junction] of (segment.junctions||[]).entries()){
     if(!junction||junction.owner.s!==segment||(end===0?from!==0:to!==1))continue;

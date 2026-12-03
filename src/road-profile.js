@@ -486,7 +486,7 @@ export function roadPavement(road,s,height){
     const from=i/tiles,to=(i+1)/tiles,rows=[row(from)];
     const cuts=[from,...s.cuts.filter(t=>t>from&&t<to),to];
     for(let k=1;k<cuts.length;k++){
-      const a=cuts[k-1],b=cuts[k],steps=Math.ceil((b-a)*s.length/12);
+      const a=cuts[k-1],b=cuts[k],steps=Math.ceil((b-a)*s.length/(height.cutApproaches?.has(s)?2:12));
       for(let j=1;j<=steps;j++)rows.push(row(a+(b-a)*j/steps));
     }
     pavement.push(rows);
@@ -523,7 +523,7 @@ export function pavementHeight(edge,x,z,height){
       for(const y of [triangleHeight(x,z,a,b,c),triangleHeight(x,z,a,c,d)]){
         if(y===null)continue;
         if(!hasDeckSurface(edge.road)){
-          return height.terrainGrid&&!edge.road.tunnel?height.terrainAt(x,z)+.2:y;
+          return height.terrainGrid&&!edge.road.tunnel&&!height.cutApproaches?.has(edge.segment)?height.terrainAt(x,z)+.2:y;
         }
         // Tiny fork fragments may overlap. Tyres contact the visible upper face.
         highest=highest===null?y:Math.max(highest,y);

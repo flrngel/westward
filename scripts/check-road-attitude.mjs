@@ -73,3 +73,25 @@ for(const edge of westbound){
 }
 assert.ok(worst>.04&&worst<.16,'continuous uphill grade at both tunnel mouths');
 console.log('Maximum tunnel and approach pitch:',(worst*180/Math.PI).toFixed(2),'degrees');
+
+// The Sylvan ramp goes beneath two other ramps. Check both axles across the
+// lower portal joints, then confirm that the upper carriageways keep their DEM.
+const sylvan=net.edges.find(e=>e.road.wayId===30326231);
+let pitch=0,roll=0;
+for(const edge of [...sylvan.a.in,sylvan,...sylvan.b.out]){
+  for(let station=.125;station<edge.length;station+=.25){
+    const [x,z]=pointAt(edge,station/edge.length,laneOffset(edge,0));
+    const car={x,z,edge,yaw:edge.yaw,y:pavementHeight(edge,x,z,roadElevation)};
+    s.surfaces.fitVehicle(car,'ego');
+    pitch=Math.max(pitch,Math.abs(car.pitch));roll=Math.max(roll,Math.abs(car.roll));
+  }
+}
+assert.ok(pitch<.13&&roll<.10,'Sylvan portal grade must meet open pavement at both axles');
+for(const edge of net.edges.filter(e=>[23425489,96451193].includes(e.road.wayId))){
+  for(let d=0;d<edge.length;d+=1){
+    const [x,z]=pointAt(edge,d/edge.length,laneOffset(edge,0));
+    if(Math.hypot(x-sylvan.a.x,z-sylvan.a.z)<80)
+      assert.ok(Math.abs(pavementHeight(edge,x,z,roadElevation)-elevation(x,z)-.2)<1e-6);
+  }
+}
+console.log('Maximum Sylvan pitch / bank:',(pitch*180/Math.PI).toFixed(2),(roll*180/Math.PI).toFixed(2),'degrees');
