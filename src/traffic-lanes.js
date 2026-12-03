@@ -4,6 +4,7 @@ import {vehicleProfiles} from './vehicle-contact.js';
 const length=a=>vehicleProfiles[a.kind??'ego']?.length??(a.kind==='bike'||a.kind==='loose-bike'?1.9:.64);
 const width=a=>vehicleProfiles[a.kind??'ego']?.width??.65;
 const crossing=n=>n.isJunction||n.signal||n.stop||n.crossing;
+const mergeSeconds=2.6;
 export const stoppedQueueGap=6;
 
 export function entryLanes(edge,kind){
@@ -180,8 +181,13 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
     // A queue can leave the last car at a taper's stop bar. When the
     // intersection releases, let it zipper into a continuing through lane.
     const exit=junction&&ahead[ahead.indexOf(junction)+1]?.e;
+    // The receiving road may bend sharply. If the merge and the car's
+    // nose fit before the junction, its downstream angle does not prevent
+    // a stopped driver from taking the open lane on this carriageway.
+    const fitsBeforeTurn=exit&&junction.e.road.name&&junction.e.road.name===exit.road.name&&
+      junction.gap>=distance+length(a)/2+a.speed*.6;
     const lateMerge=ending&&room<distance&&a.speed<1.5&&controlGap>distance+length(a)/2&&
-      exit&&Math.cos(exit.yaw-junction.e.yaw)>.97;
+      exit&&(fitsBeforeTurn||Math.cos(exit.yaw-junction.e.yaw)>.97);
     a.requestedLane=null;
     if(free>.1&&canPullOut&&((!justEntered&&approach>distance+a.speed*.65)||lateMerge)&&(ending||prepare||canPass)){
       let best=null,bestScore=ending||prepare?-Infinity:pace+1.2;
@@ -200,7 +206,8 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
         if(score>bestScore){best=lane;bestScore=score;targetView=target;}
       }
       if(best!==null){
-        a.merge={to:best,progress:0,start:sim.elapsed+.6,distance};
+        a.merge={to:best,progress:0,start:sim.elapsed+.6,distance,
+          finishBeforeTurn:Boolean(lateMerge&&fitsBeforeTurn&&Math.cos(exit.yaw-junction.e.yaw)<=.97)};
         a.requestedLane=null;
       }
     }
@@ -212,6 +219,11 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
     // bumper still clears the old leader. Never translate a stationary car.
     if(sim.elapsed>=a.merge.start)speed=followingSpeed(free,lead,headway,.7);
     speed=followingSpeed(speed,targetView.front,headway,2.3);
+    if(a.merge.finishBeforeTurn){
+      // Signal at the taper, then keep longitudinal travel within the
+      // distance available for the full time-limited lateral maneuver.
+      speed=sim.elapsed<a.merge.start?0:Math.min(speed,a.merge.distance/mergeSeconds);
+    }
     if(targetView.front)gap=Math.min(gap,targetView.front.gap-.65);
     a.indicator=a.merge.to>a.lane?'right':'left';
   }else if(motor){
@@ -225,7 +237,7 @@ export function moveInLane(a,e,travel,dt,now){
   if(a.kind==='bike')return bikeOffset(e);
   const from=laneOffset(e,a.lane),merge=a.merge;
   if(!merge||now<merge.start)return from;
-  merge.progress=Math.min(1,merge.progress+Math.min(travel/merge.distance,dt/2.6));
+  merge.progress=Math.min(1,merge.progress+Math.min(travel/merge.distance,dt/mergeSeconds));
   const u=merge.progress,smooth=u*u*(3-2*u);
   const to=laneOffset(e,merge.to);
   if(u===1){
