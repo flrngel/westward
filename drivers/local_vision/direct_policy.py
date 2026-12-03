@@ -258,6 +258,14 @@ class SensorPolicy:
                 " Overlapping cameras measured the side wall beyond the lane edge. Follow a clear offered path "
                 "inside the stripe while checking traffic ahead."
             )
+        margins = {side: round(v["observedMargin"]["bodySideLimitM"] - .99, 2)
+                   for side, v in scene["occludedSides"].items() if "observedMargin" in v}
+        if margins:
+            inputs["road"]["verifiedSideMarginFromBodyM"] = margins
+            query["maneuver"]["instructions"] += (
+                " Cameras verified room beside the car inside the painted edge. Choose a checked "
+                "in-lane path if the way ahead is clear."
+            )
         if "clear_rear" in allowed:
             query["maneuver"]["instructions"] += (
                 " The vehicle beside your rear bumper is stationary. The clear_rear path stays straight "

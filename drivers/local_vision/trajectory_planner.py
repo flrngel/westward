@@ -400,7 +400,8 @@ class TrajectoryPlanner:
         taper_line = lane_end - 25.0 if lane_end is not None else None
         hazard = surround["cornerHazard"]
         occluded_sides = surround.get("occludedSides", {})
-        measured_walls = {side: value["stereoWall"] for side, value in occluded_sides.items() if "stereoWall" in value}
+        measured_edges = {side: v.get("stereoWall") or v.get("observedMargin") for side, v in occluded_sides.items()
+                          if "stereoWall" in v or "observedMargin" in v}
         junction = mapped_junction(route, grid)
         divider = () if crossing or (junction and abs(junction["distanceM"]) < 23) else opposing_divider(
             travel_lane, vectors["boundaries"]
@@ -616,7 +617,7 @@ class TrajectoryPlanner:
             walls = {}
             if occluded_sides and name != "yield":
                 if name in (forward_name, "follow", "slow_for_traffic") and not shifting_lane and abs(speed) <= 3.5:
-                    walls = measured_walls
+                    walls = measured_edges
                 limit = min((wall["endM"] - 2.8) / 3 for wall in walls.values()) if walls else 1.15
                 if len(walls) < len(occluded_sides):
                     limit = 1.15
@@ -679,6 +680,12 @@ class TrajectoryPlanner:
                     bound = wall["paintM"] - 0.28 if wall else 1.05
                     sn, cs = math.sin(heading), math.cos(heading)
                     extent = 0.99 * abs(sign * cs + slope * sn) + 2.33 * abs(sign * sn - slope * cs)
+                    # An ambiguous roadside has a measured free strip beside
+                    # the bumpers, not a known wall plane. Keep the entire car
+                    # inside this narrower limit while any of it is alongside.
+                    if wall and "bodySideLimitM" in wall and z-2.33 < wall["observedSpanM"][1]:
+                        if sign*x + .99*abs(cs) + 2.33*abs(sn) > wall["bodySideLimitM"]:
+                            reason = "swept body exceeds observed side margin"
                     if sign * x - slope * z + extent > bound or (wall and z + 2.53 > wall["endM"]):
                         reason = "insufficient side clearance for steering"
                 if name == "yield" or reverse:

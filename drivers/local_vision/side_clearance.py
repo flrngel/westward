@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 
-def paired_edge(markings, side):
+def paired_edge(markings, side, *, slope_tolerance=0.035):
     """Find the same near-straight edge stripe ahead of and behind the car."""
     sign = 1 if side == "right" else -1
     front, rear = [], []
@@ -25,7 +25,7 @@ def paired_edge(markings, side):
             rear.append((offset, slope))
     for offset, slope, end in sorted(front):
         for rear_offset, rear_slope in rear:
-            if abs(offset - rear_offset) < 0.12 and abs(slope - rear_slope) < 0.035:
+            if abs(offset - rear_offset) < 0.12 and abs(slope - rear_slope) < slope_tolerance:
                 return (offset + rear_offset) / 2, (slope + rear_slope) / 2, end
     return None
 

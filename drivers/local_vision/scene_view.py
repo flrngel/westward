@@ -191,6 +191,10 @@ def draw_scene(grid, scene, choice=None, *, texture=None):
         if wall:
             line([(sign * (wall["faceM"] + wall["slope"] * z), z) for z in (-5, 4)], (245, 198, 133), 3)
             label(sign * wall["faceM"], 4.2, f'WALL {wall["faceM"] - 0.99:.1f} m', (245, 198, 133))
+        elif margin := observation.get("observedMargin"):
+            x = sign * margin["bodySideLimitM"]
+            line([(x, z) for z in margin["observedSpanM"]], (142, 205, 168), 2)
+            label(x, 3.8, "SIDE MARGIN", (142, 205, 168))
         else:
             line([(sign * 1.2, -2.33), (sign * 1.2, 2.33)], (252, 176, 95), 3)
     cv2.fillConvexPoly(canvas, np.array([pt(0, 1.75), pt(-0.55, 0.65), pt(0.55, 0.65)]), (33, 67, 75))

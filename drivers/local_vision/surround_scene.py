@@ -14,6 +14,7 @@ from .camera_box import body_line_directions, fit_body, lamp_components, road_he
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, sedan_flank_box, wheel_hubs, CAR
 from .side_clearance import measure_side_wall
+from .roadside_depth import measure_roadside
 from .windshield_motion import WINDSHIELDS, approaching_velocity, grade_registration
 from .traffic_trails import TrafficTrails
 from .rider_geometry import associate_riders
@@ -647,6 +648,11 @@ class SurroundScene:
                 wall = measure_side_wall(side, markings, nearest["color"], cameras, semantic, RIG)
                 if wall is not None:
                     side_visibility[side]["stereoWall"] = wall
+                elif not any(h["camera"] in (view, side+"-repeater") and h.get("box")
+                             and clearance(h["p"]) < 5 for h in hits):
+                    margin = measure_roadside(side, markings, nearest["color"], cameras, RIG)
+                    if margin is not None:
+                        side_visibility[side]["observedMargin"] = margin
         rejected = {tuple(hit["box"]) for hit in hits if unsupported_wide_hit(hit, semantic)}
         groups = fuse([hit for hit in hits if hit["camera"] != "front-wide" or tuple(hit.get("box", ())) not in rejected])
         for group in groups:
