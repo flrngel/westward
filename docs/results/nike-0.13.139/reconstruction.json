@@ -1,0 +1,75 @@
+{
+  "referenceSamples": 1851,
+  "approachSignals": {
+    "region": "Nearest route stop line from 3 m behind to 45 m ahead on the incoming approach.",
+    "referenceSamples": 524,
+    "correct": 505,
+    "confusion": [
+      {
+        "actual": "amber",
+        "observed": "amber",
+        "samples": 20
+      },
+      {
+        "actual": "amber",
+        "observed": "unknown",
+        "samples": 4
+      },
+      {
+        "actual": "green",
+        "observed": "green",
+        "samples": 199
+      },
+      {
+        "actual": "green",
+        "observed": "unknown",
+        "samples": 8
+      },
+      {
+        "actual": "red",
+        "observed": "red",
+        "samples": 286
+      },
+      {
+        "actual": "red",
+        "observed": "unknown",
+        "samples": 7
+      }
+    ],
+    "localizedSamples": 508,
+    "meanMatchedHeadErrorM": 2.2504
+  },
+  "region": "Motor vehicles within 11 m lateral, from 2 m behind to 25 m ahead. One-to-one centres within 3 m.",
+  "mapRegion": "Mapped road footprint versus simulator pavement in the forward 30 m, 28.8 m wide.",
+  "roadIoU": 0.9223,
+  "pretripMapPavementIoU": 0.9223,
+  "cameraPavement": {
+    "samples": 1851,
+    "recentHistorySamples": 1851,
+    "live": {
+      "precision": 0.7493,
+      "recall": 0.6475,
+      "iou": 0.5322
+    },
+    "withRecentObservations": {
+      "precision": 0.7105,
+      "recall": 0.7527,
+      "iou": 0.5761
+    }
+  },
+  "actualVehicleObservations": 3713,
+  "predictedVehicleObservations": 4023,
+  "matchedObservations": 3162,
+  "missed": 551,
+  "extra": 861,
+  "precision": 0.786,
+  "recall": 0.8516,
+  "meanMatchedCentreErrorM": 0.6515,
+  "twoSecondVehicleForecast": {
+    "matchedEndpoints": 2664,
+    "meanAbsoluteLateralErrorM": 0.6619,
+    "meanPositionErrorM": 2.9733
+  },
+  "matchedWithHeading": 3129,
+  "meanUnsignedAxisErrorDeg": 7.0574
+}

@@ -1,6 +1,8 @@
 # Westward Driving Lab
 
-Drive between downtown Portland and Beaverton in a web-based 3D simulator, or connect an AI driver that uses the vehicle cameras.
+Westward is a browser-based driving simulator for testing how a policy behaves in traffic. Drive manually, connect a handwritten controller, or run a local vision model. Every applied steering and pedal command changes what the vehicle cameras see next.
+
+On one recorded drive, LiquidAI D1-2B traveled **14.43 km from Burnside Bridge to the public approach to Nike World Headquarters** with zero recorded ego contacts. The run logs both what the driver believed and what happened, so a researcher can trace a decision back to the images, estimated scene and available maneuvers. [Run results](#what-the-nike-run-demonstrated) · [Limits and next experiments](#limits-and-next-experiments)
 
 ## Run locally
 
@@ -30,7 +32,66 @@ For external training, a browser worker advances only when its trainer submits a
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
 
-Record an onboard-model drive with `node scripts/nike-commute/record.mjs /path/to/drive.mp4` on an Apple Silicon Mac with uv, Chrome and FFmpeg. Eight mounted cameras feed SegFormer road-surface segmentation and YOLOX traffic detection. Camera geometry, wheel/IMU odometry and a pre-trip map place lanes, crosswalks, junction arms and moving road users in a common vehicle frame. Every 0.2 simulated seconds a planner checks candidate trajectories against that scene. LiquidAI D1-2B scores feasible maneuvers and the steering and pedal controller executes the selection. The 8× movie shows the windshield, seven additional cameras, the reconstructed road, model preference and executed maneuver. The JSONL, camera-input ZIP and result JSON share its filename stem. The recorder also supports short 2× comparisons from a saved drive. Add `--scripted` to select the separate 16× motor-traffic baseline. [Onboard model and input contract](drivers/local_vision/README.md#onboard-sensor-harness)
+### What the Nike run demonstrated
+
+Simulator **0.13.139** (commit `8f4446c`) ran `LiquidAI/d1-2B-MLX-4bit` from frame zero through arrival in one uninterrupted episode. The default moderate traffic preset started with 98 traffic participants. The seed was `8421` and the selected itinerary was route index `2`.
+
+| Measurement | Observed result |
+| --- | --- |
+| Trip | 14.43 km (8.97 mi) in 1 h 1 min 39 s of simulated time |
+| Speed | 8.7 mph average including stops, 39.9 mph peak |
+| Ego contacts | 0 vehicle or obstacle collisions, 0 pedestrians hit, 0 cyclists hit |
+| Signal crossings | 37 green, 1 amber, 0 red |
+| Control | 18,496 consecutive decisions at 5 Hz across 221,950 physics ticks |
+| Arrival | Entered the 10 m goal radius on SW Murray Boulevard at 16.3 mph |
+
+The planner offered several feasible maneuvers on 13,052 decisions. D1 selected the maneuver on each of those. On the other 5,444 decisions, yielding was the only feasible action. The controller held or slowed the car and D1 classified the reason. These counts let researchers distinguish a model choice from a constraint imposed by the planner. The final frame measures arrival at the entrance approach. A curbside stop and parking would require separate completion criteria. [Run configuration and terminal state](docs/results/nike-0.13.139/run.json) · [Verified counts](docs/results/nike-0.13.139/verification.json)
+
+### What the driver knew
+
+```mermaid
+flowchart TD
+    cam["8 mounted RGB cameras"] --> scene["Reconstruct pavement, signals and road users"]
+    imu["Wheel, steering, pedal and IMU readings at 60 Hz"] --> scene
+    map["One-time map aligned to the starting pose"] --> scene
+    scene --> plan["Check 3-second candidate paths against the estimated scene"]
+    cam --> model["D1 sees camera tiles, a reconstructed overhead view and structured inputs"]
+    scene --> model
+    plan --> model
+    model --> control["Track the chosen path with steering, pedals and gear"]
+    control --> sim["Advance vehicle and traffic physics"]
+    sim --> cam
+    sim --> imu
+    sim -.-> truth["Operator reference: true poses, signal state, contacts and arrival"]
+    truth -.-> audit["Score the drive and draw the operator view"]
+```
+
+The departure map comes from the same road network that generates the simulated streets. It supplies the selected lane path, nearby roads, junctions, speed limits and mapped signal locations. During the drive, the harness estimates its position from wheel speed, inertial measurements and visible lane paint. SegFormer and YOLOX process the camera pixels. The harness uses those observations to estimate road users and read the light governing its approach. At frame 29,280 the simulator recorded a green light directly ahead while D1 received `unknown`. [Departure map](src/onboard-itinerary.js) · [Vehicle readings](src/vehicle-sensors.js) · [D1 inputs and commands](drivers/local_vision/direct_policy.py)
+
+After initializing the map, the recorder passes only the camera JPEG and vehicle samples to the policy. Live world poses, authoritative signal phases and the operator's overhead image stay on the simulator and evaluation side. During development we used those references to diagnose errors. The JSONL includes evaluation fields (`operator` and `operatorReference`) alongside decisions, so training code should select policy inputs explicitly. The separate interactive **AI · cameras + instruments** mode also exposes simulator-derived GPS, traffic counts and front-object range. Results from that mode have a different input contract. [Recorder](scripts/nike-commute/record-model.py) · [Interactive sensor contract](drivers/local_vision/README.md#sensor-and-control-contract)
+
+### Limits and next experiments
+
+| What the evidence covers | What to test next |
+| --- | --- |
+| **Generalization.** The route and seed were used during development. One successful trip establishes that this configuration can finish. It gives no estimate of the success rate on unseen traffic. | Freeze the driver before testing new routes and seeds. Report completions, interventions, contacts per mile and time spent stopped, including failed trips. |
+| **Pavement and map dependence.** Across 1,851 reference frames, pavement overlap (intersection over union) was **53.2%** from current camera pixels, **57.6%** with recent camera observations and **92.2%** for the pre-trip map. The map and scene share road geometry. | Evaluate on grades, worn markings and occluded junctions. Offset or withhold the lane map and measure both camera overlap and route completion. |
+| **Traffic and signal estimates.** Nearby motor-vehicle precision was 78.6% and recall was 85.2%. Matched centers averaged 0.65 m of error, rising to 2.97 m for two-second position forecasts. The system read 505 of 524 approach signal samples correctly and reported 19 as unknown. | Break out misses by distance, occlusion and road-user type. Measure false clearance and unnecessary stops, particularly for turning vehicles, pedestrians and cyclists. |
+| **Model contribution.** The planner filters candidate trajectories and the controller converts a choice into actuator commands. The measured completion belongs to the combined system. | Run a handwritten selector and D1 on the same frozen perception, candidate paths and scenarios. Compare arrival, contacts, delay and braking. |
+| **Realism and timing.** Vehicle readings are synthesized from the physics state. Traffic behavior, signal timing and tire response are modeled. The 5 Hz decision interval is in simulation time. The exported video plays at 8×. | Introduce sensor bias, calibration drift, dropped frames and inference delays. Measure wall-clock throughput and compare camera and motion estimates with instrumented drives. Real-world safety remains unvalidated. |
+
+The motor-vehicle scores cover a region from 2 m behind to 25 m ahead and within 11 m on either side of the ego vehicle. A match required centers within 3 m. [Full reconstruction audit and metric definitions](docs/results/nike-0.13.139/reconstruction.json)
+
+### Record and inspect a drive
+
+On an Apple Silicon Mac with the project dependencies, uv, Chrome and FFmpeg installed, run these commands from the repository root. Choose a fresh output filename.
+
+```sh
+node scripts/nike-commute/record.mjs /tmp/nike-drive.mp4
+uv run scripts/nike-commute/audit-reconstruction.py /tmp/nike-drive.jsonl
+```
+
+The 8× movie shows all eight camera feeds, the reconstructed scene, the operator reference and the executed maneuver. The JSONL records model inputs, choices and applied controls. The camera ZIP and terminal result share the same filename stem. The recorder also supports short 2× comparisons from a saved drive. Add `--scripted` to run the separate 16× motor-traffic baseline. [Onboard model and input contract](drivers/local_vision/README.md#onboard-sensor-harness)
 
 ## Map and driving model
 
