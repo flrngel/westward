@@ -53,10 +53,10 @@ def frame_image(row, record, name):
     text(900, 235, f"{abs(row.info['speedMps']) / MPS_PER_MPH:.1f} mph", 47, bold=True)
     text(900, 312, f"Throttle   {cmd['throttle']:.0%}", 22)
     text(900, 353, f"Brake       {cmd['brake']:.0%}", 22)
-    text(900, 412, f"Route progress   {ev['routeProgressM']:.0f} m", 19)
-    text(900, 452, f"Contacts   {ev['collisions']}     People hit   {ev['peopleHit']}", 18)
+    text(900, 412, f"Route progress   {ev['routeProgressM'] - ev['progressM']:.0f} m", 19)
+    text(900, 452, f"Contacts   {row.info['collisions']}     People hit   {row.info['peopleHit']}", 18)
     if ev["reason"]:
-        text(900, 498, ev["reason"].replace("_", " ").upper(), 21, "#ffc488", True)
+        text(900, 498, "Ends: " + ev["reason"].replace("_", " "), 20, "#ffc488", True)
     text(20, 682, f"Simulation  {row.time:.1f} s     |     Decision frame  {record['frame']:,}", 17)
     text(777, 682, f"Controller intervention   {(record['intervention'] or 'none').replace('_', ' ')}", 17)
     return image
@@ -83,13 +83,14 @@ def render(args):
                 ev = record["evaluator"]
                 if row.frame != record["frame"]:
                     raise ValueError(f"Frame mismatch at {row.frame}")
+                decision_view = row
                 row = worker.step(record["command"], ticks=ev["endFrame"] - row.frame)
                 for key in ("progressM", "remainingM", "speedMps", "collisions", "peopleHit", "cyclistsHit"):
                     if not math.isclose(row.info[key], ev[key], rel_tol=0, abs_tol=0.002):
                         raise ValueError(f"Replay diverged at frame {row.frame} for {key}")
                 if row.frame != ev["endFrame"] or abs(row.time - ev["timeS"]) > 0.0001:
                     raise ValueError("The replay clock diverged")
-                encoder.stdin.write(frame_image(row, record, args.label).tobytes())
+                encoder.stdin.write(frame_image(decision_view, record, args.label).tobytes())
                 count += 1
             encoder.stdin.close()
             if not count or encoder.wait():
