@@ -72,7 +72,7 @@ def d1_model(checkpoint=None):
 
     mx.set_memory_limit(4 * 1024**3)
     mx.set_cache_limit(128 * 1024**2)
-    return load(
+    model = load(
         str(checkpoint) if checkpoint else snapshot_download(
             MODEL,
             revision=REVISION,
@@ -80,11 +80,22 @@ def d1_model(checkpoint=None):
             local_files_only=True,
         )
     )[0]
+    if checkpoint:
+        from drivers.local_vision.forward_motion import CONTRACT, MARKER
+        marker = Path(checkpoint) / MARKER
+        if marker.exists():
+            if json.loads(marker.read_text()).get("contract") != CONTRACT:
+                raise ValueError("Unknown D1 camera-input contract")
+            model._westward_motion_input = True
+    return model
 
 
 def d1_choice(model, media, prompt):
     from PIL import Image
 
+    if getattr(model, "_westward_motion_input", False):
+        from drivers.local_vision.forward_motion import model_input
+        media, prompt = model_input(media, prompt)
     query = {
         "maneuver": {
             "type": "choice",
