@@ -106,7 +106,7 @@ Of 772 V5 training targets, 551 request centered steering, 11 ask for a left man
 
 V5 drove 79.4 simulated seconds on the sealed traffic seed 2089127. At 66.52 seconds it first left West Burnside Street's drivable surface. It briefly regained the roadway. At 79.32 seconds it struck a building at 9.0 mph. Route progress at termination was 359.3 m. Peak speed was 29.9 mph. No pedestrians or cyclists were struck.
 
-There were 397 D1 decisions and 98 camera-based road-user speed interventions. The actual wheel target stayed left for several seconds approaching the first road departure and then changed to a right correction. The car reached 15.23 m from the original route. Independent physics replay recovered the building impact at tick 4,759 and matched per-step progress to within 0.000001 m. The stop-and-release drills and the full-route attempt measure different driving skills.
+There were 397 D1 decisions and 98 camera-based road-user speed interventions. The wheel target stayed left for several seconds approaching the first road departure. During the final 6.4 seconds all 32 commands requested the same right steering target (+0.06), including 20 decisions to ease right. The observed trajectory and commands establish the failure; they cannot isolate the camera estimate responsible. The car reached 15.23 m from the original route. Independent physics replay recovered the building impact at tick 4,759 and matched per-step progress to within 0.000001 m. The stop-and-release drills and the full-route attempt measure different driving skills.
 
 [Watch the complete 4× Nike attempt](nike-attempt-4x.mp4). The 19.85-second replay includes all 397 decisions through the first contact. Each decision is shown with the eight camera frames available when D1 made it. The contact counters describe the outcome after that command.
 
@@ -125,3 +125,10 @@ uv run training/inkling/replay_drive.py /tmp/westward-workers.json \
 ```
 
 The evaluation advances one simulated decision after each inference. On the fresh run, median inference took 243 ms, the 95th percentile took 268 ms and 4 of 397 inferences finished within the simulated 200 ms decision interval. Video playback speed is independent of inference speed.
+
+
+## Competition and compute
+
+Both runs used Halo's Hugging Face fine-tuning track, the native D1 maneuver and steering choices, and full-weight training on a Modal H100. All 1,918,181,888 parameters were trainable. The paired-loss gradient tests passed and the modified files passed lint. The upstream competition conventions suite returned 723 passes, four skips, 24 failures and 19 errors. All 43 failing or erroring test IDs also failed or errored on the unmodified pinned upstream revision. [Competition rules](https://whitecircle.com/halo/competition) · [Halo source](https://github.com/whitecircle/halo)
+
+Modal reported $3.79 of metered usage for the six applications in this experiment, including preflight, training and evaluation. All six stopped with zero running containers. This is the provider's usage measurement before any credit or payment reconciliation.
