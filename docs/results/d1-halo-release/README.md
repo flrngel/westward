@@ -50,3 +50,26 @@ V5 gives D1 two additional camera estimates. A 4.5 KiB appearance classifier sea
 The first V4 fit attempt was preempted. The table uses the completed attempt's training clock. Matched camera pairs reuse nearby frames in each trajectory, so the number of independent locations is smaller than the number of observations. Candidate selection uses the car's physical trajectory on the validation streets.
 
 Closed-loop imitation-learning studies have measured drivers that associate low speed with continued braking. This motivates matching vehicle history while changing the visible reason to stop. Our experiments measure the behavior directly. A physical stop can also come from a real obstruction, an optical false positive or the brake controller. TransFuser's public evaluation discussion records an example of surrounding simulator traffic failing to move. Bench2Drive measures specific abilities on distinct closed-loop scenarios, which informed the use of independent crossing, signal and queue sites here. [Cultrera et al.](https://fedebecat.github.io/assets/papers/cultrera2023addressing.pdf) · [TransFuser evaluation discussion](https://github.com/autonomousvision/transfuser/issues/16) · [Bench2Drive](https://papers.nips.cc/paper_files/paper/2024/hash/017761f94a1cd66d01c041aff85492c4-Abstract-Datasets_and_Benchmarks_Track.html)
+
+## Frozen model and independent native scores
+
+V5 with the service-brake actuator passed all 12 local validation drives. V4 with the same actuator passed ten and crossed an occupied stop line once. V5 still requested forward motion once on red. The selection record fixes the weights, camera contract and actuator before opening the independent street and traffic cases.
+
+The independent archive contains 562 observations from 16 drives at four new locations, including 60 paired decisions. Each comparison below uses identical camera images and text for all three weight sets in that row. Local production drivers keep the input contract associated with their checkpoint.
+
+| Camera inputs | Native weights | Both arms correct | Exact maneuver and steering |
+|---|---|---:|---:|
+| V4 motion features | Original D1 | 1/60 | 41.8% |
+| V4 motion features | V3 | 25/60 | 67.1% |
+| V4 motion features | V4 | 50/60 | 85.9% |
+| V5 visual context | Original D1 | 1/60 | 44.1% |
+| V5 visual context | V4 | 49/60 | 86.8% |
+| V5 visual context | V5 | 50/60 | 84.2% |
+
+The V5 increase from 41 to 44 correct validation pairs did not carry over to additional correct pairs on the independent archive. The native evaluator records one model prediction per observation and resamples whole episodes from those predictions.
+
+## Fresh Nike trip
+
+V5 drove 79.4 simulated seconds on the sealed traffic seed 2089127. At 66.52 seconds it first left West Burnside Street's drivable surface. It briefly regained the roadway. At 79.32 seconds it struck a building at 9.0 mph. Route progress at termination was 359.3 m. Peak speed was 29.9 mph. No pedestrians or cyclists were struck.
+
+There were 397 D1 decisions and 98 camera-based road-user speed interventions. The actual wheel target stayed left for several seconds approaching the first road departure and then changed to a right correction. The car reached 15.23 m from the original route. Independent physics replay recovered the building impact at tick 4,759 and matched per-step progress to within 0.000001 m. The stop-and-release drills and the full-route attempt measure different driving skills.
