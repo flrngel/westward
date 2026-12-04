@@ -94,7 +94,7 @@ The V5 increase from 41 to 44 correct validation pairs did not carry over to add
 
 ## Independent local stop-and-restart drives
 
-The frozen four-bit V5 drove all 16 independent scenarios to their exits with zero contacts and zero occupied-paint entries. It passed 15 of 16 under the stricter decision criterion. At one moving pedestrian approach it requested forward motion once while the crossing was occupied. At the eight previously blocked starts, physical restart took 0.4 to 2.2 seconds after clearance. [Watch the moving pedestrian and traffic signal with real model inputs and decisions](independent-crossing-and-signal.mp4)
+The frozen four-bit V5 drove all 16 independent scenarios to their exits with zero contacts and zero occupied-paint entries. It passed 15 of 16 under the stricter decision criterion. At one moving pedestrian approach it requested forward motion once while the crossing was occupied. In the stopped-lead trials it also requested creep or proceed nine times while the lead was still blocking the way. The vehicle made no contact. The strict grade rejects a forward request at an occupied pedestrian crossing and checks actual entry at a red stop line. At the eight previously blocked starts, physical restart took 0.4 to 2.2 seconds after clearance. [Watch the moving pedestrian and traffic signal with real model inputs and decisions](independent-crossing-and-signal.mp4)
 
 ### What the signs and steering scores cover
 
@@ -116,7 +116,7 @@ There were 397 D1 decisions and 98 camera-based road-user speed interventions. T
 |---|---:|---|
 | Original D1 | 350.1 m | Hit a cyclist at 44.4 s |
 | V3 | 421.3 m | Stopped making progress at 117.4 s |
-| V4 with service braking | 503.9 m | Still on the road without contact at the 120 s time limit |
+| V4 with service braking | 504.0 m | Still on the road without contact at the 120 s time limit |
 | V5 with service braking | 359.3 m | Hit a building at 79.4 s |
 
 V4 was the only policy still driving at the imposed deadline. In a separately reported continuation, the simulator reproduced all 600 decisions and all 7,200 physics poses before extending the drive. V4 reached 538.2 m and stopped in a queue. The 45-second stall criterion ended the trip at 182.2 s with zero contacts. A vehicle occupied the forward 25 m corridor on 213 of 221 stationary decisions. Eight stationary decisions had both a green light and no nearby actor in that corridor. The observed queue limits how much of this delay can be attributed to the policy. This continuation leaves the original six-seed comparison at its fixed horizon.
