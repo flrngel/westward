@@ -30,6 +30,11 @@ function bodyGap(p,actor,body,normal,moving=ego){
   return gap;
 }
 
+// Conservative signed distance along the separating body axes, in metres.
+export function actorClearance(egoPose, actor){
+  return bodyGap(egoPose,actor,vehicleFootprint(actor.kind) || {length:.55,width:.55});
+}
+
 // Sweep the driver's full body along a short lane segment. Include a second
 // of motion for a road user still creeping out of the controlled area.
 export function blocksLanePassage(from,to,driver,other,margin=.45){

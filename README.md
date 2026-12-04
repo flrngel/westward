@@ -28,6 +28,8 @@ Open **Experiment** to choose the seed, endpoints, route, signal-clock offset, w
 
 For external training, a browser worker advances only when its trainer submits an action. The included Python client supports a hand-written policy, streamed JPEG/action datasets, Gymnasium environments and a CPU training example with resumable checkpoints. A worker pool lets a shared model collect camera observations in parallel. [Worker setup and examples](training/README.md)
 
+The Inkling 2 Mini pipeline builds a private multimodal dataset from the recorded Burnside Bridge to Nike commute, checks counterfactual actions against simulator physics, and prepares an attention adapter for local driving. [Dataset design and Halo training](training/inkling/README.md)
+
 ## Burnside Bridge to Nike
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
