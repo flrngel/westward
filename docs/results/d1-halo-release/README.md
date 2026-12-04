@@ -110,6 +110,17 @@ There were 397 D1 decisions and 98 camera-based road-user speed interventions. T
 
 [Watch the complete 4× Nike attempt](nike-attempt-4x.mp4). The 19.85-second replay includes all 397 decisions through the first contact. Each decision is shown with the eight camera frames available when D1 made it. The contact counters describe the outcome after that command.
 
+### How the other checkpoints ended on the same fresh trip
+
+| Frozen driver | Distance at the original endpoint | Terminal event |
+|---|---:|---|
+| Original D1 | 350.1 m | Hit a cyclist at 44.4 s |
+| V3 | 421.3 m | Stopped making progress at 117.4 s |
+| V4 with service braking | 503.9 m | Still on the road without contact at the 120 s time limit |
+| V5 with service braking | 359.3 m | Hit a building at 79.4 s |
+
+V4 was the only policy still driving at the imposed deadline. In a separately reported continuation, the simulator reproduced all 600 decisions and all 7,200 physics poses before extending the drive. V4 reached 538.2 m and stopped in a queue. The 45-second stall criterion ended the trip at 182.2 s with zero contacts. A vehicle occupied the forward 25 m corridor on 213 of 221 stationary decisions. Eight stationary decisions had both a green light and no nearby actor in that corridor. The observed queue limits how much of this delay can be attributed to the policy. This continuation leaves the original six-seed comparison at its fixed horizon.
+
 ## Reproduce the local drive
 
 The selected policy is a 1.3 GiB four-bit MLX export on Apple Silicon. Its checkpoint marker verifies the installed camera transform. With [one worker running](../../../training/README.md#run-one-worker), these commands use the same eight-camera contract, actuator, seed and termination settings as the fresh trial. Use fresh output filenames.
