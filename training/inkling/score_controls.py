@@ -50,7 +50,7 @@ def reconstructed_controls(archive_path):
 
 
 def score(args, url):
-    model = d1_model() if args.model == "d1" else None
+    model = d1_model(args.d1_dir) if args.model == "d1" else None
     counts = Counter()
     estimates = (
         reconstructed_controls(args.camera_archive) if args.camera_archive else None

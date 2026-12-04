@@ -64,7 +64,7 @@ def mini_choice(url, media, prompt, recognition=False):
         return json.load(response)["content"].strip()
 
 
-def d1_model():
+def d1_model(checkpoint=None):
     from drivers.local_vision.drive import MODEL, REVISION
     from huggingface_hub import snapshot_download
     import mlx.core as mx
@@ -73,7 +73,7 @@ def d1_model():
     mx.set_memory_limit(4 * 1024**3)
     mx.set_cache_limit(128 * 1024**2)
     return load(
-        snapshot_download(
+        str(checkpoint) if checkpoint else snapshot_download(
             MODEL,
             revision=REVISION,
             allow_patterns=["*.safetensors", "*.json", "*.jinja"],
@@ -127,6 +127,8 @@ def d1_control_choice(model, media, prompt):
 
 
 def model_endpoint(args):
+    if args.d1_dir and args.model != 'd1':
+        raise ValueError('--d1-dir requires --model d1')
     if args.adapter and not args.local_dir:
         raise ValueError("--adapter requires --local-dir")
     if args.local_dir and args.model != "mini":
@@ -140,6 +142,7 @@ def model_endpoint(args):
 
 def model_arguments(parser):
     parser.add_argument("--model", choices=("mini", "d1"), default="mini")
+    parser.add_argument("--d1-dir", type=Path, help="A trained local D1 MLX checkpoint")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--url", default="http://127.0.0.1:8080")
     group.add_argument(
@@ -158,7 +161,7 @@ def run(args, url):
     cv2.setNumThreads(3)
     require_headroom()
     policy = NavigationObservation()
-    model = d1_model() if args.model == "d1" else None
+    model = d1_model(args.d1_dir) if args.model == "d1" else None
     worker = Experiment(load_workers(args.manifest)[0])
     row = worker.reset(
         onboard="navigation",

@@ -39,7 +39,7 @@ def score(args, url):
         for i in rng.sample(group, min(8, len(group)))
     )
     rows = ds.with_format("arrow")
-    model = d1_model() if args.model == "d1" else None
+    model = d1_model(args.d1_dir) if args.model == "d1" else None
     results = []
     for index in indices:
         require_headroom()
