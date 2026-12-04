@@ -93,7 +93,7 @@ On the 965 v2 test observations, joint maneuver and steering accuracy was 30.78%
 
 One held-out pedestrian pair kept the instruments, navigation and prior controls identical. Exactly 235 front-camera pixels differed at the audited decision. The teacher called for slowing with a pedestrian on the crosswalk and proceeding with the path clear. All four checkpoints chose to proceed in both scenes. On the later release frame the teacher proceeded. V2 and v3 both chose to hold. This test identifies a missed hazard and a missed restart at one crossing. The zero person-contact count on the five short v3 drives cannot establish pedestrian recognition.
 
-The next collection should include matched pedestrian arrival, occupancy and clearance sequences at many independent crossings, with visible and partly occluded approaches. It should also capture genuine green-light and queue releases after sustained stops. Evaluate the first justified brake, premature release into an occupied crossing, delay after clearance, and continued route progress on fresh traffic. The earlier training format counted many frames from the same approach as separate decisions.
+The subsequent experiment collected matched pedestrian, signal and queue releases at 15 independent sites. It measures the first justified brake, premature forward requests, physical entry and post-clearance progress. The earlier training format counted many frames from the same approach as separate decisions. [Stop-and-restart data and results](../d1-halo-release/README.md)
 
 ## Compute and artifacts
 
