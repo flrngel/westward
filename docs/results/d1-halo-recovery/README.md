@@ -36,3 +36,20 @@ One H100 updated all 1,918,181,888 trainable parameters in 1,276 optimizer updat
 | 884239 | 347.1 m | 291.2 m | 299.6 m |
 
 These are metres of route progress before the drive ended. On 59173 the recovery model broke the bridge railing and became airborne, then wrecked on landing with zero registered object contacts. The other three v2 drives ended at contact. All four finished short of the original D1. The simulator’s default policy remains the original checkpoint.
+
+## Learning to recover before crossing a lane boundary
+
+In the last 20 decisions of each of these four v2 drives, the model requested the same left steering target every time. Replaying 59173 showed that the car was already pointing 8.3° away from its intended lane while its centre was only 0.24 m from the planned path. This motivated a second dataset focused on recognizing and correcting a heading error at speed.
+
+We drove 32 episodes on four other Portland bridges and four divided arterials. The fit used Fremont Bridge, Marquam Bridge and two arterials. Broadway Bridge and a third arterial supplied validation. Ross Island Bridge and the fourth arterial supplied the held-out test. All eight sites are outside the evaluation route. We retained the road geometry and tracking errors in a separate audit record. Only the mounted camera images, pixel estimates, vehicle instruments and ordinary navigation were exposed to D1.
+
+One training episode on Fremont Bridge illustrates why the recorded sequence matters. A short left steering disturbance started at 0.8 s. At 1.4 s the expert took over, applied right steering and slowed. The car continued to drift left for another second before its lateral motion reversed.
+
+| Time | Heading error | Lateral displacement | Applied action |
+|---|---:|---:|---|
+| 1.2 s | −7.1° | −0.25 m | Last left steering disturbance |
+| 1.4 s | −14.3° | −0.69 m | Steer right and slow |
+| 1.8 s | −22.2° | −2.15 m | Maintain right steering and brake |
+| 2.4 s | −1.3° | −3.21 m | Reduce right steering as heading recovers |
+
+Across 16 induced disturbances, the teacher finished 15 within 0.5 m and 3° of the intended lane. A Naito Parkway recovery ended in a collision. The raw record preserves it, and the five decisions leading to the collision were excluded from training. The fit contains 647 new bridge and arterial observations, 205 previous STOP/signal observations, 69 matched pedestrian-crossing observations and 206 previous recovery observations. Validation and test each contain 336 decisions. The maximum training speed was 39.8 mph. Of the new training observations, 47 already had at least 4° of heading error while still within 0.9 m of the lane centre.
