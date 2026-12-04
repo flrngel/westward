@@ -54,7 +54,8 @@ def frame_image(row, record, name):
     text(900, 312, f"Throttle   {cmd['throttle']:.0%}", 22)
     text(900, 353, f"Brake       {cmd['brake']:.0%}", 22)
     text(900, 412, f"Route progress   {ev['routeProgressM'] - ev['progressM']:.0f} m", 19)
-    text(900, 452, f"Contacts   {row.info['collisions']}     People hit   {row.info['peopleHit']}", 18)
+    text(900, 448, "AFTER THIS COMMAND", 13, "#acc0c4", True)
+    text(900, 470, f"Contacts   {ev['collisions']}     People hit   {ev['peopleHit']}", 18)
     if ev["reason"]:
         text(900, 498, "Ends: " + ev["reason"].replace("_", " "), 20, "#ffc488", True)
     text(20, 682, f"Simulation  {row.time:.1f} s     |     Decision frame  {record['frame']:,}", 17)
