@@ -98,7 +98,7 @@ The frozen four-bit V5 drove all 16 independent scenarios to their exits with ze
 
 ### What the signs and steering scores cover
 
-V5 applied a stopping maneuver on all 16 labeled STOP approaches in the earlier driving probe. When separately asked to identify the visible control from raw camera images, it named 16 of 18 facing STOP signs correctly. In 18 matched views with no facing control it called 16 green and only two empty. An action match alone cannot establish that the model identified the sign.
+V5 applied a stopping maneuver on all 16 labeled STOP approaches in the earlier driving probe. When separately asked to identify the visible control from raw camera images, it named 16 of 18 facing STOP signs correctly. In 18 matched views with no facing control it called 16 green and only two empty. On these same 36 photographs the original D1 classified 36 correctly, V3 scored 27, V4 scored 18 and V5 scored 18. The action-only fits regressed on explicit control identification even as braking decisions improved.
 
 Of 772 V5 training targets, 551 request centered steering, 11 ask for a left maneuver, 11 ask for a right maneuver and none ask for reverse. On the independent archive, 516 of 562 target steering commands are centered. All 562 maneuver targets are hold, approach-stop or proceed. This archive measures decisions at the sampled conflicts. It cannot measure steering recovery on an unfamiliar urban trajectory. The Nike drives below test what happens when those errors accumulate.
 

@@ -2,7 +2,9 @@
 
 Westward is a browser-based driving simulator for testing how a policy behaves in traffic. Drive manually, connect a handwritten controller, or run a local vision model. Every applied steering and pedal command changes what the vehicle cameras see next.
 
-On one recorded drive, LiquidAI D1-2B traveled **14.43 km from Burnside Bridge to the public approach to Nike World Headquarters** with zero recorded ego contacts. The run logs both what the driver believed and what happened, so a researcher can trace a decision back to the images, estimated scene and available maneuvers. [Run results](#what-the-nike-run-demonstrated) · [Limits and next experiments](#limits-and-next-experiments)
+The latest Halo-trained D1 uses eight mounted cameras, vehicle instruments and ordinary turn-by-turn navigation. On this Mac it cleared all 16 held-out short traffic scenarios. On a separate Burnside–Nike trip it hit a building after 359 m. The replay shows the camera views and model decision through first contact. [Four-policy evaluation](docs/results/d1-halo-release/README.md) · [Watch the 4× trip](docs/results/d1-halo-release/nike-attempt-4x.mp4)
+
+An earlier driver used a detailed pre-trip lane map and a trajectory planner alongside LiquidAI D1-2B. That configuration traveled **14.43 km from Burnside Bridge to the public approach to Nike World Headquarters** with zero recorded ego contacts on one seed. [Historical drive and input contract](#what-the-nike-run-demonstrated) · [Limits and next experiments](#limits-and-next-experiments)
 
 ## Run locally
 
