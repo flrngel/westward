@@ -1,0 +1,56 @@
+[
+  {
+    "kind": "pedestrian",
+    "pair": "train-pedestrian-3789625209-13200268876-v0-60",
+    "labels": [
+      "Bg",
+      "Eg"
+    ],
+    "baseFrames": [
+      "86f093af5a78e4ed025fe368f639edd6da9a50b6bb54ccf3a1d3d474308c4013.jpg",
+      "2b8768dd5648c6e0379d19ecfb9b15fbb9ed45fc5e98ab57c680eb36a61e5a6e.jpg"
+    ],
+    "crop": [
+      164,
+      94,
+      195,
+      77
+    ]
+  },
+  {
+    "kind": "signal",
+    "pair": "train-signal-13512809331-1389069101-v2-0",
+    "labels": [
+      "Ag",
+      "Eg"
+    ],
+    "baseFrames": [
+      "224c417af866936289efab64fb0f49e0f4e1788821a23dc667c6c2d766cd4258.jpg",
+      "08d5bebd52b116de93adbbd4326b7e4f87414a042da2aff2ecb564642b3139e5.jpg"
+    ],
+    "crop": [
+      120,
+      0,
+      195,
+      77
+    ]
+  },
+  {
+    "kind": "queue",
+    "pair": "train-queue-1496661381-1496661383-v2-0",
+    "labels": [
+      "Ag",
+      "Eg"
+    ],
+    "baseFrames": [
+      "3a2c9ac016d3eb8a0347f88a41c427a20bf2a105f140b335578848ccfd604e09.jpg",
+      "90dc817ef16e1d8542d30abd6e8575786cbcf34128a593c8264124e9eb1f2daa.jpg"
+    ],
+    "crop": [
+      129,
+      127,
+      195,
+      77
+    ]
+  }
+]
