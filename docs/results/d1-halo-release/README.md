@@ -96,6 +96,12 @@ The V5 increase from 41 to 44 correct validation pairs did not carry over to add
 
 The frozen four-bit V5 drove all 16 independent scenarios to their exits with zero contacts and zero occupied-paint entries. It passed 15 of 16 under the stricter decision criterion. At one moving pedestrian approach it requested forward motion once while the crossing was occupied. At the eight previously blocked starts, physical restart took 0.4 to 2.2 seconds after clearance. [Watch the moving pedestrian and traffic signal with real model inputs and decisions](independent-crossing-and-signal.mp4)
 
+### What the signs and steering scores cover
+
+V5 applied a stopping maneuver on all 16 labeled STOP approaches in the earlier driving probe. When separately asked to identify the visible control from raw camera images, it named 16 of 18 facing STOP signs correctly. In 18 matched views with no facing control it called 16 green and only two empty. An action match alone cannot establish that the model identified the sign.
+
+Of 772 V5 training targets, 551 request centered steering, 11 ask for a left maneuver, 11 ask for a right maneuver and none ask for reverse. On the independent archive, 516 of 562 target steering commands are centered. All 562 maneuver targets are hold, approach-stop or proceed. This archive measures decisions at the sampled conflicts. It cannot measure steering recovery on an unfamiliar urban trajectory. The Nike drives below test what happens when those errors accumulate.
+
 ## Fresh Nike trip
 
 V5 drove 79.4 simulated seconds on the sealed traffic seed 2089127. At 66.52 seconds it first left West Burnside Street's drivable surface. It briefly regained the roadway. At 79.32 seconds it struck a building at 9.0 mph. Route progress at termination was 359.3 m. Peak speed was 29.9 mph. No pedestrians or cyclists were struck.
