@@ -1,0 +1,562 @@
+{
+  "dataset": {
+    "train": {
+      "rows": 1032,
+      "sites": 18,
+      "episodes": 504,
+      "maneuver": {
+        "B": 396,
+        "E": 444,
+        "A": 48,
+        "C": 12,
+        "D": 132
+      },
+      "rack": {
+        "g": 354,
+        "j": 130,
+        "d": 130,
+        "k": 122,
+        "c": 122,
+        "i": 84,
+        "e": 84,
+        "f": 6
+      }
+    },
+    "validation": {
+      "rows": 344,
+      "sites": 6,
+      "episodes": 168,
+      "maneuver": {
+        "B": 132,
+        "E": 148,
+        "A": 16,
+        "C": 4,
+        "D": 44
+      },
+      "rack": {
+        "g": 117,
+        "j": 45,
+        "d": 47,
+        "k": 39,
+        "c": 37,
+        "i": 28,
+        "e": 28,
+        "f": 3
+      }
+    },
+    "test": {
+      "rows": 344,
+      "sites": 6,
+      "episodes": 168,
+      "maneuver": {
+        "B": 132,
+        "E": 148,
+        "A": 16,
+        "C": 4,
+        "D": 44
+      },
+      "rack": {
+        "g": 118,
+        "j": 44,
+        "d": 44,
+        "k": 40,
+        "c": 40,
+        "i": 28,
+        "e": 28,
+        "f": 2
+      }
+    },
+    "minCrossSplitFrontThumbnailMAE": 8.785590277777779,
+    "fitSha256": "6d5b8f19b85240e10284b722243423ea3fb0dc41b10c7813da4a182b9658188f",
+    "evaluationSha256": "fa8a7b37c05d3687dfafee97de4886a9e6fc5ec9b8cad01a82c0cd590aa5c3e0"
+  },
+  "smoke": {
+    "fit": {
+      "steps": 1,
+      "loss": 0.5586700439453125,
+      "parameter": "model.language_model.layers.23.conv.in_proj.weight",
+      "maxWeightChange": 1.9988510757684708e-05,
+      "maxProbeLogitChange": 12.654350280761719,
+      "trainable": 1918181888,
+      "peakGpuGiB": 28.879271984100342,
+      "metrics": {
+        "train_runtime": 1.3044,
+        "train_samples_per_second": 0.767,
+        "train_steps_per_second": 0.767,
+        "train_loss": 0.5586700439453125,
+        "parallelism/dp_size": 1,
+        "epoch": 0.25
+      }
+    },
+    "reload": {
+      "nativeChoiceParity": true,
+      "reloadMaxError": 0.0,
+      "codes": [
+        "Eg"
+      ],
+      "datasetSha256": "6d5b8f19b85240e10284b722243423ea3fb0dc41b10c7813da4a182b9658188f"
+    }
+  },
+  "full": {
+    "steps": 516,
+    "loss": 0.4894137305113696,
+    "parameter": "model.language_model.layers.23.conv.in_proj.weight",
+    "maxWeightChange": 0.0003957711160182953,
+    "maxProbeLogitChange": 13.649803161621094,
+    "trainable": 1918181888,
+    "peakGpuGiB": 40.61778020858765,
+    "metrics": {
+      "train_runtime": 838.1271,
+      "train_samples_per_second": 2.463,
+      "train_steps_per_second": 0.616,
+      "train_loss": 0.4894137305113696,
+      "parallelism/dp_size": 1,
+      "epoch": 2.0
+    }
+  },
+  "validation": {
+    "258": {
+      "rows": 344,
+      "maneuver": 0.9098837209302325,
+      "rack": 0.752906976744186,
+      "joint": 0.688953488372093,
+      "correctionDirection": 0.9383259911894273,
+      "stopRecall": 0.8918918918918919,
+      "goRecall": 0.9210526315789473
+    },
+    "516": {
+      "rows": 344,
+      "maneuver": 0.9069767441860465,
+      "rack": 0.8226744186046512,
+      "joint": 0.747093023255814,
+      "correctionDirection": 0.973568281938326,
+      "stopRecall": 0.8581081081081081,
+      "goRecall": 0.9407894736842105
+    }
+  },
+  "localHeldout": {
+    "base": {
+      "all": {
+        "rows": 344,
+        "maneuver": 0.5988372093023255,
+        "rack": 0.3430232558139535,
+        "joint": 0.19767441860465115,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.30405405405405406,
+        "goRecall": 0.9736842105263158
+      },
+      "59173": {
+        "rows": 344,
+        "maneuver": 0.5901162790697675,
+        "rack": 0.3546511627906977,
+        "joint": 0.20348837209302326,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.3106060606060606,
+        "goRecall": 0.9605263157894737
+      },
+      "64091": {
+        "rows": 344,
+        "maneuver": 0.5726744186046512,
+        "rack": 0.3372093023255814,
+        "joint": 0.18604651162790697,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.3,
+        "goRecall": 0.971830985915493
+      },
+      "71633": {
+        "rows": 348,
+        "maneuver": 0.5833333333333334,
+        "rack": 0.33045977011494254,
+        "joint": 0.1810344827586207,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.2323943661971831,
+        "goRecall": 0.975609756097561
+      }
+    },
+    "tuned": {
+      "all": {
+        "rows": 344,
+        "maneuver": 0.9767441860465116,
+        "rack": 0.7267441860465116,
+        "joint": 0.7034883720930233,
+        "correctionDirection": 0.9424778761061947,
+        "stopRecall": 0.9459459459459459,
+        "goRecall": 1.0
+      },
+      "59173": {
+        "rows": 344,
+        "maneuver": 0.9767441860465116,
+        "rack": 0.7238372093023255,
+        "joint": 0.7005813953488372,
+        "correctionDirection": 0.9594594594594594,
+        "stopRecall": 0.9393939393939394,
+        "goRecall": 1.0
+      },
+      "64091": {
+        "rows": 344,
+        "maneuver": 0.9883720930232558,
+        "rack": 0.7325581395348837,
+        "joint": 0.7209302325581395,
+        "correctionDirection": 0.9429824561403509,
+        "stopRecall": 0.975,
+        "goRecall": 1.0
+      },
+      "71633": {
+        "rows": 348,
+        "maneuver": 0.9655172413793104,
+        "rack": 0.764367816091954,
+        "joint": 0.7298850574712644,
+        "correctionDirection": 0.9227467811158798,
+        "stopRecall": 0.9154929577464789,
+        "goRecall": 1.0
+      }
+    }
+  },
+  "nativeHeldout": {
+    "base": {
+      "59173": {
+        "rows": 344,
+        "maneuver": 0.5668604651162791,
+        "rack": 0.3546511627906977,
+        "joint": 0.19476744186046513,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.2878787878787879,
+        "goRecall": 0.9605263157894737
+      },
+      "64091": {
+        "rows": 344,
+        "maneuver": 0.5494186046511628,
+        "rack": 0.3372093023255814,
+        "joint": 0.18023255813953487,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.30625,
+        "goRecall": 0.971830985915493
+      },
+      "71633": {
+        "rows": 348,
+        "maneuver": 0.5689655172413793,
+        "rack": 0.33045977011494254,
+        "joint": 0.1752873563218391,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.20422535211267606,
+        "goRecall": 0.975609756097561
+      }
+    },
+    "tuned": {
+      "59173": {
+        "rows": 344,
+        "maneuver": 0.9767441860465116,
+        "rack": 0.7325581395348837,
+        "joint": 0.7093023255813954,
+        "correctionDirection": 0.954954954954955,
+        "stopRecall": 0.9393939393939394,
+        "goRecall": 1.0
+      },
+      "64091": {
+        "rows": 344,
+        "maneuver": 0.9883720930232558,
+        "rack": 0.7412790697674418,
+        "joint": 0.7296511627906976,
+        "correctionDirection": 0.9385964912280702,
+        "stopRecall": 0.975,
+        "goRecall": 1.0
+      },
+      "71633": {
+        "rows": 348,
+        "maneuver": 0.9655172413793104,
+        "rack": 0.7672413793103449,
+        "joint": 0.7327586206896551,
+        "correctionDirection": 0.9227467811158798,
+        "stopRecall": 0.9154929577464789,
+        "goRecall": 1.0
+      }
+    }
+  },
+  "nativeMean": {
+    "base": {
+      "maneuver": 0.5617481956696071,
+      "rack": 0.34077341174374054,
+      "joint": 0.18342911877394635,
+      "correctionDirection": 0.0,
+      "stopRecall": 0.26611804666382133,
+      "goRecall": 0.9693223526008425
+    },
+    "tuned": {
+      "maneuver": 0.9768778401496926,
+      "rack": 0.7470261962042235,
+      "joint": 0.7239040363539161,
+      "correctionDirection": 0.9387660757663017,
+      "stopRecall": 0.9432956323801395,
+      "goRecall": 1.0
+    }
+  },
+  "road": {
+    "base": [
+      {
+        "seed": 59173,
+        "decisions": 408,
+        "timeS": 81.59999999999665,
+        "routeProgressM": 415.87351152919507,
+        "contacts": 1,
+        "peopleHit": 0,
+        "reason": "contact",
+        "steering": {
+          "g": 408
+        },
+        "peakMph": 29.855186246785106,
+        "interventions": 193,
+        "medianMs": 153.8563754875213,
+        "p95Ms": 201.1329592205584,
+        "within200ms": 387
+      },
+      {
+        "seed": 64091,
+        "decisions": 359,
+        "timeS": 71.79999999999721,
+        "routeProgressM": 415.43145229412914,
+        "contacts": 1,
+        "peopleHit": 1,
+        "reason": "contact",
+        "steering": {
+          "g": 359
+        },
+        "peakMph": 29.879906399858637,
+        "interventions": 196,
+        "medianMs": 140.46450005844235,
+        "p95Ms": 159.449125174433,
+        "within200ms": 359
+      },
+      {
+        "seed": 71633,
+        "decisions": 413,
+        "timeS": 82.5999999999966,
+        "routeProgressM": 415.912045898779,
+        "contacts": 1,
+        "peopleHit": 0,
+        "reason": "contact",
+        "steering": {
+          "g": 413
+        },
+        "peakMph": 27.216800969131565,
+        "interventions": 228,
+        "medianMs": 140.80695901066065,
+        "p95Ms": 157.87116577848792,
+        "within200ms": 413
+      }
+    ],
+    "tuned": [
+      {
+        "seed": 59173,
+        "decisions": 186,
+        "timeS": 37.19999999999917,
+        "routeProgressM": 295.8797319481927,
+        "contacts": 1,
+        "peopleHit": 0,
+        "reason": "contact",
+        "steering": {
+          "g": 121,
+          "f": 3,
+          "d": 11,
+          "c": 18,
+          "e": 15,
+          "i": 9,
+          "j": 6,
+          "k": 3
+        },
+        "peakMph": 29.866170846032897,
+        "interventions": 52,
+        "medianMs": 114.61131204850972,
+        "p95Ms": 127.35604215413332,
+        "within200ms": 186
+      },
+      {
+        "seed": 64091,
+        "decisions": 204,
+        "timeS": 40.79999999999897,
+        "routeProgressM": 288.0457726322757,
+        "contacts": 1,
+        "peopleHit": 0,
+        "reason": "contact",
+        "steering": {
+          "g": 142,
+          "e": 12,
+          "d": 18,
+          "j": 5,
+          "k": 5,
+          "i": 2,
+          "c": 20
+        },
+        "peakMph": 29.73182359509863,
+        "interventions": 73,
+        "medianMs": 127.42272904142737,
+        "p95Ms": 141.4483329281211,
+        "within200ms": 204
+      },
+      {
+        "seed": 71633,
+        "decisions": 29,
+        "timeS": 5.799999999999985,
+        "routeProgressM": 28.08185698086685,
+        "contacts": 1,
+        "peopleHit": 0,
+        "reason": "contact",
+        "steering": {
+          "g": 15,
+          "f": 1,
+          "e": 2,
+          "d": 7,
+          "c": 1,
+          "j": 3
+        },
+        "peakMph": 20.276029167205465,
+        "interventions": 17,
+        "medianMs": 142.30845915153623,
+        "p95Ms": 164.9522497318685,
+        "within200ms": 29
+      }
+    ]
+  },
+  "roadSummary": {
+    "base": {
+      "decisions": 1180,
+      "nonNeutral": 0,
+      "medianProgressM": 415.87351152919507,
+      "p50Ms": 144.06577125191689,
+      "p95Ms": 182.42566706612706,
+      "within200ms": 1159,
+      "contacts": 3,
+      "peopleHit": 1,
+      "safetyInterventions": 617
+    },
+    "tuned": {
+      "decisions": 419,
+      "nonNeutral": 141,
+      "medianProgressM": 288.0457726322757,
+      "p50Ms": 122.24879115819931,
+      "p95Ms": 143.88987515121698,
+      "within200ms": 419,
+      "contacts": 3,
+      "peopleHit": 0,
+      "safetyInterventions": 142
+    }
+  },
+  "replay": {
+    "base-59173": {
+      "verified": true,
+      "maxSpeedError": 0,
+      "countsMatch": true,
+      "hit": {
+        "frame": 4894,
+        "approachSpeedMps": 1.1374094420315595,
+        "impactSpeedMps": 1.1374094420315595,
+        "road": "Northwest 4th Avenue",
+        "kind": "buildingContact"
+      }
+    },
+    "base-64091": {
+      "verified": true,
+      "maxSpeedError": 1.865174681370263e-14,
+      "countsMatch": true,
+      "hit": {
+        "frame": 4306,
+        "approachSpeedMps": 3.542242232793934,
+        "road": "Northwest 3rd Avenue",
+        "kind": "pedestrian"
+      }
+    },
+    "base-71633": {
+      "verified": true,
+      "maxSpeedError": 3.730349362740526e-14,
+      "countsMatch": true,
+      "hit": {
+        "frame": 4948,
+        "approachSpeedMps": 6.41303045055964,
+        "impactSpeedMps": 6.41303045055964,
+        "road": "Northwest 4th Avenue",
+        "kind": "buildingContact"
+      }
+    },
+    "tuned-59173": {
+      "verified": true,
+      "maxSpeedError": 0,
+      "countsMatch": true,
+      "hit": {
+        "frame": 2227,
+        "approachSpeedMps": 10.959309749183737,
+        "impactSpeedMps": 10.959309749183737,
+        "road": "West Burnside Street",
+        "kind": "buildingContact"
+      }
+    },
+    "tuned-64091": {
+      "verified": true,
+      "maxSpeedError": 4.440892098500626e-14,
+      "countsMatch": true,
+      "hit": {
+        "frame": 2441,
+        "approachSpeedMps": 8.897381335606074,
+        "impactSpeedMps": 8.897381335606074,
+        "road": "West Burnside Street",
+        "kind": "buildingContact"
+      }
+    },
+    "tuned-71633": {
+      "verified": true,
+      "maxSpeedError": 0,
+      "countsMatch": true,
+      "hit": {
+        "frame": 339,
+        "approachSpeedMps": 2.5989819344073735,
+        "impactSpeedMps": 0.8664358148295693,
+        "road": "Burnside Bridge",
+        "kind": "traffic vehicle"
+      }
+    }
+  },
+  "checkpoint": {
+    "native": {
+      "files": {
+        "model.safetensors": "18fa00cc61f1af84b77e14e95134a6a3efb13243d75b0a23a33a86d24b18089f"
+      },
+      "weightBytes": 7672781352
+    },
+    "mlx4": {
+      "files": {
+        "weights-0001.safetensors": "1feb5186a443f0c4c0809799f2e9c7830c0d760ada617db37e2099f4cad7ffec",
+        "weights-0002.safetensors": "328a4471ed9ba93fe6ed6a20a4e5358ed8dab3f36b1a6a034d490007b2b51659",
+        "weights-0003.safetensors": "3f3901f70e0b437fb3ef277bb3ce07d04deda2c5f61929948d2e83a1bf30207e",
+        "weights-0004.safetensors": "7b634e903b56634aa7f3ed805151f33ac0fc3be3eaeb889d010cf7d87f0b5c80",
+        "weights-0005.safetensors": "96a851b05777644a704de6efa28db4aa0db85a45625a04ffe9fb1a39fe683b08",
+        "weights-0006.safetensors": "59e02d20606675247eec191d781df18a608727bc29c6ef4ffa2437b29cd30958",
+        "weights-0007.safetensors": "18ed02e3aedbc75d476c23f70ebac86e5f5384fd260e6f31382fb9dce0209dad",
+        "weights-0008.safetensors": "90db4012ac0405e25d765aa744728f3136bd3f5348e8c39e78d6c418c9f3f086",
+        "weights-0009.safetensors": "2e1ffa3e6954a6f598e0cb9bd19a44c1dcba32bc8465b6a9399c8b5b4222aed4",
+        "weights-0010.safetensors": "27b50f68abb402274b6e6c6829d7472e0786e90e65be78fb016ede3907639a9e",
+        "weights-0011.safetensors": "186aaa239881223d5dac18b6e1ce258f9e60eea6626e8eee9a221ffdd923d11d"
+      },
+      "weightBytes": 1351858995
+    }
+  },
+  "compute": {
+    "observedAt": "2026-12-04T10:52:32.688680-08:00",
+    "reportUSD": 2.03456268,
+    "startupAlertAppUSD": 0.0,
+    "coverage": [
+      "ap-4KCwuKWbGNnlP9SiJWvzzS",
+      "ap-Qu9z80FzpkRGSfK3XwHkvQ",
+      "ap-RMrDi4L9Gql2RAqGaYeYhr",
+      "ap-Y7sI3i6KVL7NaNi0aBCyjN",
+      "ap-Z4PSMWJ2AmqyuY4Mij5Ju6",
+      "ap-jD44KbMd7Fz5bEOQhPhnZh",
+      "ap-qYKCpIB8CJcotp3z5PxiDU",
+      "ap-wA9lnuxDw7kMXgOZebwEQg"
+    ],
+    "allApps": 8,
+    "runningContainers": 0,
+    "alertState": "stopped"
+  },
+  "selection": {
+    "rule": "Maximum unweighted validation mean of maneuver accuracy, correction direction, stop recall and go recall. The first epoch wins ties.",
+    "step": 516
+  }
+}
