@@ -101,3 +101,5 @@ The frozen four-bit V5 drove all 16 independent scenarios to their exits with ze
 V5 drove 79.4 simulated seconds on the sealed traffic seed 2089127. At 66.52 seconds it first left West Burnside Street's drivable surface. It briefly regained the roadway. At 79.32 seconds it struck a building at 9.0 mph. Route progress at termination was 359.3 m. Peak speed was 29.9 mph. No pedestrians or cyclists were struck.
 
 There were 397 D1 decisions and 98 camera-based road-user speed interventions. The actual wheel target stayed left for several seconds approaching the first road departure and then changed to a right correction. The car reached 15.23 m from the original route. Independent physics replay recovered the building impact at tick 4,759 and matched per-step progress to within 0.000001 m. The stop-and-release drills and the full-route attempt measure different driving skills.
+
+[Watch the complete 4× Nike attempt](nike-attempt-4x.mp4). The 19.85-second replay includes all 397 decisions through the first contact. Each decision is shown with the eight camera frames available when D1 made it. The contact counters describe the outcome after that command.
