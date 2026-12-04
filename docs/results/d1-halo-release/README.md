@@ -92,6 +92,10 @@ The independent archive contains 562 observations from 16 drives at four new loc
 
 The V5 increase from 41 to 44 correct validation pairs did not carry over to additional correct pairs on the independent archive. The native evaluator records one model prediction per observation and resamples whole episodes from those predictions.
 
+## Independent local stop-and-restart drives
+
+The frozen four-bit V5 drove all 16 independent scenarios to their exits with zero contacts and zero occupied-paint entries. It passed 15 of 16 under the stricter decision criterion. At one moving pedestrian approach it requested forward motion once while the crossing was occupied. At the eight previously blocked starts, physical restart took 0.4 to 2.2 seconds after clearance. [Watch the moving pedestrian and traffic signal with real model inputs and decisions](independent-crossing-and-signal.mp4)
+
 ## Fresh Nike trip
 
 V5 drove 79.4 simulated seconds on the sealed traffic seed 2089127. At 66.52 seconds it first left West Burnside Street's drivable surface. It briefly regained the roadway. At 79.32 seconds it struck a building at 9.0 mph. Route progress at termination was 359.3 m. Peak speed was 29.9 mph. No pedestrians or cyclists were struck.
