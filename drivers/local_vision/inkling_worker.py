@@ -9,6 +9,7 @@ import base64
 from contextlib import nullcontext
 import io
 from functools import lru_cache
+import hashlib
 import json
 import sys
 import time
@@ -81,21 +82,40 @@ def d1_model(checkpoint=None):
         )
     )[0]
     if checkpoint:
-        from drivers.local_vision.forward_motion import CONTRACT, MARKER
-        marker = Path(checkpoint) / MARKER
+        from drivers.local_vision import forward_motion
+        marker = Path(checkpoint) / forward_motion.MARKER
         if marker.exists():
-            if json.loads(marker.read_text()).get("contract") != CONTRACT:
+            from drivers.local_vision import camera_context
+            proof = json.loads(marker.read_text())
+            contract = proof.get("contract")
+            if contract == camera_context.CONTRACT:
+                motion_hash = hashlib.sha256(Path(forward_motion.__file__).read_bytes()).hexdigest()
+                if (
+                    proof.get("contextSourceSha256") != camera_context.source_hashes()
+                    or proof.get("transformSourceSha256") != motion_hash
+                ):
+                    raise ValueError("Installed context estimator differs from the trained sensor contract")
+                model._westward_context_input = True
+            elif contract != forward_motion.CONTRACT:
                 raise ValueError("Unknown D1 camera-input contract")
             model._westward_motion_input = True
     return model
 
 
-def d1_choice(model, media, prompt):
-    from PIL import Image
-
+def d1_input(model, media, prompt):
     if getattr(model, "_westward_motion_input", False):
         from drivers.local_vision.forward_motion import model_input
         media, prompt = model_input(media, prompt)
+    if getattr(model, "_westward_context_input", False):
+        from drivers.local_vision.camera_context import add_context
+        media, prompt = add_context(media, prompt)
+    return media, prompt
+
+
+def d1_choice(model, media, prompt):
+    from PIL import Image
+
+    media, prompt = d1_input(model, media, prompt)
     query = {
         "maneuver": {
             "type": "choice",
