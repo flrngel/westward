@@ -27,3 +27,25 @@ The training split includes 409 held-brake observations and 16 first-release obs
 For a signal or a crosswalk the judge checks where the vehicle body first overlaps the paint at 60 physics ticks per second. It interpolates the time of entry within a tick and checks the control at that instant. The trial also measures contact, brake decisions while occupied, time to move after clearance and actual progress. The model's next images come from the vehicle motion produced by its own pedals and steering. All physical scoring takes place outside the model input.
 
 In a validation run the v3 driver requested braking on all 22 approach decisions. The front of the car still crossed red at 2.37 m/s (5.3 mph). Classifying the light correctly or logging zero contacts would miss this failure.
+
+## What changed after driving validation
+
+The first V4 epoch learned to restart when a pedestrian cleared. With calibrated service braking it physically completed all 12 validation runs. It still requested forward motion twice on the occupied moving-pedestrian approach and once on red. The final V4 epoch scored higher on prerecorded validation pairs. On the same moving red approach its calibrated car entered the stop line at 4.00 m/s. Saving an intermediate checkpoint made this difference visible.
+
+For the V5 repair, the interim D1 drove short sections on four training streets. The collector varied approach speed from 4.5 to 8.5 m/s and initial distance from 15 to 27 m. The driving teacher took over when the policy entered an unsafe state. It recorded eight premature forward choices and seven cases where the model chose mild braking and the available distance required a full stop. All 24 collection drives physically cleared their conflict. The 132 new observations and 640 retained observations contain 138 paired blocked/clear examples. Validation uses the original 466 observations on different streets. [Commands and acquisition receipts](https://github.com/flrngel/halo-private/blob/work/competition/westward/moving_repair.md)
+
+V5 gives D1 two additional camera estimates. A 4.5 KiB appearance classifier searches the forward image for upright shapes. It reports a bearing, pixel height and match score. A second feature reports up to two near-axis signal aspects and how many cameras see each head. Either estimate can be wrong. The appearance model was fit on paired training renders and hard background negatives. Its installed parameters reproduced byte for byte from training data. On eight sampled training and validation observations, the training exporter and the local driver generated identical camera JPEGs and prompts. [Camera context implementation](../../../drivers/local_vision/camera_context.py)
+
+| Halo full-weight fit | V4 | V5 repair |
+|---|---:|---:|
+| Initial checkpoint | V3 | Final V4 |
+| Training observations | 1,604 | 772 |
+| Trainable parameters | 1,918,181,888 | 1,918,181,888 |
+| H100 optimizer updates | 802 | 193 |
+| GPU trainer time for completed attempt | 25.7 min | 6.9 min |
+| Save/reload probe score difference | 0 | 0 |
+| Correct action on both sides of 45 validation pairs | 41 | 44 |
+| Exact maneuver and rack on all 466 validation observations | 86.1% | 79.6% |
+
+The first V4 fit attempt was preempted. The table uses the completed attempt's training clock. Matched camera pairs reuse nearby frames in each trajectory, so the number of independent locations is smaller than the number of observations. Candidate selection uses the car's physical trajectory on the validation streets.
+Closed-loop imitation-learning studies have measured drivers that associate low speed with continued braking. This motivates matching vehicle history while changing the visible reason to stop. Our experiments measure the behavior directly. A physical stop can also come from a real obstruction, an optical false positive or the brake controller. TransFuser's public evaluation discussion records an example of surrounding simulator traffic failing to move. Bench2Drive measures specific abilities on distinct closed-loop scenarios, which informed the use of independent crossing, signal and queue sites here. [Cultrera et al.](https://fedebecat.github.io/assets/papers/cultrera2023addressing.pdf) · [TransFuser evaluation discussion](https://github.com/autonomousvision/transfuser/issues/16) · [Bench2Drive](https://papers.nips.cc/paper_files/paper/2024/hash/017761f94a1cd66d01c041aff85492c4-Abstract-Datasets_and_Benchmarks_Track.html)
