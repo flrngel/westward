@@ -173,7 +173,7 @@ class FrontObjects:
             strides.append(np.full(x.size, stride))
         self.grid, self.stride = np.vstack(grids), np.concatenate(strides)
 
-    def _boxes(self, board):
+    def boxes(self, board):
         self.net.setInput(cv2.dnn.blobFromImage(board, swapRB=True))
         rows = self.net.forward()[0]
         labels = rows[:, 5:].argmax(axis=1)
@@ -199,7 +199,7 @@ class FrontObjects:
             board[:360] = image
             results[name] = [
                 (box, label, score)
-                for box, label, score in self._boxes(board)
+                for box, label, score in self.boxes(board)
                 if 0 <= box[1] + box[3] / 2 < 360
             ]
         names = [name for name in cameras if name not in results]
@@ -208,7 +208,7 @@ class FrontObjects:
             x, y = (i % 2) * 320, (i // 2) * 200
             board[y : y + 180, x : x + 320] = cameras[name]
             results[name] = []
-        for (x, y, w, h), label, score in self._boxes(board):
+        for (x, y, w, h), label, score in self.boxes(board):
             cx, cy = x + w / 2, y + h / 2
             if not (0 <= cx < 640 and 0 <= cy < 580 and cy % 200 < 180):
                 continue

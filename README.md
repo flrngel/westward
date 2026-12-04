@@ -28,7 +28,7 @@ Open **Experiment** to choose the seed, endpoints, route, signal-clock offset, w
 
 For external training, a browser worker advances only when its trainer submits an action. The included Python client supports a hand-written policy, streamed JPEG/action datasets, Gymnasium environments and a CPU training example with resumable checkpoints. A worker pool lets a shared model collect camera observations in parallel. [Worker setup and examples](training/README.md)
 
-The Inkling 2 Mini pipeline builds a private multimodal dataset from the recorded Burnside Bridge to Nike commute, checks counterfactual actions against simulator physics, and prepares an attention adapter for local driving. [Dataset design and Halo training](training/inkling/README.md)
+The local Inkling 2 Mini research driver uses eight cameras, vehicle instruments and ordinary turn-by-turn guidance. It predicts a driving maneuver and a steering target every 200 ms of simulated time. Its 11,890-example dataset includes the Nike commute, full-stop demonstrations and matched signal changes. The historical D1 film below used a more detailed departure map. [Inputs, measured baselines and Halo training](training/inkling/README.md)
 
 ## Burnside Bridge to Nike
 

@@ -1,7 +1,5 @@
 """Launch one explicitly requested Halo training job on a private Modal volume."""
 
-import hashlib
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -64,18 +62,12 @@ def train(dataset_id: str, run_id: str, full: bool):
 @app.local_entrypoint()
 def launch(bundle: str, full: bool = False):
     root = Path(bundle).expanduser()
-    manifest_bytes = (root / "manifest.json").read_bytes()
-    manifest = json.loads(manifest_bytes)
-    dataset_id = hashlib.sha256(manifest_bytes).hexdigest()[:20]
-    files = {k: v for k, v in manifest["files"].items() if k.startswith("halo/")}
-    if set(files) != {
-        str(p.relative_to(root)) for p in (root / "halo").rglob("*") if p.is_file()
-    }:
-        raise ValueError("Upload does not match the prepared training dataset")
-    for name, expected in files.items():
-        with (root / name).open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                raise ValueError(f"Dataset checksum mismatch: {name}")
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fit_bundle import verified_fit
+
+    dataset_id, files = verified_fit(root)
     with volume.batch_upload(force=True) as upload:
         for name in sorted(files):
             upload.put_file(root / name, f"/datasets/{dataset_id}/{name}")

@@ -1,6 +1,6 @@
 // Trainer metrics and optional onboard measurements are returned separately.
 import {CAMERAS} from './rig.js';
-import {locations} from './road-utils.js';
+import {locations,speedLimit} from './road-utils.js';
 import {routeChoices} from './navigation.js';
 import {vehicleSample} from './vehicle-sensors.js';
 import {onboardItinerary} from './onboard-itinerary.js';
@@ -20,7 +20,7 @@ export function scenario(input){
   if(!ownKeys(input,Object.keys(DEFAULT_SCENARIO)))throw Error('Unknown scenario option');
   const c={...DEFAULT_SCENARIO,...input};
   integer('Seed',c.seed,0,0xffffffff);integer('Episode limit',c.maxTicks,1,216000);integer('Route index',c.routeIndex,0,2);
-  if(typeof c.onboard!=='boolean')throw Error('onboard must be a boolean');
+  if(typeof c.onboard!=='boolean' && c.onboard!=='navigation')throw Error('onboard must be a boolean or navigation');
   member('origin',c.origin,places);member('destination',c.destination,places);
   if(c.origin===c.destination)throw Error('Choose a different destination.');
   member('weather',c.weather,['clear','rain','dusk']);member('traffic',c.density,spec.density);
@@ -92,7 +92,7 @@ export class Experiment{
     this.busPrevious={speed:0,lateral:0};
     const result=this.result(0,0,0);
     if(c.onboard){
-      result.itinerary=onboardItinerary(choices[c.routeIndex],start,s.net);
+      if(c.onboard===true)result.itinerary=onboardItinerary(choices[c.routeIndex],start,s.net);
       result.instruments=[vehicleSample(s.ego,this.busPrevious,0)];
     }
     return result;
@@ -141,8 +141,11 @@ export class Experiment{
   result(ticks,progressM,reward){
     const s=this.sim,c=this.config,terminated=s.arrived||s.disabled,truncated=!terminated&&s.frame>=c.maxTicks;
     this.finished=terminated||truncated;
+    const turn=c.onboard==='navigation'?s.nextTurn():null;
+    const navigation=c.onboard==='navigation'?{limitMph:speedLimit(s.ego.edge.road),
+      nextTurn:turn&&turn.side!=='arrive'?{direction:turn.side,distanceM:Math.max(0,Math.round(turn.distance/25)*25)}:null}:null;
     const reason=s.arrived?'arrived':s.disabled?'disabled':truncated?'time_limit':null;
-    return {episodeId:s.safety.current.episodeId,frame:s.frame,time:s.elapsed,reward,terminated,truncated,
+    return {...(navigation?{navigation}:{}),episodeId:s.safety.current.episodeId,frame:s.frame,time:s.elapsed,reward,terminated,truncated,
       info:{ticks,reason,apiVersion:spec.version,simulatorVersion:spec.simulatorVersion,mapTimestamp:s.data.timestamp,seed:c.seed,progressM,gear:s.ego.gear,speedMps:s.ego.speed,collisions:s.ego.collisions,peopleHit:s.safety.current.counts.peopleHit,cyclistsHit:s.safety.current.counts.cyclistsHit,dismounts:s.safety.current.counts.dismounts,odometerM:s.ego.odometer,
         remainingM:s.remaining(),actorCount:s.actors.length,scenario:c,dt:DT}};
   }

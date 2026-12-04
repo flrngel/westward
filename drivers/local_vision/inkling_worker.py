@@ -1,0 +1,216 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = ["pillow>=11","opencv-python-headless>=4.8,<5","onnxruntime>=1.20,<2","huggingface_hub","numpy"]
+# ///
+"""Run the navigation-only policy via local llama.cpp, or compare the local D1 baseline."""
+
+import argparse
+import base64
+from contextlib import nullcontext
+import io
+from functools import lru_cache
+import json
+import sys
+import urllib.request
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from drivers.local_vision.navigation_policy import ACTIONS, NavigationObservation
+from drivers.local_vision.inkling_control import WHEEL, actuate, joint_prompt
+from drivers.local_vision.local_mini import local_mini
+from drivers.local_vision.memory_pressure import require_headroom
+from drivers.local_vision.sensor_harness import pack_cameras, CAMERA_TILES
+from training.westward import Experiment, load_workers
+
+
+@lru_cache(maxsize=2)
+def media_marker(url):
+    if urlparse(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+        raise ValueError("Expected a local inference server")
+    with urllib.request.urlopen(url.rstrip("/") + "/props", timeout=5) as response:
+        properties = json.load(response)
+    return properties["media_marker"]
+
+
+def mini_choice(url, media, prompt, recognition=False):
+    marker = media_marker(url)
+    # Match the answer boundary used by the training collator. Apply the grammar
+    # only after the assistant text marker, where the first scored letter belongs.
+    rendered = (
+        "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+        "<|message_user|>"
+        + marker
+        + "<|end_message|><|message_user|><|content_text|>"
+        + prompt
+        + "<|end_message|><|message_model|><|content_text|>"
+    )
+    payload = {
+        "prompt": {
+            "prompt_string": rendered,
+            "multimodal_data": [base64.b64encode(media).decode()],
+        },
+        "temperature": 0,
+        "n_predict": 1 if recognition else 3,
+        "grammar": "root ::= [A-E]" if recognition else "root ::= [A-H] [a-m]",
+    }
+    req = urllib.request.Request(
+        url.rstrip("/") + "/completion",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=90) as response:
+        return json.load(response)["content"].strip()
+
+
+def d1_model():
+    from drivers.local_vision.drive import MODEL, REVISION
+    from huggingface_hub import snapshot_download
+    import mlx.core as mx
+    from mlx_vlm import load
+
+    mx.set_memory_limit(4 * 1024**3)
+    mx.set_cache_limit(128 * 1024**2)
+    return load(
+        snapshot_download(
+            MODEL,
+            revision=REVISION,
+            allow_patterns=["*.safetensors", "*.json", "*.jinja"],
+            local_files_only=True,
+        )
+    )[0]
+
+
+def d1_choice(model, media, prompt):
+    from PIL import Image
+
+    query = {
+        "maneuver": {
+            "type": "choice",
+            "instructions": "Select the maneuver.",
+            "criteria": ACTIONS,
+        },
+        "rack": {
+            "type": "choice",
+            "instructions": "Select the requested rack target.",
+            "criteria": {k: str(v) for k, v in WHEEL.items()},
+        },
+    }
+    with Image.open(io.BytesIO(media)) as pic:
+        answer = model.system_one({"task": prompt}, query, media=[pic.convert("RGB")])[
+            "answers"
+        ]
+    return answer["maneuver"]["choice"] + answer["rack"]["choice"]
+
+
+def d1_control_choice(model, media, prompt):
+    from PIL import Image
+
+    query = {
+        "control": {
+            "type": "choice",
+            "instructions": prompt,
+            "criteria": {
+                "A": "facing STOP",
+                "B": "no facing control",
+                "C": "red",
+                "D": "amber",
+                "E": "green",
+            },
+        }
+    }
+    with Image.open(io.BytesIO(media)) as pic:
+        return model.system_one({"task": prompt}, query, media=[pic.convert("RGB")])[
+            "answers"
+        ]["control"]["choice"]
+
+
+def model_endpoint(args):
+    if args.adapter and not args.local_dir:
+        raise ValueError("--adapter requires --local-dir")
+    if args.local_dir and args.model != "mini":
+        raise ValueError("--local-dir starts an Inkling server")
+    return (
+        local_mini(args.local_dir, args.adapter)
+        if args.local_dir
+        else nullcontext(args.url)
+    )
+
+
+def model_arguments(parser):
+    parser.add_argument("--model", choices=("mini", "d1"), default="mini")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--url", default="http://127.0.0.1:8080")
+    group.add_argument(
+        "--local-dir",
+        type=Path,
+        help="Start the pinned local GGUF and projector under this directory",
+    )
+    parser.add_argument(
+        "--adapter", type=Path, help="Quantized-runtime LoRA for the owned local model"
+    )
+
+
+def run(args, url):
+    import cv2
+
+    cv2.setNumThreads(3)
+    require_headroom()
+    policy = NavigationObservation()
+    model = d1_model() if args.model == "d1" else None
+    worker = Experiment(load_workers(args.manifest)[0])
+    row = worker.reset(
+        onboard="navigation",
+        seed=args.seed,
+        origin="burnside",
+        destination="nike",
+        routeIndex=2,
+        density="moderate",
+        quality="studio",
+        cameras=list(CAMERA_TILES),
+        width=640,
+        maxTicks=args.ticks,
+    )
+    while not (row.terminated or row.truncated):
+        require_headroom()
+        if row.itinerary is not None or row.navigation is None:
+            raise ValueError("Unexpected map payload")
+        image, prompt, state = policy.update(
+            pack_cameras(row.observation), row.instruments, row.navigation
+        )
+        prompt = joint_prompt(prompt)
+        decision = (
+            mini_choice(url, image, prompt)
+            if model is None
+            else d1_choice(model, image, prompt)
+        )
+        command, guard = actuate(decision, state)
+        start = row.frame
+        row = worker.step(command, ticks=12)
+        print(
+            json.dumps(
+                {
+                    "frame": start,
+                    "decision": decision,
+                    "command": command,
+                    "intervention": guard,
+                    "evaluator": {
+                        "endFrame": row.frame,
+                        "progressM": row.info["progressM"],
+                        "collisions": row.info["collisions"],
+                    },
+                }
+            ),
+            flush=True,
+        )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("manifest", type=Path)
+    p.add_argument("--seed", type=int, default=8421)
+    model_arguments(p)
+    p.add_argument("--ticks", type=int, default=36000)
+    args = p.parse_args()
+    with model_endpoint(args) as url:
+        run(args, url)

@@ -27,8 +27,9 @@ warmup_steps: 4
 num_train_epochs: 1
 dataset_num_proc: 1
 dataloader_num_workers: 0
-output_dir: /vol/runs/inkling-driving-v1
-save_strategy: epoch
+output_dir: /vol/runs/inkling-driving
+save_strategy: steps
+save_steps: 100
 save_total_limit: 1
 eval_strategy: epoch
 logging_steps: 1

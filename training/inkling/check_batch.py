@@ -29,7 +29,19 @@ def check_batch(path, processor_path):
         model_config=AutoConfig.from_pretrained(processor_path),
         generation_config=GenerationConfig.from_pretrained(processor_path),
     )
-    raw = dataset["train"].select([0])
+    manifest = json.loads((path.parent / "manifest.json").read_text())
+    joint = manifest.get("contract") == "rgb-bus-navigation-joint-v2"
+    dimensions = (864, 540 if joint else 360)
+    indices = [0, len(dataset["train"]) - 1] if joint else [0]
+    checks = [
+        check_row(dataset["train"].select([i]), p, collate, dimensions) for i in indices
+    ]
+    if joint:
+        assert len(checks[0]["answer"]) == 2 and len(checks[1]["answer"]) == 1
+    return {"splitSizes": {k: len(v) for k, v in dataset.items()}, "checks": checks}
+
+
+def check_row(raw, p, collate, dimensions):
     example = raw.map(
         build_vlm_row_processor(
             "messages", images_field="images", reasoning_effort_field="reasoning_effort"
@@ -45,18 +57,14 @@ def check_batch(path, processor_path):
     tokens = [
         p.tokenizer.decode([token], skip_special_tokens=False) for token in supervised
     ]
-    assert tokens.count(answer) == 1 and all(
-        token in p.tokenizer.all_special_ids
-        or text == answer
-        or text.startswith("<|")
-        and text.endswith("|>")
-        for token, text in zip(supervised, tokens)
-    ), tokens
+    content = "".join(
+        text for text in tokens if not (text.startswith("<|") and text.endswith("|>"))
+    )
+    assert content == answer, (answer, tokens)
     assert len(supervised) < 8 and int((labels == -100).sum()) > 100
-    assert len(batch["pixel_values"]) and raw[0]["images"][0].size == (864, 360)
+    assert len(batch["pixel_values"]) and raw[0]["images"][0].size == dimensions
     return {
-        "splitSizes": {k: len(v) for k, v in dataset.items()},
-        "imagePixels": [864, 360],
+        "imagePixels": list(dimensions),
         "sequenceTokens": len(labels),
         "pixelValuesShape": list(batch["pixel_values"].shape),
         "supervisedTokens": tokens,

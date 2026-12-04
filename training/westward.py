@@ -41,6 +41,7 @@ class Transition:
     info: dict
     instruments: list | None = field(default=None, repr=False)
     itinerary: dict | None = field(default=None, repr=False)
+    navigation: dict | None = field(default=None, repr=False)
 
 
 class Experiment:
@@ -118,7 +119,7 @@ class Experiment:
                 raise ValueError(f"Invalid JPEG payload in {camera}") from exc
         row = Transition(images, result["episodeId"], result["frame"], result["time"], result["reward"],
                          result["terminated"], result["truncated"], result["info"],
-                         result.get("instruments"), result.get("itinerary"))
+                         result.get("instruments"), result.get("itinerary"), result.get("navigation"))
         if row.instruments is not None and len(row.instruments) != max(1, result["info"]["ticks"]):
             raise ValueError("Incomplete onboard sampling interval")
         if method == "reset":
