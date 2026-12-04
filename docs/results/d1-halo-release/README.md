@@ -103,3 +103,19 @@ V5 drove 79.4 simulated seconds on the sealed traffic seed 2089127. At 66.52 sec
 There were 397 D1 decisions and 98 camera-based road-user speed interventions. The actual wheel target stayed left for several seconds approaching the first road departure and then changed to a right correction. The car reached 15.23 m from the original route. Independent physics replay recovered the building impact at tick 4,759 and matched per-step progress to within 0.000001 m. The stop-and-release drills and the full-route attempt measure different driving skills.
 
 [Watch the complete 4× Nike attempt](nike-attempt-4x.mp4). The 19.85-second replay includes all 397 decisions through the first contact. Each decision is shown with the eight camera frames available when D1 made it. The contact counters describe the outcome after that command.
+
+## Reproduce the local drive
+
+The selected policy is a 1.3 GiB four-bit MLX export on Apple Silicon. Its checkpoint marker verifies the installed camera transform. With [one worker running](../../../training/README.md#run-one-worker), these commands use the same eight-camera contract, actuator, seed and termination settings as the fresh trial. Use fresh output filenames.
+
+```sh
+checkpoint="$HOME/.cache/self-drive/training/d1-context-v5/mlx4"
+uv run --with mlx-vlm==0.8.1 drivers/local_vision/inkling_worker.py /tmp/westward-workers.json \
+  --model d1 --d1-dir "$checkpoint" --actuator service-1.6 --seed 2089127 \
+  --ticks 7200 --stall-seconds 45 --stop-on-contact > /tmp/westward-v5-fresh.jsonl
+uv run training/inkling/replay_drive.py /tmp/westward-workers.json \
+  /tmp/westward-v5-fresh.jsonl /tmp/westward-v5-fresh.mp4 \
+  --seed 2089127 --ticks 7200 --playback-rate 4 --label "Halo D1 V5 / 4x"
+```
+
+The evaluation advances one simulated decision after each inference. On the fresh run, median inference took 243 ms, the 95th percentile took 268 ms and 4 of 397 inferences finished within the simulated 200 ms decision interval. Video playback speed is independent of inference speed.
