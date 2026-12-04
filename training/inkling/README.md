@@ -52,6 +52,15 @@ uv run --with mlx-vlm==0.8.1 training/inkling/score_controls.py "$data" --model 
 
 Use `--camera-archive /path/to/controls-0.13.142.zip` on either scorer to include the same pixel-derived stop and signal estimates that the driver sees. The scorer matches the scaled image by content hash. Each independent exposure starts without a prior stop track. D1 uses its native choice API and Mini uses constrained decoding. The D1 checkpoint must already be cached locally.
 
+To compare driving decisions before a route run, score the same maneuver-balanced validation rows on each local model. The sample has up to eight rows per observed maneuver. The output records the row IDs, maneuver agreement, exact maneuver/rack agreement and mean absolute normalized rack error.
+
+```sh
+uv run training/inkling/score_driving.py "$data" --local-dir "$models" --adapter /path/to/adapter.gguf
+uv run --with mlx-vlm==0.8.1 training/inkling/score_driving.py "$data" --model d1
+```
+
+For a first-contact route comparison, give each driver the same seed and pass `--stop-on-contact --stall-seconds 120` to `inkling_worker.py`. Its per-decision evaluator output includes cumulative route progress, time, speed, contact counts and model inference latency. The stall deadline resets on each additional 2 m of forward route progress. These measurements are recorded after choosing and applying the action.
+
 ### Local base-model results
 
 | Same 30 held-out exposures | Inkling 2 Mini IQ4_NL | D1-2B MLX 4-bit |
@@ -84,7 +93,7 @@ First score raw control recognition and recognition with reconstructed evidence 
 
 Use training seeds for a round of learner-error collection, prioritizing late red or STOP braking, blocked-path recovery, unsafe release into cross traffic and excessive waiting. Independently label alternatives on simulator branches. Reserve fresh seeds for accepting the final checkpoint. A proposed promotion target is completion on all comparison seeds with zero contacts and control violations, plus at least 15% less clear-road waiting than D1 when D1 has measurable waiting. Also report trip time and Mac inference latency. [Dataset aggregation in imitation learning](https://proceedings.mlr.press/v15/ross11a.html)
 
-Export from a copy of the trained LoRA. The pinned llama.cpp converter needs the alias `self_attn.r_proj.linear` for `self_attn.relative_position_bias.linear`. Compare output rankings against the GPU checkpoint before scoring the GGUF adapter on the Mac. [Inkling converter](https://github.com/ggml-org/llama.cpp/blob/59b716523f1ba73be12a9f0f51eb4c072b7fa523/conversion/inkling2.py)
+Run `python training/inkling/export_adapter.py CHECKPOINT BASE_CONFIG LLAMA_CPP OUTPUT.gguf` in the converter environment. Supply the pinned Mini configuration directory and a checkout of llama.cpp at the linked revision. The script verifies finite weights, checks for learned output weights and exports from a temporary copy of the trained LoRA. The pinned llama.cpp converter needs the alias `self_attn.r_proj.linear` for `self_attn.relative_position_bias.linear`. Compare output rankings against the GPU checkpoint before scoring the GGUF adapter on the Mac. [Inkling converter](https://github.com/ggml-org/llama.cpp/blob/59b716523f1ba73be12a9f0f51eb4c072b7fa523/conversion/inkling2.py)
 
 ## Historical D1 distillation bundle
 

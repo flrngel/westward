@@ -1,6 +1,7 @@
 """Own one local Mini process and release its Metal allocations at the end of a run."""
 
 from contextlib import contextmanager
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -74,6 +75,17 @@ def local_mini(directory, adapter=None):
                 time.sleep(0.25)
         else:
             raise TimeoutError("Local model did not start")
+        if adapter is not None:
+            with urlopen(url + "/lora-adapters", timeout=3) as response:
+                loaded = json.load(response)
+            expected = Path(adapter).expanduser().resolve()
+            if not any(
+                Path(item["path"]).resolve() == expected and item["scale"] == 1
+                for item in loaded
+            ):
+                raise RuntimeError(
+                    "The local server did not activate the requested adapter"
+                )
         yield url
     finally:
         done.set()

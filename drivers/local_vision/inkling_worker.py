@@ -11,6 +11,7 @@ import io
 from functools import lru_cache
 import json
 import sys
+import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -171,6 +172,7 @@ def run(args, url):
         width=640,
         maxTicks=args.ticks,
     )
+    progress = best_progress = last_gain = 0.0
     while not (row.terminated or row.truncated):
         require_headroom()
         if row.itinerary is not None or row.navigation is None:
@@ -179,14 +181,29 @@ def run(args, url):
             pack_cameras(row.observation), row.instruments, row.navigation
         )
         prompt = joint_prompt(prompt)
+        inference_start = time.monotonic()
         decision = (
             mini_choice(url, image, prompt)
             if model is None
             else d1_choice(model, image, prompt)
         )
+        inference_seconds = time.monotonic() - inference_start
         command, guard = actuate(decision, state)
         start = row.frame
         row = worker.step(command, ticks=12)
+        info = row.info
+        progress += info["progressM"]
+        if progress >= best_progress + 2:
+            best_progress, last_gain = progress, row.time
+        reason = info["reason"]
+        if args.stop_on_contact and (info["collisions"] or info["peopleHit"]):
+            reason = "contact"
+        if (
+            not reason
+            and args.stall_seconds
+            and row.time - last_gain >= args.stall_seconds
+        ):
+            reason = "no_route_progress"
         print(
             json.dumps(
                 {
@@ -197,12 +214,22 @@ def run(args, url):
                     "evaluator": {
                         "endFrame": row.frame,
                         "progressM": row.info["progressM"],
-                        "collisions": row.info["collisions"],
+                        "routeProgressM": progress,
+                        "timeS": row.time,
+                        "speedMps": info["speedMps"],
+                        "remainingM": info["remainingM"],
+                        "collisions": info["collisions"],
+                        "peopleHit": info["peopleHit"],
+                        "cyclistsHit": info["cyclistsHit"],
+                        "inferenceSeconds": inference_seconds,
+                        "reason": reason,
                     },
                 }
             ),
             flush=True,
         )
+        if reason:
+            break
 
 
 if __name__ == "__main__":
@@ -211,6 +238,17 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, default=8421)
     model_arguments(p)
     p.add_argument("--ticks", type=int, default=36000)
+    p.add_argument(
+        "--stop-on-contact",
+        action="store_true",
+        help="End evaluation at the first contact",
+    )
+    p.add_argument(
+        "--stall-seconds",
+        type=float,
+        default=0,
+        help="End evaluation after this many simulated seconds without 2 m of additional route progress",
+    )
     args = p.parse_args()
     with model_endpoint(args) as url:
         run(args, url)
