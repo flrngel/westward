@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.navigation_policy import ACTIONS, NavigationObservation
-from drivers.local_vision.inkling_control import WHEEL, actuate, joint_prompt
+from drivers.local_vision.inkling_control import APPROACH_SPEED_DROP, WHEEL, actuate, joint_prompt
 from drivers.local_vision.local_mini import local_mini
 from drivers.local_vision.memory_pressure import require_headroom
 from drivers.local_vision.sensor_harness import pack_cameras, CAMERA_TILES
@@ -202,7 +202,7 @@ def run(args, url):
             else d1_choice(model, image, prompt)
         )
         inference_seconds = time.monotonic() - inference_start
-        command, guard = actuate(decision, state)
+        command, guard = actuate(decision, state, actuator=args.actuator)
         start = row.frame
         row = worker.step(command, ticks=12)
         info = row.info
@@ -224,6 +224,7 @@ def run(args, url):
                     "frame": start,
                     "decision": decision,
                     "command": command,
+                    **({"actuator": args.actuator} if args.actuator != "legacy" else {}),
                     "intervention": guard,
                     "evaluator": {
                         "endFrame": row.frame,
@@ -251,6 +252,10 @@ if __name__ == "__main__":
     p.add_argument("manifest", type=Path)
     p.add_argument("--seed", type=int, default=8421)
     model_arguments(p)
+    p.add_argument(
+        "--actuator", choices=tuple(APPROACH_SPEED_DROP), default="legacy",
+        help="Approach-stop calibration, independent of the selected checkpoint",
+    )
     p.add_argument("--ticks", type=int, default=36000)
     p.add_argument(
         "--stop-on-contact",

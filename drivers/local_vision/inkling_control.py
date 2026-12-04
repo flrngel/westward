@@ -3,6 +3,10 @@
 import math
 from .navigation_policy import ACTIONS, DESCRIPTION
 
+# The longitudinal servo requests 1.5 m/s² for each m/s of speed error.
+# Retain the original 0.7 m/s error exactly for existing checkpoints.
+APPROACH_SPEED_DROP = {"legacy": 0.7, "service-1.6": 1.6 / 1.5}
+
 WHEEL = dict(
     zip(
         "abcdefghijklm",
@@ -51,7 +55,9 @@ def wheel_code(target):
     return min(WHEEL, key=lambda k: abs(WHEEL[k] - target))
 
 
-def actuate(decision, state):
+def actuate(decision, state, *, actuator="legacy"):
+    if actuator not in APPROACH_SPEED_DROP:
+        raise ValueError(f"Unknown driving actuator {actuator!r}")
     if len(decision) != 2 or decision[0] not in ACTIONS or decision[1] not in WHEEL:
         raise ValueError(f"Invalid maneuver/rack decision {decision!r}")
     action = ACTIONS[decision[0]]
@@ -68,7 +74,7 @@ def actuate(decision, state):
     )
     target = {
         "hold": 0.0,
-        "approach_stop": max(0, v - 0.7),
+        "approach_stop": max(0, v - APPROACH_SPEED_DROP[actuator]),
         "creep": 1.5,
         "follow": min(
             limit, max(0, (lead - 4) / 2) if lead is not None else min(7, v + 0.2)
