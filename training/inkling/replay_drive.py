@@ -1,10 +1,12 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["pillow>=11"]
+# dependencies = ["pillow>=11", "numpy", "opencv-python-headless>=4.8,<5"]
 # ///
 """Render a local driving trace, verifying the simulated result of every recorded command."""
 
 import argparse
+import hashlib
+from itertools import chain
 import io
 import json
 import math
@@ -63,6 +65,81 @@ def frame_image(row, record, name):
     return image
 
 
+def reconstructed_frame(row, record, name):
+    from training.inkling.reconstruction_view import (
+        BG, INK, LINE, MUTED, PAINT, label, front_overlay, readings, reconstruction_panel,
+    )
+
+    observation = record["modelObservation"]
+    expected = observation["sourceCameras"]
+    if set(expected) != {"front-main", *OTHER_VIEWS} or any(
+        hashlib.sha256(row.observation[k]).hexdigest() != digest for k, digest in expected.items()
+    ):
+        raise ValueError(f"Source camera pixels diverged from inference at frame {row.frame}")
+    state = observation["state"]
+    canvas = Image.new("RGB", (1600, 900), BG)
+    draw = ImageDraw.Draw(canvas)
+
+    def text(x, y, value, size=17, color=INK, bold=False):
+        label(draw, (x, y), value, size, color, bold)
+
+    def photo(key, x, y, width, height):
+        with Image.open(io.BytesIO(row.observation[key])) as raw:
+            view = raw.convert("RGB").resize((width, height), Image.Resampling.BILINEAR)
+        if key == "front-main":
+            front_overlay(view, state)
+        canvas.paste(view, (x, y))
+
+    text(24, 18, "Burnside Bridge to Nike", 30, bold=True)
+    text(536, 27, name, 19, PAINT, True)
+    text(1279, 26, f"SIM  {row.time:.1f} s    /    FRAME  {row.frame:,}", 17, MUTED)
+    draw.line((24, 65, 1576, 65), fill=LINE)
+    text(24, 87, "Front main", 26, bold=True)
+    photo("front-main", 24, 137, 754, 424)
+    readings(canvas, state, (24, 588))
+    guard = (record["intervention"] or "none").replace("_", " ")
+    text(24, 677, f"Controller intervention   {guard}", 16, MUTED)
+    reconstruction_panel(canvas, state, (799, 85))
+    draw.line((1265, 88, 1265, 690), fill=LINE)
+    x = 1285
+    action = record["decision"]
+    cmd, ev = record["command"], record["evaluator"]
+    text(x, 91, "D1 DECISION" if "d1" in name.lower() else "MODEL DECISION", 15, MUTED, True)
+    text(x, 124, MANEUVERS[ord(action[0])-ord("A")], 34, bold=True)
+    text(x, 177, f"{action}     Steering  {cmd['steer']:+.2f}", 20)
+    text(x, 226, f"{abs(state['instruments']['wheelSpeedMps']) / MPS_PER_MPH:.1f} mph", 36, bold=True)
+    text(x, 277, f"Throttle   {cmd['throttle']:.0%}      Brake   {cmd['brake']:.0%}", 18)
+    draw.line((x, 320, 1576, 320), fill=LINE)
+    motion = state.get("frontMotion", {})
+    appearance = state.get("forwardContext", {}).get("uprightAppearance")
+    text(x, 343, "VISUAL EVIDENCE", 15, MUTED, True)
+    users = state["roadUsers"]
+    text(x, 377, f"{len(users)} road users   /   {len(state['signalHeads'])} lights", 19)
+    if users:
+        nearest = users[0]
+        right, forward = nearest["xzM"]
+        text(x, 408, f"Nearest: {nearest['kind']}", 17)
+        text(x, 433, f"Right {right:+.1f} m   /   Front {forward:+.1f} m", 15, MUTED)
+    if motion:
+        text(x, 470, f"{len(motion['patches'])} motion patches", 17)
+    if "forwardContext" in state:
+        value = (f"{appearance['bearingDeg']:+.1f}° / {appearance['windowHeightPx']} px"
+                 if appearance else "no match")
+        text(x, 499, f"Upright: {value}", 16, MUTED)
+    draw.line((x, 537, 1576, 537), fill=LINE)
+    text(x, 558, "AFTER THIS COMMAND", 14, MUTED, True)
+    text(x, 587, f"{ev['routeProgressM']:.0f} m   /   {ev['collisions']} contacts", 20, bold=True)
+    text(x, 619, f"People hit   {ev['peopleHit']}", 16)
+    if ev["reason"]:
+        text(x, 652, "Ended: " + ev["reason"].replace("_", " "), 20, "#ffc47b", True)
+    draw.line((24, 708, 1576, 708), fill=LINE)
+    for i, key in enumerate(OTHER_VIEWS):
+        left = 24 + i * 223
+        text(left, 728, key.replace("-", " ").upper(), 14, MUTED, True)
+        photo(key, left, 754, 214, 120)
+    return canvas
+
+
 def render(args):
     playback_rate = getattr(args, "playback_rate", 1.0)
     if not math.isfinite(playback_rate) or playback_rate <= 0:
@@ -76,14 +153,22 @@ def render(args):
         row = worker.reset(onboard="navigation", seed=args.seed, origin="burnside", destination="nike",
                            routeIndex=2, density="moderate", quality="studio", width=640,
                            cameras=["front-main", *OTHER_VIEWS], maxTicks=args.ticks)
+        first = next(trace, None)
+        if first is None:
+            raise ValueError("Empty driving trace")
+        has_observation = "modelObservation" in json.loads(first)
+        size = "1600x900" if has_observation else "1280x720"
+        painter = reconstructed_frame if has_observation else frame_image
         command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo",
-                   "-pix_fmt", "rgb24", "-s", "1280x720", "-r", f"{5 * playback_rate:.8g}", "-i", "-", "-an", "-c:v",
+                   "-pix_fmt", "rgb24", "-s", size, "-r", f"{5 * playback_rate:.8g}", "-i", "-", "-an", "-c:v",
                    "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "19",
                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(staged)]
         with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
             count = 0
-            for line in trace:
+            for line in chain((first,), trace):
                 record = json.loads(line)
+                if ("modelObservation" in record) != has_observation:
+                    raise ValueError("Model observations must cover the entire trace")
                 ev = record["evaluator"]
                 if row.frame != record["frame"]:
                     raise ValueError(f"Frame mismatch at {row.frame}")
@@ -94,7 +179,7 @@ def render(args):
                         raise ValueError(f"Replay diverged at frame {row.frame} for {key}")
                 if row.frame != ev["endFrame"] or abs(row.time - ev["timeS"]) > 0.0001:
                     raise ValueError("The replay clock diverged")
-                encoder.stdin.write(frame_image(decision_view, record, args.label).tobytes())
+                encoder.stdin.write(painter(decision_view, record, args.label).tobytes())
                 count += 1
             encoder.stdin.close()
             if not count or encoder.wait():

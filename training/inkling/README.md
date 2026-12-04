@@ -61,7 +61,7 @@ uv run --with mlx-vlm==0.8.1 training/inkling/score_driving.py "$data" --model d
 
 For a first-contact route comparison, give each driver the same seed and pass `--stop-on-contact --stall-seconds 120` to `inkling_worker.py`. Its per-decision evaluator output includes cumulative route progress, time, speed, contact counts and model inference latency. The stall deadline resets on each additional 2 m of forward route progress. These measurements are recorded after choosing and applying the action.
 
-Save the worker's JSONL output to replay a run with all eight camera feeds, the model's decision, the applied pedals and the terminal outcome. The replay advances the same simulator with the recorded commands and checks frame, time, speed, route progress and contacts at every decision before publishing the MP4. Video runs at simulation speed.
+Save the worker's JSONL output to replay a run with all eight camera feeds, the model's decision, the applied pedals and the terminal outcome. The replay advances the same simulator with the recorded commands and checks frame, time, speed, route progress and contacts at every decision before publishing the MP4. New worker traces retain the structured observation supplied to the model after checkpoint-specific camera processing. The renderer verifies each mounted camera JPEG against the inference capture before drawing the fitted lane, road users and traffic controls. Older traces without these observations retain the camera-only layout. Playback defaults to simulation speed; pass `--playback-rate 4` for a fourfold replay.
 
 ```sh
 uv run training/inkling/replay_drive.py /tmp/westward-workers.json drive.jsonl drive.mp4 \

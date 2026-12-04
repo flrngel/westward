@@ -113,9 +113,13 @@ def d1_input(model, media, prompt):
 
 
 def d1_choice(model, media, prompt):
+    media, prompt = d1_input(model, media, prompt)
+    return d1_prepared_choice(model, media, prompt)
+
+
+def d1_prepared_choice(model, media, prompt):
     from PIL import Image
 
-    media, prompt = d1_input(model, media, prompt)
     query = {
         "maneuver": {
             "type": "choice",
@@ -216,13 +220,22 @@ def run(args, url):
         )
         prompt = joint_prompt(prompt)
         inference_start = time.monotonic()
-        decision = (
-            mini_choice(url, image, prompt)
-            if model is None
-            else d1_choice(model, image, prompt)
-        )
+        if model is None:
+            decision = mini_choice(url, image, prompt)
+        else:
+            image, prompt = d1_input(model, image, prompt)
+            decision = d1_prepared_choice(model, image, prompt)
         inference_seconds = time.monotonic() - inference_start
         command, guard = actuate(decision, state, actuator=args.actuator)
+        # Record the JSON actually supplied to inference, after all checkpoint transforms.
+        observation = {
+            "state": json.loads(prompt.rsplit("\n", 1)[1]),
+            "imageSha256": hashlib.sha256(image).hexdigest(),
+            "promptSha256": hashlib.sha256(prompt.encode()).hexdigest(),
+            "sourceCameras": {
+                name: hashlib.sha256(pixels).hexdigest() for name, pixels in row.observation.items()
+            },
+        }
         start = row.frame
         row = worker.step(command, ticks=12)
         info = row.info
@@ -242,6 +255,7 @@ def run(args, url):
             json.dumps(
                 {
                     "frame": start,
+                    "modelObservation": observation,
                     "decision": decision,
                     "command": command,
                     **({"actuator": args.actuator} if args.actuator != "legacy" else {}),
