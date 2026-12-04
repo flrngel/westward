@@ -51,6 +51,30 @@ The first V4 fit attempt was preempted. The table uses the completed attempt's t
 
 Closed-loop imitation-learning studies have measured drivers that associate low speed with continued braking. This motivates matching vehicle history while changing the visible reason to stop. Our experiments measure the behavior directly. A physical stop can also come from a real obstruction, an optical false positive or the brake controller. TransFuser's public evaluation discussion records an example of surrounding simulator traffic failing to move. Bench2Drive measures specific abilities on distinct closed-loop scenarios, which informed the use of independent crossing, signal and queue sites here. [Cultrera et al.](https://fedebecat.github.io/assets/papers/cultrera2023addressing.pdf) · [TransFuser evaluation discussion](https://github.com/autonomousvision/transfuser/issues/16) · [Bench2Drive](https://papers.nips.cc/paper_files/paper/2024/hash/017761f94a1cd66d01c041aff85492c4-Abstract-Datasets_and_Benchmarks_Track.html)
 
+### What reaches the model
+
+```mermaid
+flowchart LR
+    Sim[Simulator physics and rendering] --> Cam[Eight mounted camera views]
+    Sim --> Bus[Wheel speed, steering, pedals and IMU]
+    Nav[Coarse turn and speed limit] --> D1[Local 4-bit D1]
+    Cam --> Vision[Road users, lane paint, signs and lights]
+    Cam --> Motion[Front-camera history and upright appearances]
+    Cam --> D1
+    Vision --> D1
+    Motion --> D1
+    Bus --> D1
+    D1 --> Action[Maneuver and steering target]
+    Action --> Servo[Steering, throttle and brake controller]
+    Vision -->|Visual stopping distance| Servo
+    Servo --> Sim
+    Sim -.->|Exact geometry and actor state| Judge[Offline teacher and physical judge]
+    Judge -.->|Expert labels on training sites| Fit[Full-weight Halo post-training]
+    Fit -.->|Frozen weights| D1
+```
+
+The driver's turn instruction and speed limit come from ordinary navigation. The exact conflict position and signal phase enter the teacher for supervision and the judge for scoring. During a scored drive the selected weights are frozen.
+
 ## Frozen model and independent native scores
 
 V5 with the service-brake actuator passed all 12 local validation drives. V4 with the same actuator passed ten and crossed an occupied stop line once. V5 still requested forward motion once on red. The selection record fixes the weights, camera contract and actuator before opening the independent street and traffic cases.
