@@ -23,3 +23,16 @@ The first three rows describe the full corpus. The last four describe the 2,103 
 The two views show the same vehicle history, instruments and navigation. In the left image the native pedestrian enters the marked crossing. In the right the pedestrian remains outside the vehicle's path. All three splits contain a pair with different front-camera pixels and different teacher decisions before the vehicle controls diverge. All six teacher drives cleared the crossing without contact. These are acquisition checks. The model's decisions are measured separately.
 
 The fit uses the same original LiquidAI/d1-2B weights and the same full-weight Halo training recipe as the previous round. Spatial isolation, held-out archives, deterministic replay and the new traffic seed are described in the [experiment protocol](https://github.com/flrngel/halo-private/blob/work/competition/westward/RECOVERY.md).
+
+## Two-epoch recovery result
+
+One H100 updated all 1,918,181,888 trainable parameters in 1,276 optimizer updates over 34.6 minutes. The smoke checkpoint matched both native choices on reload with zero score difference. Validation selected step 1,276. Mean joint accuracy over three paired resamples of held-out episodes on CUDA rose from 27.83% for the original model to 59.58% for v2.
+
+| Traffic seed | Original D1 | First post-training | Continuous recovery |
+|---|---:|---:|---:|
+| 59173 | 415.9 m | 295.9 m | 243.9 m |
+| 64091 | 415.4 m | 288.0 m | 287.8 m |
+| 71633 | 415.9 m | 28.1 m | 289.0 m |
+| 884239 | 347.1 m | 291.2 m | 299.6 m |
+
+These are metres of route progress before the drive ended. On 59173 the recovery model broke the bridge railing and became airborne, then wrecked on landing with zero registered object contacts. The other three v2 drives ended at contact. All four finished short of the original D1. The simulator’s default policy remains the original checkpoint.
