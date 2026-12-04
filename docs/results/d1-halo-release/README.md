@@ -90,6 +90,8 @@ The independent archive contains 562 observations from 16 drives at four new loc
 | V5 visual context | V4 | 49/60 | 86.8% |
 | V5 visual context | V5 | 50/60 | 84.2% |
 
+On this Mac the quantized V5 export agreed with its native checkpoint on both outputs for 560 of 562 independent observations. The maneuver alone agreed on 561. The V4 export agreed on both outputs for 557 and on the maneuver for all 562.
+
 The V5 increase from 41 to 44 correct validation pairs did not carry over to additional correct pairs on the independent archive. The native evaluator records one model prediction per observation and resamples whole episodes from those predictions.
 
 ## Independent local stop-and-restart drives
@@ -101,6 +103,37 @@ The frozen four-bit V5 drove all 16 independent scenarios to their exits with ze
 V5 applied a stopping maneuver on all 16 labeled STOP approaches in the earlier driving probe. When separately asked to identify the visible control from raw camera images, it named 16 of 18 facing STOP signs correctly. In 18 matched views with no facing control it called 16 green and only two empty. On these same 36 photographs the original D1 classified 36 correctly, V3 scored 27, V4 scored 18 and V5 scored 18. The action-only fits regressed on explicit control identification even as braking decisions improved.
 
 Of 772 V5 training targets, 551 request centered steering, 11 ask for a left maneuver, 11 ask for a right maneuver and none ask for reverse. On the independent archive, 516 of 562 target steering commands are centered. All 562 maneuver targets are hold, approach-stop or proceed. This archive measures decisions at the sampled conflicts. It cannot measure steering recovery on an unfamiliar urban trajectory. The Nike drives below test what happens when those errors accumulate.
+
+## Four local policies on matched streets and traffic
+
+The original D1 and V3 use their historical onboard input and braking calibration. V4 and V5 use their checkpoint-specific camera transform and the calibrated service brake. On five seeds the original never requested the action affected by that calibration. An independent run of the sixth with the service brake changed distance by less than 0.01 m and ended in the same contact. Each pair requires the correct action on both the occupied and clear images. A physical exit means the car reached the end of the scenario. The strict grade additionally scores its stopping and restarting behavior.
+
+| Local policy | Correct paired choices | Physical exits | Strict passes | Occupied-paint entries | Fixed three-seed median | Contacts on six road trials |
+|---|---:|---:|---:|---:|---:|---:|
+| Original D1 | 0/60 | 10/16 | 9/16 | 6 | 415.9 m | 6 |
+| V3 | 25/60 | 12/16 | 12/16 | 1 | 300.8 m | 0 |
+| V4, service brake | 50/60 | 15/16 | 15/16 | 1 | 280.7 m | 0 |
+| V5, service brake | 50/60 | 16/16 | 15/16 | 0 | 451.2 m | 4 |
+
+| Local driver | Correct maneuver / 562 | Correct maneuver and steering / 562 | Correct STOP or empty identification / 36 |
+|---|---:|---:|---:|
+| Original D1 | 292 | 247 | 36 |
+| V3 | 475 | 398 | 27 |
+| V4, service brake | 533 | 484 | 18 |
+| V5, service brake | 516 | 472 | 18 |
+
+Each traffic trial ends at first contact, disablement, 45 seconds without 2 m of additional progress, arrival, or 120 simulated seconds. The fixed-three median uses the first three historical seeds. The sixth seed was sealed until selection. All 24 traces passed independent physics replay. The human operator and scorer have access to exact route progress and contact types.
+
+| Traffic seed | Original D1 | V3 | V4 | V5 |
+|---|---|---|---|---|
+| 59173 | 415.9 m, building contact | 300.7 m, stall | 410.3 m, time limit | 419.2 m, traffic vehicle contact |
+| 64091 | 415.4 m, pedestrian contact | 300.8 m, stall | 265.8 m, stall | 474.8 m, time limit |
+| 71633 | 415.9 m, building contact | 342.5 m, stall | 280.7 m, stall | 451.2 m, traffic vehicle contact |
+| 884239 | 347.1 m, traffic vehicle contact | 266.7 m, stall | 266.7 m, stall | 359.8 m, traffic vehicle contact |
+| 971731 | 415.9 m, building contact | 415.9 m, time limit | 279.8 m, stall | 415.9 m, time limit |
+| 2089127 | 350.1 m, cyclist contact | 421.3 m, stall | 504.0 m, time limit | 359.3 m, building contact |
+
+Across six runs the median distance was 415.7 m for the original D1 and 417.5 m for V5. The original made six contacts, including one pedestrian and one cyclist. V5 made four contacts, three with traffic vehicles and one with a building. Its bumper crossed five green and three amber signals. These six trajectories offered no red or STOP crossing for road-level compliance scoring. V3 and V4 recorded zero contacts within the horizon, alongside five and four stalls respectively. Every trip fell short of Nike. V5 is available as an explicit local checkpoint. The original remains the default for comparisons.
 
 ## Fresh Nike trip
 
@@ -143,3 +176,5 @@ The evaluation advances one simulated decision after each inference. On the fres
 Both runs used Halo's Hugging Face fine-tuning track, the native D1 maneuver and steering choices, and full-weight training on a Modal H100. All 1,918,181,888 parameters were trainable. The paired-loss gradient tests passed and the modified files passed lint. The upstream competition conventions suite returned 723 passes, four skips, 24 failures and 19 errors. All 43 failing or erroring test IDs also failed or errored on the unmodified pinned upstream revision. [Competition rules](https://whitecircle.com/halo/competition) · [Halo source](https://github.com/whitecircle/halo)
 
 Modal reported $3.79 of metered usage for the six applications in this experiment, including preflight, training and evaluation. All six stopped with zero running containers. This is the provider's usage measurement before any credit or payment reconciliation.
+
+[Machine-readable results, data distributions, checkpoint hashes and per-seed physics audits](metrics.json)
