@@ -34,6 +34,8 @@ The first Halo-trained Mini ran locally and recognized 29 of 30 held-out traffic
 
 The full-weight D1 experiment improved held-out camera decisions and reached first contact earlier in all three local driving comparisons. [D1 post-training results](docs/results/d1-halo-v1/README.md)
 
+Two follow-up D1 checkpoints learned from continuous driving, pedestrian crossings and recovery from steering errors. The local experiments measure distance to contact, disablement or a 45-second stall on the same Burnside–Nike route. [Recovery datasets, paired drives and failure analysis](docs/results/d1-halo-recovery/README.md)
+
 ## Burnside Bridge to Nike
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
