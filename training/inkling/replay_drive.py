@@ -64,6 +64,9 @@ def frame_image(row, record, name):
 
 
 def render(args):
+    playback_rate = getattr(args, "playback_rate", 1.0)
+    if not math.isfinite(playback_rate) or playback_rate <= 0:
+        raise ValueError("Playback rate must be positive and finite")
     if args.output.suffix.lower() != ".mp4" or args.output.exists():
         raise ValueError("Choose a new .mp4 path")
     worker = Experiment(load_workers(args.manifest)[0])
@@ -74,7 +77,7 @@ def render(args):
                            routeIndex=2, density="moderate", quality="studio", width=640,
                            cameras=["front-main", *OTHER_VIEWS], maxTicks=args.ticks)
         command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "rawvideo",
-                   "-pix_fmt", "rgb24", "-s", "1280x720", "-r", "5", "-i", "-", "-an", "-c:v",
+                   "-pix_fmt", "rgb24", "-s", "1280x720", "-r", f"{5 * playback_rate:.8g}", "-i", "-", "-an", "-c:v",
                    "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "19",
                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(staged)]
         with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
@@ -108,4 +111,5 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--label", required=True, help="Model label for this recorded trace")
     parser.add_argument("--ticks", type=int, default=216000)
+    parser.add_argument("--playback-rate", type=float, default=1, help="Simulated seconds per video second")
     render(parser.parse_args())
