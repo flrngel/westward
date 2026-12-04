@@ -30,6 +30,8 @@ For external training, a browser worker advances only when its trainer submits a
 
 The local Inkling 2 Mini research driver uses eight cameras, vehicle instruments and ordinary turn-by-turn guidance. It predicts a driving maneuver and a steering target every 200 ms of simulated time. Its 11,890-example dataset includes the Nike commute, full-stop demonstrations and matched signal changes. The historical D1 film below used a more detailed departure map. [Inputs, measured baselines and Halo training](training/inkling/README.md)
 
+The first Halo-trained Mini ran locally and recognized 29 of 30 held-out traffic controls from camera images. On an independent traffic seed it kept the brake applied for 120 seconds at the bridge. D1 traveled 416 m before its first contact under the same conditions. [Matched local driving results](training/inkling/README.md#first-local-training-results)
+
 ## Burnside Bridge to Nike
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)

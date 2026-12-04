@@ -68,14 +68,31 @@ uv run training/inkling/replay_drive.py /tmp/westward-workers.json drive.jsonl d
   --seed 21497 --label "Inkling 2 Mini / local adapter"
 ```
 
-### Local base-model results
+### First local training results
 
-| Same 30 held-out exposures | Inkling 2 Mini IQ4_NL | D1-2B MLX 4-bit |
-| --- | ---: | ---: |
-| Camera image | 22/30 | 25/30 |
-| Camera image and onboard visual estimates | 28/30 | 29/30 |
+The first Halo run trained a rank-16 attention adapter for 1,000 optimizer steps on 7,995 training examples. One H200 completed the epoch and validation in 2 hours 17 minutes. Training loss was 0.544 and validation loss was 0.447 over 1,919 examples. The local runtime loaded the exported adapter at scale 1 on the IQ4_NL base. On five validation images, one per control class, its top choice matched the original BF16 GPU checkpoint on all five.
 
-With the onboard estimates, Mini recognized 5/6 facing STOP signs, 6/6 absent signs, 6/6 red lights, 5/6 amber lights and 6/6 green lights. Both models used the same rendered images and visual estimates. These scores cover recognition before fine-tuning. On a separate live worker check, both base models produced a maneuver and rack target and advanced the simulator by one 200 ms decision. A full navigation-only drive has yet to establish which model drives better.
+| Local measurement | Base Mini | Tuned Mini | D1-2B |
+| --- | ---: | ---: | ---: |
+| Maneuver agreement, 56 validation scenes | 10/56 | 18/56 | 11/56 |
+| Exact maneuver and steering agreement, same scenes | 1/56 | 14/56 | 5/56 |
+| Mean absolute normalized steering error | 0.360 | 0.043 | 0.045 |
+| Traffic control recognition, 30 held-out camera images | 22/30 | 29/30 | 25/30 |
+| Recognition with onboard visual estimates, same images | 28/30 | 28/30 | 29/30 |
+
+On the fixed maneuver-balanced validation sample, step 100 scored 12 correct maneuvers and 7 exact joint choices. Step 1,000 scored 18 and 14 and qualified for the route run. Each control class had six test exposures from geographically withheld approaches. From the images alone, the tuned model recognized all six facing STOP signs and called one amber light red. With camera-derived estimates appended, it missed one facing STOP and one amber light.
+
+**The tuned Mini failed to depart.** All three local drivers started on Burnside Bridge with traffic seed 21497, moderate density, route index 2 and ordinary navigation. Each received the same sensor contract and used the same actuator code. The test ended at the first contact or after 120 simulated seconds without gaining 2 m.
+
+| Mac driver | Route progress | End of run | Median inference per decision |
+| --- | ---: | --- | ---: |
+| Base Mini | 6.0 m | First contact at 2.4 s | 4.47 s |
+| Tuned Mini | 0.0 m | No progress at 120.2 s | 3.00 s |
+| D1-2B | 415.8 m | First contact at 79.4 s | 0.12 s |
+
+The tuned model selected hold with centered steering on all 601 decisions. The controller applied its requested brake each time and logged zero safety interventions. All three runs recorded zero people hit. This is one traffic seed on a known route. Retain D1 for driving while the Mini policy learns when to release the brake and correct steering drift. [Experiment metrics and artifact hashes](../../docs/results/inkling-v2-run-01/metrics.json)
+
+Two development examples were saved for the next dataset review. Under seed 12331, holding from rest yielded zero progress over four seconds. A straight departure with the shared visual safety controller covered 18.05 m with zero contacts. In a second scene, the early checkpoint held a small right steering target for 2.4 seconds and made contact. Centering the steering over the same interval advanced 12.94 m with zero contacts. The records retain the pre-action camera input and each branch outcome. Their evidence covers these short intervals.
 
 ## Run Halo on a credited GPU
 
