@@ -27,7 +27,7 @@ def train(dataset_id: str, run_id: str, full: bool):
     if output.exists():
         raise FileExistsError(output)
     output.mkdir(parents=True)
-    recipe.update(dataset=f"/vol/datasets/{dataset_id}/halo", output_dir=str(output))
+    recipe.update(dataset=f"/vol/datasets/{dataset_id}/halo", output_dir=str(output / "checkpoints"))
     if not full:
         recipe.update(
             max_steps=1,
