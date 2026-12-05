@@ -87,6 +87,7 @@ def audit(log):
     compare = runpy.run_path(str(ROOT / "scripts/nike-commute/audit-reconstruction.py"))["compare"]
     counts = collections.Counter()
     rates = [[], []]
+    range_rates = collections.defaultdict(lambda: [[], []])
     reference = [([], []), ([], [])]
     yaw = 0
     last = {}
@@ -101,7 +102,7 @@ def audit(log):
                 counts["lowSpeedCalls"] += step["modelCalled"]
             if step["authority"] == "guard":
                 assert not row["answers"] and step["maneuver"] == "yield"
-                counts["forcedIntervalsTicks"] += 1
+                counts["forcedControlTicks"] += 1
             yaw += sum(s["yawRateDegS"] / 60 for s in row["samples"])
             frame = row["observationFrame"]
             scene = row["roadScene"]
@@ -115,7 +116,11 @@ def audit(log):
                 prev = last.get(a["id"])
                 if prev and frame - prev[0] == 12:
                     for i in (0, 1):
-                        rates[i].append(abs(axis_delta(angles[i], prev[1][i])) * 5)
+                        rate = abs(axis_delta(angles[i], prev[1][i])) * 5
+                        rates[i].append(rate)
+                        distance = a["trackEvidence"]["rangeM"]
+                        band = "under8m" if distance < 8 else "8to18m" if distance < 18 else "18mAndBeyond"
+                        range_rates[band][i].append(rate)
                 last[a["id"]] = frame, angles
             if ref := row.get("operatorReference"):
                 for i, key in enumerate(("observedFootprint", "footprint")):
@@ -138,6 +143,14 @@ def audit(log):
             matchedAxes=len(angle),
             meanAxisErrorDeg=round(float(np.mean(angle)), 2) if angle else None,
         )
+    result["axisRatesByRange"] = {
+        band: dict(
+            pairs=len(pair[0]),
+            rawP95DegS=round(float(np.percentile(pair[0], 95)), 2),
+            temporalP95DegS=round(float(np.percentile(pair[1], 95)), 2),
+        )
+        for band, pair in sorted(range_rates.items())
+    }
     return result
 
 
