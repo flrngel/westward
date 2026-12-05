@@ -380,7 +380,7 @@ class SensorPolicy:
             choice = previous["choice"]
         intervention = self.initial_alternative is not None
         if intervention:
-            if not preference or self.initial_alternative not in allowed or previous:
+            if not preference or self.initial_alternative not in allowed:
                 raise ValueError("A paired intervention needs a feasible choice at the first model event")
             choice, self.initial_alternative = self.initial_alternative, None
         interval = self.intent.commit(now, choice, trigger, context, forced, inputs)

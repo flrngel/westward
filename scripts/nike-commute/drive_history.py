@@ -12,7 +12,7 @@ def remember(recent, state):
         recent.popleft()
 
 
-def restore(page, harness, parts, check_memory, policy_revision):
+def restore(page, harness, parts, check_memory, policy_revision, stop=None):
     from drivers.local_vision.direct_policy import queue_hold
 
     frame, hold, recent = 0, False, deque()
@@ -21,6 +21,8 @@ def restore(page, harness, parts, check_memory, policy_revision):
         batch = []
         with part.with_suffix(".jsonl").open() as log, ZipFile(part.with_suffix(".inputs.zip")) as inputs:
             for line in log:
+                if stop is not None and frame >= stop:
+                    break
                 check_memory()
                 row = json.loads(line)
                 state = row["operator"]
@@ -59,6 +61,8 @@ def restore(page, harness, parts, check_memory, policy_revision):
             if batch:
                 page.evaluate("rows => window.rec.replay(rows)", batch)
         print(f"Restored through frame {frame} from {part.name}", flush=True)
+    if stop is not None and frame != stop:
+        raise ValueError(f"No recorded decision boundary at frame {stop}")
     return frame, hold, recent, planner_state
 
 

@@ -121,8 +121,12 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         digest.update(hashlib.file_digest(stream, "sha256").digest())
                 policy_name, policy_revision = checkpoint.name, digest.hexdigest()
             harness = SensorHarness(itinerary)
-            first_frame, hold, recent, planner_state = restore(page, harness, history, check_memory, policy_revision)
-            if branch:
+            exact_alternative = bool(branch and initial_alternative)
+            first_frame, hold, recent, planner_state = restore(
+                page, harness, [branch] if exact_alternative else history, check_memory, policy_revision,
+                stop=start_frame if exact_alternative else None,
+            )
+            if branch and not exact_alternative:
                 first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
             policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
@@ -280,7 +284,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             simulatorVersion=version,
                             trafficDensity=state["trafficDensity"],
                             startFrame=start_frame,
-                            branchedFrom=branch.name if branch else None,
+                            branchedFrom=os.path.relpath(branch.resolve(), output.resolve().parent) if branch else None,
+                            exactCounterfactual=exact_alternative,
                             seed=state["trafficSeed"],
                             routeIndex=2,
                             routeStartM=state.get("routeStartM", 0),

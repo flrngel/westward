@@ -18,6 +18,8 @@ python training/d1/pair.py /path/to/episode /path/to/alternative --frame 0
 
 For a paired experiment, run `scripts/nike-commute/record-model.py` twice from the same starting state with the same model and traffic. Pass `--initial-alternative MANEUVER` to the second recording. The original feasible-path guard also applies to the intervention. After the first intent, both runs use the normal policy. The comparison checks the input image, complete state and question, prior control history, scenario, weights and outcome horizon. Its report preserves both outcomes for review. An executed choice or extra distance alone does not create an SFT label. This is a collection and evaluation format; the historical trainer consumes its own separately labeled dataset.
 
+To intervene at an existing model decision later in a trip, pass `--branch-from drive.mp4 --start-frame FRAME --seconds 3.2 --initial-alternative MANEUVER` to the native recorder. This restores the original sensor and decision history up to the onset. Build the alternate episode, then use `pair.py` against the primary episode. Both cases must share the pre-action pixels, structured state, question and prior controls. The effect is measured using the next three seconds of actual closed-loop driving.
+
 ## Multiple traffic seeds
 
 Run one recorder at a time to share the existing process-tree memory budget. Each seed starts from Burnside Bridge and runs to the Nike entrance or a terminal failure. An unsuccessful drive stays in the dataset.
