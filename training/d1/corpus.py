@@ -9,6 +9,7 @@ from collections import Counter
 from pathlib import Path
 
 from episodes import build, digest
+from evaluation_cases import cases
 
 
 def traffic_targets(log, directory, ticks):
@@ -93,7 +94,7 @@ def assemble(root, splits):
                 seed=seed, split=split, episode=str(episode.relative_to(root)),
                 firstCameraSHA256=first["inputSHA256"], sourceSHA256=manifest["sourceSHA256"],
                 sourceCameraSHA256=manifest["sourceCameraSHA256"], counts=manifest["counts"],
-                evaluatorTraffic=targets, scenarios=manifest["scenarioEncounters"], routeKm=manifest["controlsPerEstimatedRouteKm"],
+                evaluatorTraffic=targets, evaluatorCases=cases(episode, receipt["final"]["frame"]), scenarios=manifest["scenarioEncounters"], routeKm=manifest["controlsPerEstimatedRouteKm"],
                 outcome=manifest["terminal"], simSeconds=receipt["final"]["simSeconds"],
                 peakRecorderTreeBytes=receipt.get("peakWorkerFootprintBytes"),
             ))

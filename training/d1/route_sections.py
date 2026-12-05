@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from corpus import traffic_targets
+from evaluation_cases import cases
 from episodes import build
 
 
@@ -52,7 +53,7 @@ def complete_seed(root, seed, split):
             directory=str(directory.relative_to(root)), startM=actual_start, endM=round(end, 2),
             resumedRecording=False, unobservedGapBeforeM=round(max(0, actual_start - furthest), 2),
             terminal=manifest["terminal"], counts=manifest["counts"], scenarios=manifest["scenarioEncounters"],
-            evaluatorTraffic=targets, sourceSHA256=manifest["sourceSHA256"], cameraSHA256=manifest["sourceCameraSHA256"],
+            evaluatorTraffic=targets, evaluatorCases=cases(episode, final["frame"]), sourceSHA256=manifest["sourceSHA256"], cameraSHA256=manifest["sourceCameraSHA256"],
         ))
         previous_end = furthest
         furthest = max(furthest, end)
