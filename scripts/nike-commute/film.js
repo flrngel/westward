@@ -11,7 +11,7 @@ import {vehicleSample} from '/src/vehicle-sensors.js';
 import {onboardItinerary} from '/src/onboard-itinerary.js';
 import {startModelRoute} from './route-start.js';
 import {commute} from './traffic.js';
-import {referenceGeometry,routeSignalCrossings} from './operator-reference.js';
+import {referenceGeometry,routeSignalCrossings,contactOutcomes} from './operator-reference.js';
 
 const width=1600,height=900,deg=180/Math.PI;
 const views=[
@@ -179,19 +179,24 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
         if(reference.frame%120===0||s.disabled||s.arrived)shot.reference=reference;
         return shot;
       },
-      replay(rows){
+      replay(rows,traffic=false){
+        const output=[];
         for(const row of rows){
           if(row.start!==s.frame)throw Error('Non-contiguous checkpoint at '+s.frame);
           if(!s.frame)s.safety.current.episodeId=row.episodeId;
           while(g.city.update(s.ego.x,s.ego.z,'studio',s.railGaps)){}
+          const target=traffic?referenceGeometry(s,{trafficOnly:true}):null;
+          const incidentStart=s.safety.current.events.length;
           samples=[];
           step(row.command);
+          if(target){target.incidentsAfterControl=contactOutcomes(s,incidentStart);output.push(target);}
           if(row.end!==s.frame||Math.abs(row.odometerM-s.ego.odometer)>.0001||
              Math.abs(row.speedMph-s.ego.speed*2.23693629)>.0001||
              row.collisions!==s.ego.collisions||row.peopleHit!==s.safety.current.counts.peopleHit){
             throw Error('Checkpoint replay diverged at frame '+s.frame);
           }
         }
+        if(traffic)return output;
       }
     };
   }

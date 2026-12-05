@@ -68,7 +68,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
     from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
     from drivers.local_vision.sensor_harness import SensorHarness
     from drivers.local_vision.road_scene import SURFACE_MODEL, SURFACE_REVISION
-    from drive_history import branch_from, remember, restore
+    from drive_history import branch_from, initial_exposure, remember, restore
 
     cv2.setNumThreads(3)
     with sync_playwright() as pw:
@@ -130,6 +130,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
             policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
+            archived_exposure = initial_exposure(branch, start_frame) if exact_alternative else None
+            replay_camera_sha = None
             policy.initial_alternative = initial_alternative
             policy.queue_hold = hold
             if planner_state:
@@ -192,6 +194,12 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         host_stop = reason = "Browser closed before the next camera exposure"
                         break
                     jpeg = base64.b64decode(observation["jpeg"], validate=True)
+                    if archived_exposure is not None:
+                        replay_camera_sha = hashlib.sha256(jpeg).hexdigest()
+                        jpeg, original_samples = archived_exposure
+                        if original_samples != observation["samples"]:
+                            raise ValueError("Replayed instruments differ at the intervention")
+                        archived_exposure = None
                     command, label, summary, inference = policy.decide(jpeg, observation["samples"])
                     decision = dict(
                         command=command,
@@ -286,6 +294,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             startFrame=start_frame,
                             branchedFrom=os.path.relpath(branch.resolve(), output.resolve().parent) if branch else None,
                             exactCounterfactual=exact_alternative,
+                            rerenderedFirstCameraSHA256=replay_camera_sha,
                             seed=state["trafficSeed"],
                             routeIndex=2,
                             routeStartM=state.get("routeStartM", 0),

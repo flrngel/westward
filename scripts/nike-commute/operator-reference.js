@@ -102,3 +102,10 @@ export function referenceGeometry(sim, {trafficOnly=false}={}){
   }
   return {frame:sim.frame,observerPose:{x:ego.x,z:ego.z,yawRad:ego.yaw},actors,pavement,laneLines,signals};
 }
+
+
+export function contactOutcomes(sim,from){
+  return sim.safety.current.events.slice(from).map(e=>({
+    frame:e.frame,type:e.type,vehicleId:e.vehicleId,personId:e.personId,outcome:e.outcome,dismounted:e.dismounted
+  }));
+}

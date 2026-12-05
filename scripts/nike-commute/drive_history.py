@@ -66,6 +66,22 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
     return frame, hold, recent, planner_state
 
 
+def initial_exposure(part, frame):
+    """Use the actual recorded pre-action camera when forking an exact decision."""
+    with part.with_suffix(".jsonl").open() as source:
+        for line in source:
+            row = json.loads(line)
+            if row["observationFrame"] == frame:
+                break
+        else:
+            raise ValueError(f"No original exposure at frame {frame}")
+    with ZipFile(part.with_suffix(".inputs.zip")) as inputs:
+        jpeg = inputs.read(f"{frame:07}.jpg")
+    if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:
+        raise ValueError(f"Original camera mismatch at frame {frame}")
+    return jpeg, row["samples"]
+
+
 def signal_history_start(source, stop):
     """Keep the last 150 m of wheel travel, including any wait at the stop bar."""
     tail = deque()

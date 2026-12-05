@@ -1,3 +1,4 @@
+import {verifyTraffic} from './verify-traffic.js';
 // Independent operator-side replay. The driver never imports this evaluator.
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -8,7 +9,7 @@ import {WalkingNetwork} from '../../src/walking.js';
 import {terrainElevation} from '../../src/terrain-profile.js';
 import {createRoadHeights} from '../../src/city-roads.js';
 import {startModelRoute} from './route-start.js';
-import {referenceGeometry} from './operator-reference.js';
+import {referenceGeometry,contactOutcomes} from './operator-reference.js';
 
 const [log,...requested]=process.argv.slice(2);
 if(!log || !requested.length)throw Error('Pass the continuous Nike model JSONL and observation frame numbers');
@@ -38,23 +39,10 @@ for await(const line of readline.createInterface({input:fs.createReadStream(log)
     Math.abs(sim.ego.speed*2.23693629-row.operator.speedMph)>.001 || sim.ego.collisions!==row.operator.collisions)
     throw Error('Replay diverged at '+sim.frame);
   if(dense){
-    pending.incidentsAfterControl=sim.safety.current.events.slice(incidentStart).map(e=>({
-      frame:e.frame,type:e.type,vehicleId:e.vehicleId,personId:e.personId,outcome:e.outcome,dismounted:e.dismounted
-    }));
+    pending.incidentsAfterControl=contactOutcomes(sim,incidentStart);
   }
   if(dense&&row.operatorReference){
-    const ref=row.operatorReference,actors=new Map(pending.actors.map(a=>[a.actorId,a]));
-    const actorMatches=a=>{
-      const b=actors.get(a.actorId);
-      return b&&a.kind===b.kind&&Math.hypot(...a.center.map((n,i)=>n-b.center[i]))<.001&&Math.abs(a.axisDeg-b.axisDeg)<.01;
-    };
-    const signalMatches=(a,i)=>{
-      const b=pending.signals[i];
-      return a.aspect===b.aspect&&a.onRoute===b.onRoute&&Math.hypot(...a.center.map((n,j)=>n-b.center[j]))<.001;
-    };
-    if(ref.frame!==pending.frame||actors.size!==ref.actors.length||!ref.actors.every(actorMatches)||
-      pending.signals.length!==ref.signals.length||!ref.signals.every(signalMatches))
-      throw Error('Traffic replay disagrees with the recorded exposure at '+pending.frame);
+    verifyTraffic(row.operatorReference,pending);
   }
   if(pending){
     if(!process.stdout.write(JSON.stringify(pending)+'\n')){

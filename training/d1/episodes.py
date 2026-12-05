@@ -84,6 +84,9 @@ def write_episode(log, out, run):
             command_prefix.update(
                 json.dumps([past["observationFrame"], past["command"]], sort_keys=True).encode()
             )
+            previous = past["operator"]
+        if previous is None or previous["frame"] != expected or previous.get("trafficSeed", 8421) != run["seed"]:
+            raise ValueError("Missing pre-branch state for measured outcome deltas")
     recording_hash = digest(log)
     with ExitStack() as stack:
         files = {

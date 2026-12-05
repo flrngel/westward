@@ -25,7 +25,14 @@ def traffic_targets(log, directory, ticks):
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             staged = Path(tmp) / output.name
             with staged.open("w") as dest:
-                subprocess.run(["node", str(script), str(log), "--traffic-targets"], stdout=dest, check=True)
+                fast = subprocess.run(["node", str(script), str(log), "--traffic-targets"], stdout=dest, capture_output=False,
+                                      stderr=subprocess.PIPE, text=True)
+                if fast.returncode:
+                    if "replay" not in fast.stderr.lower():
+                        raise RuntimeError(fast.stderr)
+                    dest.seek(0)
+                    dest.truncate()
+                    subprocess.run(["node", str(script.with_name("browser-traffic.mjs")), str(log)], stdout=dest, check=True)
             os.replace(staged, output)
     counts = Counter(dict.fromkeys(("exposures", "withActors", "withOnRouteSignal", "withOnRouteStopControl",
                                     "withFallenPerson", "npcContactEvents", "egoContactEvents"), 0))
