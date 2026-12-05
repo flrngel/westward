@@ -30,7 +30,7 @@ def queue_hold(previous, gap, speed, lead_speed):
 
 
 class SensorPolicy:
-    def __init__(self, itinerary, *, harness=None):
+    def __init__(self, itinerary, *, harness=None, checkpoint=None):
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
         mx.set_memory_limit(4 * 1024**3)
@@ -38,7 +38,7 @@ class SensorPolicy:
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
         self.planner = TrajectoryPlanner()
-        path = snapshot_download(
+        path = str(checkpoint) if checkpoint is not None else snapshot_download(
             MODEL,
             revision=REVISION,
             allow_patterns=["*.safetensors", "*.json", "*.jinja"],

@@ -6,9 +6,14 @@ import {createWriteStream,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {once} from 'node:events';
+import {parseArgs} from 'node:util';
 
-const [arg,mode,...extra]=process.argv.slice(2);
-if(!(mode===undefined&&!extra.length||mode==='--scripted'&&!extra.length||mode==='--resume-from'&&extra.length===1))throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted | --resume-from PREVIOUS.mp4]');
+const {values,positionals}=parseArgs({allowPositionals:true,options:{
+  scripted:{type:'boolean'},'resume-from':{type:'string'},checkpoint:{type:'string'}
+}});
+const [arg]=positionals;
+if(positionals.length!==1||values.scripted&&(values['resume-from']||values.checkpoint))
+  throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted | [--resume-from PREVIOUS.mp4] [--checkpoint MLX_DIRECTORY]]');
 if(!arg||!arg.endsWith('.mp4'))throw Error('Provide the output .mp4 path.');
 const output=resolve(arg),log=output.slice(0,-4)+'.jsonl';
 if(existsSync(output)||existsSync(log))throw Error('Choose a new output filename.');
@@ -16,9 +21,10 @@ const server=await createServer({logLevel:'error',server:{host:'127.0.0.1',port:
 let browser,encoder,journal;
 try{
   await server.listen();
-  if(mode!=='--scripted'){
+  if(!values.scripted){
     const script=fileURLToPath(new URL('./record-session.py',import.meta.url));
-    const policy=spawn('python3',[script,output,'--url',server.resolvedUrls.local[0],...(mode==='--resume-from'?['--resume-from',resolve(extra[0])]:[])],{
+    const policy=spawn('python3',[script,output,'--url',server.resolvedUrls.local[0],...(values['resume-from']?['--resume-from',resolve(values['resume-from'])]:[]),
+      ...(values.checkpoint?['--checkpoint',resolve(values.checkpoint)]:[])],{
       stdio:'inherit',env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}
     });
     try{

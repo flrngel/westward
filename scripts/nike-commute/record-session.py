@@ -87,7 +87,7 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
-def record(output, url, source):
+def record(output, url, source, checkpoint=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -100,6 +100,8 @@ def record(output, url, source):
     output.parent.mkdir(parents=True, exist_ok=True)
     work = output.with_suffix(".parts")
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
+    if checkpoint:
+        session["checkpoint"] = str(checkpoint.resolve())
     marker = work / "session.json"
     if work.exists():
         if not marker.is_file() or json.loads(marker.read_text()) != session:
@@ -145,6 +147,8 @@ def record(output, url, source):
             "--pressure-flag",
             str(flag),
         ]
+        if checkpoint:
+            cmd.extend(["--checkpoint", str(checkpoint.resolve())])
         for item in parts:
             cmd.extend(["--resume-from", str(item)])
         with subprocess.Popen(cmd) as proc:
@@ -192,5 +196,6 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--url", required=True)
     parser.add_argument("--resume-from", type=Path)
+    parser.add_argument("--checkpoint", type=Path)
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint)

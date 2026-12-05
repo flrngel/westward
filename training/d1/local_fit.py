@@ -1,0 +1,260 @@
+"""Post-train D1's existing final RMSNorm on the Mac with a frozen visual and language backbone."""
+
+import argparse
+import hashlib
+import json
+import math
+import shutil
+import struct
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+import mlx.core as mx
+import numpy as np
+from huggingface_hub import snapshot_download
+from mlx_vlm import load
+from mlx_vlm.models.d1_lfm3_vl.prompt import readout_table
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from drivers.local_vision.drive import MODEL, REVISION
+from drivers.local_vision.memory_pressure import require_headroom
+
+WEIGHT = "language_model.model.embedding_norm.weight"
+
+
+def rows(data, split):
+    return [json.loads(line) for line in (data / split / "rows.jsonl").read_text().splitlines()]
+
+
+def infer(model, root, row):
+    with Image.open(root / row["image"]) as im:
+        image = im.convert("RGB")
+    if hashlib.sha256(image.tobytes()).hexdigest() != row["pixels"]:
+        raise ValueError(f"Wrong observation for frame {row['frame']}")
+    (head,) = row["query"]
+    return model.system_one(row["state"], row["query"], media=[image])["answers"][head]
+
+
+@contextmanager
+def capture(engine):
+    original = engine._read
+    observation = {}
+
+    def record(group, ends, hidden, positions):
+        (q,) = group
+        ((slot,),) = ends
+        tokens, forms, _ = readout_table(engine.tokenizer, q)
+        observation.update(
+            hidden=np.array(hidden[slot]).astype(np.float32),
+            tokens=tokens,
+            forms=forms,
+            temperature=engine.calibration.temperature(q) if engine.calibration else 1.0,
+        )
+        return original(group, ends, hidden, positions)
+
+    engine._read = record
+    try:
+        yield observation
+    finally:
+        del engine._read
+
+
+def features(model, directory, samples):
+    output, embeddings = [], {}
+    embed = model.language_model.model.embed_tokens
+    with capture(model.engine) as captured:
+        for i, row in enumerate(samples):
+            if i % 50 == 0:
+                require_headroom()
+            answer = infer(model, directory, row)
+            tokens = captured["tokens"]
+            if tokens not in embeddings:
+                embeddings[tokens] = np.array(embed(mx.array(tokens))).astype(np.float32)
+            names = list(answer["probabilities"])
+            x = (
+                captured["hidden"],
+                embeddings[tokens],
+                captured["forms"],
+                captured["temperature"],
+                names.index(row["label"]),
+                np.array([row["teacherDistribution"][n] for n in names], dtype=np.float32),
+                row["source"] == "binding_constraint",
+                next(iter(row["query"])),
+                row["teacher"] != row["label"],
+            )
+            output.append(x)
+            if i % 200 == 0:
+                print(directory.name, i, "/", len(samples), flush=True)
+    return output
+
+
+def loss_gradient(example, gain):
+    h, embeddings, forms, temperature, target, teacher, reviewed, _, _ = example
+    values = (embeddings @ (h * gain))[forms]
+    winners = forms[np.arange(len(forms)), np.argmax(values, axis=1)]
+    logits = values.max(axis=1) / temperature
+    probs = np.exp(logits - logits.max())
+    probs /= probs.sum()
+    # A mixed target preserves ambiguity among physically feasible maneuvers.
+    anchor = 0.0 if reviewed else 0.65
+    error = probs - anchor * teacher
+    error[target] -= 1 - anchor
+    return (
+        -math.log(max(probs[target], 1e-12)),
+        int(probs.argmax() == target),
+        (error @ embeddings[winners]) * h / temperature,
+    )
+
+
+def metrics(samples, gain):
+    terms = [loss_gradient(x, gain)[:2] for x in samples]
+    correct = np.asarray([v[1] for v in terms])
+    losses = np.asarray([v[0] for v in terms])
+    maneuver = np.asarray([x[7] == "maneuver" for x in samples])
+    review = np.asarray([x[6] for x in samples])
+    return dict(
+        rows=len(terms),
+        nll=float(losses.mean()),
+        maneuverAgreement=float(correct[maneuver].mean()),
+        explanationAccuracy=float(correct[review].mean()),
+        explanationNLL=float(losses[review].mean()),
+    )
+
+
+def update(train, validation, width):
+    gain = np.ones(width, dtype=np.float32)
+    first, second = np.zeros_like(gain), np.zeros_like(gain)
+    rng = np.random.default_rng(8421)
+    initial = metrics(validation, gain)
+    best = gain.copy()
+    best_loss = initial["nll"] + initial["explanationNLL"]
+    history, step = [], 0
+    for epoch in range(4):
+        corrections = [i for i, x in enumerate(train) if x[8]]
+        order = rng.permutation(list(range(len(train))) + 4 * corrections)
+        for start in range(0, len(train), 16):
+            grad = np.mean([loss_gradient(train[i], gain)[2] for i in order[start : start + 16]], axis=0)
+            step += 1
+            first = 0.9 * first + 0.1 * grad
+            second = 0.999 * second + 0.001 * grad**2
+            gain -= 0.002 * (first / (1 - 0.9**step)) / (np.sqrt(second / (1 - 0.999**step)) + 1e-8)
+            np.clip(gain, 0.85, 1.15, out=gain)
+        m = metrics(validation, gain)
+        history.append(m)
+        objective = m["nll"] + m["explanationNLL"]
+        if (
+            m["maneuverAgreement"] >= initial["maneuverAgreement"] - 0.01
+            and m["explanationAccuracy"] >= initial["explanationAccuracy"]
+            and objective < best_loss
+        ):
+            best, best_loss = gain.copy(), objective
+    return best, dict(
+        optimizerSteps=step,
+        validationBase=initial,
+        validationEpochs=history,
+        selectedValidationObjective=best_loss,
+    )
+
+
+def export(source, out, new):
+    # The published MLX checkpoint is a single shard. Copy it and replace only
+    # the existing FP16 normalization vector, preserving every packed 4-bit tensor.
+    with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
+        dest = Path(scratch) / "model"
+        shutil.copytree(source, dest, ignore=shutil.ignore_patterns(".*"))
+        with (dest / "model.safetensors").open("r+b") as stream:
+            (length,) = struct.unpack("<Q", stream.read(8))
+            entry = json.loads(stream.read(length))[WEIGHT]
+            begin, end = entry["data_offsets"]
+            if entry["dtype"] != "F16" or entry["shape"] != list(new.shape) or end - begin != new.size * 2:
+                raise ValueError("Unexpected RMSNorm checkpoint layout")
+            stream.seek(8 + length + begin)
+            stream.write(new.astype("<f2").tobytes())
+        if out.exists():
+            raise FileExistsError(out)
+        dest.rename(out)
+
+
+def score(model, root, samples):
+    hits, loss, by_head = 0, 0.0, {}
+    reviewed = [0, 0]
+    for i, row in enumerate(samples):
+        if i % 50 == 0:
+            require_headroom()
+        (head,) = row["query"]
+        a = infer(model, root, row)
+        ok = int(a["choice"] == row["label"])
+        total = by_head.setdefault(head, [0, 0])
+        total[0] += ok
+        total[1] += 1
+        if row["source"] == "binding_constraint":
+            reviewed[0] += ok
+            reviewed[1] += 1
+        hits += ok
+        loss -= math.log(max(1e-12, a["probabilities"][row["label"]]))
+    return dict(
+        rows=len(samples), agree=hits, nll=loss / len(samples), byHead=by_head, reviewedExplanations=reviewed
+    )
+
+
+def run(data, output):
+    require_headroom()
+    mx.set_memory_limit(4 * 1024**3)
+    mx.set_cache_limit(96 * 1024**2)
+    root = Path(
+        snapshot_download(
+            MODEL,
+            revision=REVISION,
+            local_files_only=True,
+            allow_patterns=["*.safetensors", "*.json", "*.jinja"],
+        )
+    )
+    model = load(str(root))[0]
+    output.mkdir(parents=True, exist_ok=False)
+    train = features(model, data / "train", rows(data, "train"))
+    valid = features(model, data / "validation", rows(data, "validation"))
+    norm = model.language_model.model.embedding_norm
+    original = np.array(norm.weight).astype(np.float32)
+    gain, result = update(train, valid, len(original))
+    new = original * gain
+    if not np.any(new.astype(np.float16) != original.astype(np.float16)):
+        raise RuntimeError("No validation-selected update")
+    result.update(
+        base=MODEL,
+        revision=REVISION,
+        parameter=WEIGHT,
+        trainable=len(new),
+        maxWeightChange=float(np.max(np.abs(new - original))),
+    )
+    export(root, output / "mlx4", new)
+    # Seal candidate before scores from held-out geography can be read.
+    (output / "selection.json").write_text(json.dumps(result, indent=2) + "\n")
+    test = rows(data, "test")
+    result["testBase"] = score(model, data / "test", test)
+    norm.weight = mx.array(new).astype(norm.weight.dtype)
+    example = rows(data, "validation")[0]
+    before = infer(model, data / "validation", example)
+    del model, norm, train, valid
+    import gc
+
+    gc.collect()
+    mx.clear_cache()
+    model = load(str(output / "mlx4"))[0]
+    after = infer(model, data / "validation", example)
+    if before != after:
+        raise ValueError("Reload changed the native decision probabilities")
+    result["reloadExact"] = True
+    result["testTuned"] = score(model, data / "test", test)
+    (output / "results.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("data", type=Path)
+    p.add_argument("out", type=Path)
+    a = p.parse_args()
+    run(a.data, a.out)

@@ -24,6 +24,8 @@ Use **Edit trip** to drive from your current position to Burnside Bridge, the Pe
 
 ## Experiments and training
 
+Train and reload the original D1 maneuver policy on recordings with synchronized camera reconstruction. [Native D1 post-training](training/d1/README.md)
+
 Open **Experiment** to choose the seed, endpoints, route, signal-clock offset, weather, population and camera budget. Save the configuration to JSON to repeat a run. The operator can pause, advance exactly one 60 Hz tick or select a speed from 0.5× to 16×. The display reports the achieved rate. The Atlas renderer, smaller images and fewer cameras reduce the work per observation.
 
 For external training, a browser worker advances only when its trainer submits an action. The included Python client supports a hand-written policy, streamed JPEG/action datasets, Gymnasium environments and a CPU training example with resumable checkpoints. A worker pool lets a shared model collect camera observations in parallel. [Worker setup and examples](training/README.md)

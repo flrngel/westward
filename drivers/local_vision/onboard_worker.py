@@ -15,7 +15,7 @@ from drivers.local_vision.memory_pressure import require_headroom
 from training.westward import Experiment, load_workers
 
 
-def run(manifest, seed, ticks):
+def run(manifest, seed, ticks, checkpoint=None):
     require_headroom()
     import cv2
     from drivers.local_vision.direct_policy import SensorPolicy
@@ -34,7 +34,7 @@ def run(manifest, seed, ticks):
         width=640,
         maxTicks=ticks,
     )
-    driver = SensorPolicy(row.itinerary)
+    driver = SensorPolicy(row.itinerary, checkpoint=checkpoint)
     while not (row.terminated or row.truncated):
         require_headroom()
         action, choice, _, detail = driver.decide(pack_cameras(row.observation), row.instruments)
@@ -65,5 +65,6 @@ if __name__ == "__main__":
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--seed", type=int, default=8421)
     parser.add_argument("--ticks", type=int, default=36000)
+    parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
     args = parser.parse_args()
-    run(args.manifest, args.seed, args.ticks)
+    run(args.manifest, args.seed, args.ticks, args.checkpoint)

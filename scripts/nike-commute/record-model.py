@@ -22,7 +22,7 @@ from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pre
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200):
+           episode_limit_seconds=4200, checkpoint=None):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if episode_limit_seconds <= 0:
@@ -101,7 +101,24 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             if branch:
                 first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
-            policy = SensorPolicy(itinerary, harness=harness)
+            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
+            policy_name, policy_revision = MODEL, REVISION
+            if checkpoint is not None:
+                # Identify actual inference weights even if the directory is renamed.
+                digest = hashlib.sha256()
+                shards = sorted(checkpoint.glob("*.safetensors"))
+                if not shards:
+                    raise ValueError(f"No checkpoint weights in {checkpoint}")
+                for shard in shards:
+                    with shard.open("rb") as stream:
+                        digest.update(hashlib.file_digest(stream, "sha256").digest())
+                policy_name, policy_revision = checkpoint.name, digest.hexdigest()
+            if history:
+                for part in history:
+                    with part.with_suffix(".jsonl").open() as stream:
+                        first = json.loads(next(stream))
+                    if first["revision"] != policy_revision:
+                        raise ValueError("Resume requires the same D1 weights as the recorded controls")
             policy.queue_hold = hold
             if planner_state:
                 policy.planner.restore(planner_state)
@@ -192,8 +209,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                     log.write(
                         json.dumps(
                             dict(
-                                model=MODEL,
-                                revision=REVISION,
+                                model=policy_name,
+                                revision=policy_revision,
                                 observationFrame=first_frame,
                                 inputSHA256=hashlib.sha256(jpeg).hexdigest(),
                                 samples=observation["samples"],
@@ -253,8 +270,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             branchedFrom=branch.name if branch else None,
                             seed=8421,
                             routeIndex=2,
-                            policy=MODEL,
-                            policyRevision=REVISION,
+                            policy=policy_name,
+                            policyRevision=policy_revision,
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
                             roadSurfaceModel=SURFACE_MODEL,
@@ -285,6 +302,7 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float)
     parser.add_argument("--episode-limit-seconds", type=int, default=4200,
                         help="Maximum simulated seconds since departure (default: 4200)")
+    parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
     args = parser.parse_args()
     record(
         args.output,
@@ -295,4 +313,5 @@ if __name__ == "__main__":
         args.start_frame,
         args.seconds,
         args.episode_limit_seconds,
+        args.checkpoint,
     )
