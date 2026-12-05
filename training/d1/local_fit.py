@@ -208,7 +208,10 @@ def export(source, out, new):
     with tempfile.TemporaryDirectory(dir=out.parent) as scratch:
         dest = Path(scratch) / "model"
         shutil.copytree(source, dest, ignore=shutil.ignore_patterns(".*"))
-        with (dest / "model.safetensors").open("r+b") as stream:
+        weights = dest / "model.safetensors"
+        # HF cache blobs can be read-only. Only grant write access to the private copy.
+        weights.chmod(weights.stat().st_mode | 0o200)
+        with weights.open("r+b") as stream:
             (length,) = struct.unpack("<Q", stream.read(8))
             entry = json.loads(stream.read(length))[WEIGHT]
             begin, end = entry["data_offsets"]
