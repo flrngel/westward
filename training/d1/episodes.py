@@ -12,8 +12,10 @@ from contextlib import ExitStack
 from pathlib import Path
 
 if __package__:
+    from .scenarios import ScenarioIndex
     from .build import digest, read_rows, view
 else:
+    from scenarios import ScenarioIndex
     from build import digest, read_rows, view
 
 
@@ -86,9 +88,12 @@ def write_episode(log, out, run):
     with ExitStack() as stack:
         files = {
             n: stack.enter_context((out / f"{n}.jsonl").open("w"))
-            for n in ("events", "observations", "controls", "outcomes")
+            for n in ("events", "observations", "controls", "outcomes", "scenarios")
         }
         archive = stack.enter_context(zipfile.ZipFile(source))
+        scenarios = ScenarioIndex(lambda window: emit(files["scenarios"], window), expected, run["final"]["frame"])
+        coverage = collections.Counter()
+        red_crossings = 0
 
         def finish_horizon(case, complete):
             seq, totals = case
@@ -103,6 +108,8 @@ def write_episode(log, out, run):
             start = row["observationFrame"]
             op = row["operator"]
             seq = step["sequence"]
+            if op.get("trafficSeed", 8421) != run["seed"]:
+                raise ValueError(f"Inconsistent traffic seed at {start}")
             if start != expected or op["frame"] <= start:
                 raise ValueError(f"Noncontiguous recording at {start}")
             if any(op["actualCommand"][k] != v for k, v in row["command"].items()):
@@ -114,6 +121,10 @@ def write_episode(log, out, run):
             if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:
                 raise ValueError(f"Camera receipt mismatch at {start}")
             inputs = row["modelInput"]
+            scenarios.observe(inputs, step, start, op["frame"])
+            station = row["observation"]["routeEstimate"]["stationM"]
+            coverage[max(0, int(station // 1000))] += 1
+            red_crossings += sum(s["aspect"] == "red" for s in op.get("signalCrossings", []))
             if step["newInterval"]:
                 if active is not None:
                     if seq != active[0] + 1:
@@ -167,11 +178,13 @@ def write_episode(log, out, run):
                     timeS=step["observedAtS"],
                     cameraEntry=f"{start:07}.jpg",
                     cameraSHA256=row["inputSHA256"],
+                    instruments=row["samples"],
                     vehicle=inputs["vehicle"],
+                    navigation=inputs["navigation"],
+                    temporal=inputs["temporal"],
                     road=inputs["road"],
                     nearbyRoadUsers=inputs["nearbyRoadUsers"],
                     feasible=inputs["feasiblePaths"],
-
                 ),
             )
             emit(files["controls"], dict(sequence=seq, startFrame=start, endFrame=op["frame"],
@@ -182,6 +195,7 @@ def write_episode(log, out, run):
             while pending and op["frame"] - pending[0][1]["startFrame"] >= 180:
                 finish_horizon(pending.popleft(), True)
             counts["controlTicks"] += 1
+            counts["instrumentSamples"] += len(row["samples"])
             command_prefix.update(json.dumps([start, row["command"]], sort_keys=True).encode())
             previous = op
         if active is None or expected != run["final"]["frame"]:
@@ -189,6 +203,7 @@ def write_episode(log, out, run):
         emit(files["outcomes"], dict(sequence=active[0], window="intent", **active[1]))
         for case in pending:
             finish_horizon(case, False)
+        scenarios.finish()
     try:
         os.link(source, out / "cameras.zip")
     except OSError:
@@ -202,6 +217,11 @@ def write_episode(log, out, run):
         sourceCameraArchive="cameras.zip",
         sourceCameraSHA256=digest(source),
         counts=counts,
+        scenarioEncounters=scenarios.counts,
+        controlsPerEstimatedRouteKm=dict(sorted(coverage.items())),
+        terminal=dict(atGoal=run["final"]["atGoal"], reason=run["reason"], remainingM=run["final"]["remainingM"],
+                      odometerM=run["final"]["odometerM"], contacts=run["final"]["contacts"],
+                      collisions=run["final"]["collisions"], redCrossings=red_crossings),
         reviewedManeuverTargets=0,
         splitGroup=dict(route=run["routeIndex"], seed=run["seed"], density=run["trafficDensity"]),
     )

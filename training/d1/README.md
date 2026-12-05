@@ -18,6 +18,20 @@ python training/d1/pair.py /path/to/episode /path/to/alternative --frame 0
 
 For a paired experiment, run `scripts/nike-commute/record-model.py` twice from the same starting state with the same model and traffic. Pass `--initial-alternative MANEUVER` to the second recording. The original feasible-path guard also applies to the intervention. After the first intent, both runs use the normal policy. The comparison checks the input image, complete state and question, prior control history, scenario, weights and outcome horizon. Its report preserves both outcomes for review. An executed choice or extra distance alone does not create an SFT label. This is a collection and evaluation format; the historical trainer consumes its own separately labeled dataset.
 
+## Multiple traffic seeds
+
+Run one recorder at a time to share the existing process-tree memory budget. Each seed starts from Burnside Bridge and runs to the Nike entrance or a terminal failure. An unsuccessful drive stays in the dataset.
+
+```sh
+for seed in 17389 29443 8421; do
+  mkdir -p "$CORPUS/$seed"
+  HF_HUB_OFFLINE=1 node scripts/nike-commute/record.mjs "$CORPUS/$seed/drive.mp4" --seed "$seed"
+done
+python training/d1/corpus.py "$CORPUS" --train 8421 --validation 17389 --test 29443
+```
+
+The corpus records route coverage by estimated kilometre and includes each scenario's camera, instrument and decision sequences. `scenarios.jsonl` indexes sustained stops, restarts, perceived signal releases, closing gaps, conflicts with vulnerable road users, crosswalks, occlusions, forced holds and lateral or reverse opportunities. Each encounter includes up to five seconds of context on either side. Brief observation dropouts of up to one second are merged within a tag. Start and end frames use the 60 Hz simulator clock, with an exclusive end. Context can overlap between tags. A selected lateral maneuver records a command. Its physical outcome is available in the following controls. Perception tags describe sensor estimates. They have no independent ground-truth label. All frames of a seed stay together in one split, including repeated waiting frames.
+
 ## Historical reproduction data
 
 Use the original recorder JSONL, its adjacent result JSON, and its matching camera JPEG archive. Use the Python environment from `scripts/nike-commute/record-model.py`.
