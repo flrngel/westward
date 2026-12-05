@@ -34,7 +34,9 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
                 packet = harness.observe(jpeg, row["samples"])
                 recorded = row.get("observation", row["modelInput"])
                 planner_state = row.get("plannerState")
-                if packet != {k: recorded[k] for k in packet}:
+                # Geometry tuples are JSON arrays in the journal. Compare the
+                # wire representation while preserving every coordinate and track.
+                if json.loads(json.dumps(packet, allow_nan=False)) != {k: recorded[k] for k in packet}:
                     raise ValueError(f"Checkpoint perception mismatch at {frame}")
                 speed = max(0.0, packet["vehicle"]["wheelSpeedMps"])
                 vision = packet["vision"]
