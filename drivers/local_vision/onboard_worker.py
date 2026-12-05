@@ -51,6 +51,7 @@ def run(manifest, seed, ticks, checkpoint=None):
                     modelQuery=detail["modelQuery"],
                     modelViewSHA256=detail["modelViewSHA256"],
                     answers=detail["answers"],
+                    decisionInterval=detail["decisionInterval"],
                     guard=detail["guard"],
                     roadScene=detail["roadScene"],
                     plannerState=detail["plannerState"],

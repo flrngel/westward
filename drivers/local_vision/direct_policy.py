@@ -19,6 +19,8 @@ from .road_scene import CODES
 from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner, signal_speed_after_step
 from .trajectory_tracking import STEERING_LOCK_DEG, requested_rack
 from .scene_view import draw_scene
+from .temporal_scene import RoadUserHistory
+from .decision_interval import DecisionInterval
 
 
 def queue_hold(previous, gap, speed, lead_speed):
@@ -38,12 +40,22 @@ class SensorPolicy:
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
         self.planner = TrajectoryPlanner()
+        self.road_users = RoadUserHistory()
+        self.intent = DecisionInterval()
+        self.recent_context = []
+        self.initial_alternative = None
         path = str(checkpoint) if checkpoint is not None else snapshot_download(
             MODEL,
             revision=REVISION,
             allow_patterns=["*.safetensors", "*.json", "*.jinja"],
         )
         self.model = load(path)[0]
+
+    def restore(self, state):
+        self.planner.restore(state)
+        self.road_users.restore(state.get("roadUserHistory", {}))
+        self.intent.active = state.get("activeIntent", {})
+        self.recent_context = state.get("recentContext", [])
 
     def decide(self, jpeg, samples):
         packet = self.harness.observe(jpeg, samples)
@@ -82,6 +94,15 @@ class SensorPolicy:
             )
             return (not priority, abs(x) + abs(z))
 
+        now = self.harness.time
+        urgent = {a["id"] for a in scene["actors"] if a["relation"].startswith("blocking")
+                  or (a["relation"] in ("in crosswalk", "crossing path") and -2 < a["at"][1] < 18)}
+        corner = packet["surround"]["cornerHazard"]
+        if corner:
+            urgent.add(corner["id"])
+        # The guard above uses current sensor geometry, including a sudden intrusion.
+        # Perception memory feeds the deliberative policy and the reconstructed display.
+        self.road_users.update(scene["actors"], self.harness.route.inertial_pose(), now, urgent)
         described = sorted(scene["actors"], key=relevance)[:6]
 
         signal = scene["signal"]
@@ -94,8 +115,11 @@ class SensorPolicy:
                 "location": scene["location"],
                 "signalForOurApproach": signal["aspect"],
                 "signalEvidence": signal["source"],
+                "observedAspect": signal["observed"],
+                "signalObservationAgeS": (round(now-self.harness.signals.seen_at, 2)
+                                          if math.isfinite(self.harness.signals.seen_at) else None),
                 "governingHeads": [
-                    {"rightForwardM": h["at"], "views": list(h["boxes"])}
+                    {"rightForwardM": h["at"], "views": list(h["boxes"]), "aspect": h["aspect"]}
                     for h in signal["heads"]
                     if h.get("onApproach")
                 ],
@@ -103,12 +127,14 @@ class SensorPolicy:
                 "clearingIntersection": signal["clearingIntersection"],
                 "continueOnAmber": signal["continueOnAmber"],
                 "visibleCrosswalk": bool(scene["crosswalk"]),
+                "forwardStripSurface": scene["map"]["cameraSurfaceBands"],
                 "plannedStopLineAheadM": scene["stopPositionM"],
                 "constraint": scene["rule"],
                 "occludedSides": list(scene["occludedSides"]),
             },
             "nearbyRoadUsers": [
                 {
+                    "trackId": a["id"],
                     "kind": "rider (bicycle or motorcycle)" if a.get("cycleAmbiguous") else a["kind"],
                     "relation": a["relation"],
                     "rightForwardM": a["at"],
@@ -116,6 +142,10 @@ class SensorPolicy:
                         (c["maneuvers"] for c in scene["conflicts"] if c["actor"] == a["id"]), []
                     ),
                     "inOneSecondM": a["forecast"][:1],
+                    "bodyCenterM": a["footprint"]["center"],
+                    "bodyAxisDegMod180": a["footprint"]["axisDeg"],
+                    "views": a["views"],
+                    "evidence": a.get("trackEvidence"),
                 }
                 for a in described
             ],
@@ -332,21 +362,36 @@ class SensorPolicy:
                     f" Your lane tapers out ahead. Merge {side} when the checked gap is open. "
                     "If the gap is occupied, stay on the approach and wait before the road narrows."
                 )
-        if len(allowed) == 1:
-            query = {
-                "priority": {
-                    "type": "choice",
-                    "instructions": "What explains the need to hold here?",
-                    "criteria": {
-                        "road_user": "A road user occupies the intended path.",
-                        "control": "A traffic control calls for stopping.",
-                        "visibility": "The drivable path cannot be verified.",
-                    },
-                }
-            }
-        answers = self.model.system_one(inputs, query, media=[media])["answers"]
-        preference = answers.get("maneuver", {}).get("choice")
-        choice, scores = self.planner.rank(allowed, answers, scene)
+        forced, context, trigger = self.intent.event(now, inputs, urgent, vision["frontGapM"], vision["timeToContactS"])
+        previous = self.intent.active
+        inputs["temporal"] = dict(previousManeuver=previous.get("choice"),
+                                  intentAgeS=round(now-previous["start"], 2) if previous else None,
+                                  trigger=trigger, frontGapM=vision["frontGapM"], closingMps=closing,
+                                  timeToContactS=vision["timeToContactS"],
+                                  recent=[dict(secondsAgo=round(now-t, 2), **v) for t, v in self.recent_context])
+        answers, preference, scores = {}, None, {}
+        if forced:
+            choice = "yield"
+        elif trigger:
+            answers = self.model.system_one(inputs, query, media=[media])["answers"]
+            preference = answers["maneuver"]["choice"]
+            choice, scores = self.planner.rank(allowed, answers, scene)
+        else:
+            choice = previous["choice"]
+        intervention = self.initial_alternative is not None
+        if intervention:
+            if not preference or self.initial_alternative not in allowed or previous:
+                raise ValueError("A paired intervention needs a feasible choice at the first model event")
+            choice, self.initial_alternative = self.initial_alternative, None
+        interval = self.intent.commit(now, choice, trigger, context, forced, inputs)
+        if intervention:
+            self.intent.active["intervention"] = True
+        if self.intent.active.get("intervention"):
+            interval["authority"] = "experiment"
+        if not self.recent_context or now - self.recent_context[-1][0] >= 0.6 - 1e-6:
+            snapshot = dict(speedMph=vehicle["speedMph"], maneuver=choice, signal=signal["aspect"],
+                            gapM=vision["frontGapM"], nearConflict=bool(urgent))
+            self.recent_context = (self.recent_context + [(now, snapshot)])[-3:]
         plan = allowed[choice]
         self.planner.accept(choice, self.harness.time, nav["stationM"])
         target = plan["targetMps"]
@@ -400,7 +445,9 @@ class SensorPolicy:
         scene["surfaceRows"] = ["".join(CODES[v] for v in row) for row in grid]
         scene["selected"] = choice
         scene["modelPreference"] = preference
-        scene["decisionSource"] = "model maneuver" if preference else "single feasible safety hold"
+        scene["decisionSource"] = ("paired intervention" if interval["authority"] == "experiment" else
+                                   "single feasible safety hold" if forced else
+                                   "model maneuver" if preference else "continued model maneuver")
         scene["trajectoryScores"] = scores
         scene["gridSpec"] = {
             "cellM": 0.30,
@@ -417,12 +464,14 @@ class SensorPolicy:
         scene["forecastSeconds"] = [1, 2, 3]
         detail = dict(
             modelInput=inputs,
-            modelQuery=query,
+            modelQuery=query if interval["modelCalled"] else {},
             modelViewSHA256=hashlib.sha256(media.tobytes()).hexdigest(),
             answers=answers,
             observation=packet,
             roadScene=scene,
-            plannerState=self.planner.state(),
+            decisionInterval=interval,
+            plannerState={**self.planner.state(), "roadUserHistory": self.road_users.tracks.copy(),
+                          "activeIntent": self.intent.active, "recentContext": self.recent_context},
             guard=scene["rule"] if len(allowed) == 1 else None,
             targetMph=target / MPS_PER_MPH,
         )

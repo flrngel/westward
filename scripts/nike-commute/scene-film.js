@@ -65,7 +65,8 @@ export async function sceneFrame(canvas, sensors, nav, policy, info, endReason, 
   text(Math.abs(policy.observationSpeed).toFixed(1) + ' mph', 27, 544, 24, '#f5f8f7', 650);
   text(policy.label.replaceAll('_', ' ').toUpperCase(), 185, 537, 22, '#7aefbf', 650);
   text(
-    policy.preference ? 'D1: ' + policy.preference.replaceAll('_', ' ') : 'Only feasible action',
+    policy.interval?.authority === 'experiment' ? 'Paired intervention' : policy.preference ? 'D1: ' + policy.preference.replaceAll('_', ' ') :
+      policy.interval?.authority === 'model' ? 'Continuing D1 maneuver' : 'Only feasible action',
     185,
     556,
     12,

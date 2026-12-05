@@ -18,7 +18,7 @@ def join(parts, output, work, result):
     joined = work / "joined.mp4"
     listing = work / "concat.txt"
     videos = []
-    expected = 0
+    expected = model_calls = ticks = 0
     with (
         joined.with_suffix(".jsonl").open("w") as log,
         ZipFile(joined.with_suffix(".inputs.zip"), "w") as inputs,
@@ -38,6 +38,8 @@ def join(parts, output, work, result):
                         raise RuntimeError(f"Corrupt observation at frame {expected}")
                     inputs.writestr(name, jpeg)
                     log.write(line)
+                    ticks += 1
+                    model_calls += row.get("decisionInterval", {}).get("modelCalled", bool(row["answers"]))
                     expected = row["operator"]["frame"]
             stream = subprocess.check_output(
                 [
@@ -56,6 +58,7 @@ def join(parts, output, work, result):
             ).strip()
             if any(int(s.get("nb_frames", 0)) > 0 for s in json.loads(stream)["streams"]):
                 videos.append("file '" + str(part.resolve()).replace("'", "'\\''") + "'")
+    result.update(modelCalls=model_calls, controlTicks=ticks, effectiveModelHz=60*model_calls/max(1, expected))
     if expected != result["final"]["frame"]:
         raise RuntimeError("Final video and control log have different end frames")
     listing.write_text("\n".join(videos) + "\n")

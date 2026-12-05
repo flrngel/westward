@@ -1,0 +1,90 @@
+"""Renew a maneuver on meaningful scene changes, checking fresh feasible paths on every exposure."""
+
+
+class DecisionInterval:
+    def __init__(self):
+        self.active = {}
+
+    def event(self, now, state, hazards, gap, ttc):
+        prior = self.active
+        paths, road = state["feasiblePaths"], state["road"]
+        sole = list(paths) == ["yield"]
+        stopped = abs(state["vehicle"]["speedMph"]) < 1
+        context = dict(
+            signal=road["signalForOurApproach"],
+            crossing=road["visibleCrosswalk"],
+            clearing=road["clearingIntersection"],
+            amber=road["continueOnAmber"],
+            constraint=road["constraint"],
+            street=state["navigation"]["street"],
+            turn=(state["navigation"]["nextTurn"] or {}).get("direction"),
+            occluded=list(road["occludedSides"]),
+            hazards=sorted(hazards),
+            close=gap is not None and gap < 4,
+            imminent=ttc is not None and 0 < ttc <= 2,
+            paths=list(paths),
+        )
+        bands = road.get("forwardStripSurface")
+        if bands:
+            support = bands[0]["evidenceWeight"]
+            prior_support = prior.get("context", {}).get("nearSurface")
+            context["nearSurface"] = ("weak" if support < 0.20 else
+                                      "observed" if support > 0.55 else prior_support or "partial")
+        if not prior:
+            reason = "initial observation"
+        elif sole != prior["forced"]:
+            reason = "safety hold" if sole else "alternatives available"
+        elif now < prior["start"]:
+            reason = "clock reset"
+        else:
+            reason = next((k + " changed" for k in context if context[k] != prior["context"][k]), None)
+            if not reason and not sole:
+                offered = paths[prior["choice"]]["targetMph"]
+                # Refresh target speed and steering at every control tick regardless of model cadence.
+                if (
+                    stopped
+                    and prior["choice"] in ("yield", "creep")
+                    and gap is not None
+                    and prior["gap"] is not None
+                    and gap - prior["gap"] >= 2
+                ):
+                    reason = "lead gap opened"
+                elif abs(offered - prior["target"]) >= 5:
+                    reason = "target speed changed"
+                elif prior["choice"] in (
+                    "change_left",
+                    "change_right",
+                    "abort_change",
+                    "back_off",
+                    "clear_rear",
+                ):
+                    reason = "recheck transient maneuver"
+                elif now - prior["start"] >= (3.0 if stopped and prior["stopped"] else 0.8) - 1e-6:
+                    reason = "intent timeout"
+        return sole, context, reason
+
+    def commit(self, now, choice, reason, context, forced, state):
+        if reason:
+            self.active = dict(
+                sequence=self.active.get("sequence", 0) + 1,
+                start=now,
+                choice=choice,
+                reason=reason,
+                forced=forced,
+                context=context,
+                target=state["feasiblePaths"][choice]["targetMph"],
+                gap=state["temporal"]["frontGapM"],
+                stopped=abs(state["vehicle"]["speedMph"]) < 1,
+            )
+        active = self.active
+        return dict(
+            sequence=active["sequence"],
+            startedAtS=round(active["start"], 4),
+            observedAtS=round(now, 4),
+            elapsedS=round(now - active["start"], 3),
+            trigger=active["reason"],
+            newInterval=bool(reason),
+            modelCalled=bool(reason and not forced),
+            authority="guard" if forced else "model",
+            maneuver=choice,
+        )

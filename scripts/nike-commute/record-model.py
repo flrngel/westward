@@ -22,9 +22,11 @@ from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pre
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200, checkpoint=None):
+           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
+    if initial_alternative and history:
+        raise ValueError("Paired interventions must start a new recording")
     if episode_limit_seconds <= 0:
         raise ValueError("Episode time limit must be positive")
     if output.suffix.lower() != ".mp4":
@@ -96,12 +98,6 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             }""",
                 {"captureTicks": capture_ticks, "trafficDensity": traffic_density},
             )
-            harness = SensorHarness(itinerary)
-            first_frame, hold, recent, planner_state = restore(page, harness, history, check_memory)
-            if branch:
-                first_frame = branch_from(page, harness, branch, start_frame, check_memory)
-            check_memory()
-            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
             policy_name, policy_revision = MODEL, REVISION
             if checkpoint is not None:
                 # Identify actual inference weights even if the directory is renamed.
@@ -113,15 +109,16 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                     with shard.open("rb") as stream:
                         digest.update(hashlib.file_digest(stream, "sha256").digest())
                 policy_name, policy_revision = checkpoint.name, digest.hexdigest()
-            if history:
-                for part in history:
-                    with part.with_suffix(".jsonl").open() as stream:
-                        first = json.loads(next(stream))
-                    if first["revision"] != policy_revision:
-                        raise ValueError("Resume requires the same D1 weights as the recorded controls")
+            harness = SensorHarness(itinerary)
+            first_frame, hold, recent, planner_state = restore(page, harness, history, check_memory, policy_revision)
+            if branch:
+                first_frame = branch_from(page, harness, branch, start_frame, check_memory)
+            check_memory()
+            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
+            policy.initial_alternative = initial_alternative
             policy.queue_hold = hold
             if planner_state:
-                policy.planner.restore(planner_state)
+                policy.restore(planner_state)
             check_memory()
             encode = [
                 "ffmpeg",
@@ -160,6 +157,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             ):
                 state = None
                 has_video = False
+                model_calls = control_ticks = 0
+                segment_start = first_frame
 
                 def evaluate(expression, *args):
                     try:
@@ -189,6 +188,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             for k in ("road", "location", "junction", "crosswalk", "rule", "signal")
                         },
                         playback=playback,
+                        interval=inference["decisionInterval"],
                         preference=inference["roadScene"]["modelPreference"],
                         observationSpeed=inference["modelInput"]["vehicle"]["speedMph"],
                         allowed=[p["name"] for p in inference["roadScene"]["plans"] if p["allowed"]],
@@ -200,6 +200,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         host_stop = reason = "Browser closed before the next applied control receipt"
                         break
                     state = shot["info"]
+                    control_ticks += 1
+                    model_calls += inference["decisionInterval"]["modelCalled"]
                     if any(state["actualCommand"][key] != value for key, value in command.items()):
                         raise RuntimeError("The simulator applied different controls to this interval")
                     inputs.writestr(f"{first_frame:07}.jpg", jpeg)
@@ -277,7 +279,13 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             roadSurfaceModel=SURFACE_MODEL,
                             roadSurfaceRevision=SURFACE_REVISION,
                             instrumentHz=60,
-                            decisionHz=5,
+                            controlHz=5,
+                            decisionHz=5,  # Upper bound for backward-compatible consumers.
+                            modelCadence="event-triggered",
+                            controlTicks=control_ticks,
+                            modelCalls=model_calls,
+                            effectiveModelHz=60*model_calls/max(1, state["frame"]-segment_start),
+                            initialAlternative=initial_alternative,
                             playbackSpeed=playback,
                             episodeLimitSeconds=episode_limit_seconds,
                             reason=reason,
@@ -303,6 +311,7 @@ if __name__ == "__main__":
     parser.add_argument("--episode-limit-seconds", type=int, default=4200,
                         help="Maximum simulated seconds since departure (default: 4200)")
     parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
+    parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
     args = parser.parse_args()
     record(
         args.output,
@@ -314,4 +323,5 @@ if __name__ == "__main__":
         args.seconds,
         args.episode_limit_seconds,
         args.checkpoint,
+        args.initial_alternative,
     )

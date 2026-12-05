@@ -12,8 +12,8 @@ def remember(recent, state):
         recent.popleft()
 
 
-def restore(page, harness, parts, check_memory):
-    from drivers.local_vision.direct_policy import MODEL, REVISION, queue_hold
+def restore(page, harness, parts, check_memory, policy_revision):
+    from drivers.local_vision.direct_policy import queue_hold
 
     frame, hold, recent = 0, False, deque()
     planner_state = None
@@ -24,7 +24,7 @@ def restore(page, harness, parts, check_memory):
                 check_memory()
                 row = json.loads(line)
                 state = row["operator"]
-                if row["model"] != MODEL or row["revision"] != REVISION or row["observationFrame"] != frame:
+                if row["revision"] != policy_revision or row["observationFrame"] != frame:
                     raise ValueError(f"Checkpoint model or frame mismatch at {frame}")
                 jpeg = inputs.read(f"{frame:07}.jpg")
                 if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:

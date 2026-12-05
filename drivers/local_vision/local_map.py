@@ -7,7 +7,33 @@ from collections import deque
 import cv2
 import numpy as np
 
-from .road_scene import CELL, GROUND, ROAD, WALK, WHITE, YELLOW, X, XX, Z, ZZ
+from .road_scene import CELL, GROUND, OCCLUDED, ROAD, WALK, WHITE, YELLOW, X, XX, Z, ZZ
+
+
+# The central forward strip is in ego coordinates. A bend can leave this strip.
+SURFACE_BANDS = [(near, far, (abs(XX) < 1.8) & (ZZ >= near) & (ZZ < far))
+                 for near, far in ((2.5, 8), (8, 18), (18, 33))]
+
+
+def camera_surface_bands(live, recent, age):
+    bands = []
+    for near, far, area in SURFACE_BANDS:
+        current = live[area]
+        remembered = recent[area]
+        seconds = age[area]
+        observed = np.isin(current, (*GROUND, WALK))
+        memory = remembered != 0
+        # Confidence in surface evidence decays with both projection range and time.
+        # A measured or remembered road cell can still be occupied by an actor.
+        support = (observed + memory * np.exp(-seconds/2.0)) / (1 + (ZZ[area]/35)**2)
+        bands.append(dict(forwardRangeM=[near, far],
+                          livePavementFraction=round(float(np.isin(current, GROUND).mean()), 2),
+                          liveSidewalkFraction=round(float((current == WALK).mean()), 2),
+                          occludedFraction=round(float((current == OCCLUDED).mean()), 2),
+                          historyPavementFraction=round(float(np.isin(remembered, GROUND).mean()), 2),
+                          historyAgeS=round(float(np.mean(seconds[memory])), 2) if memory.any() else None,
+                          evidenceWeight=round(float(support.mean()), 2)))
+    return bands
 
 
 def through_median(markings):
@@ -144,6 +170,7 @@ class LocalRoadMap:
         beyond[:, :middle] = np.maximum.accumulate(curb_band[:, :middle][:, ::-1], axis=1)[:, ::-1]
         beyond[:, middle:] = np.maximum.accumulate(curb_band[:, middle:], axis=1)
         recent[(beyond != 0) & np.isin(recent, GROUND)] = 0
+        vectors["cameraSurfaceBands"] = camera_surface_bands(live, recent, self.age)
         ok, png = cv2.imencode(".png", recent)
         if not ok:
             raise ValueError("Could not encode camera surface history")
