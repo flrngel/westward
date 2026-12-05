@@ -46,6 +46,8 @@ Evaluator traffic rows also describe the separated rider and bicycle after a fal
 
 Three primary attempts produced 12,266 camera/control pairs and 5,387 decisions or compulsory holds. All three stopped before the entrance. A dismounted cyclist, an unresolved signal indication and a blocked-junction hold appeared in the three terminal scenes. [Primary seed results and source hashes](../../docs/results/d1-original-harness/multiseed-primary.json)
 
+After collecting the primary and independent route sections, run `python training/d1/spatial_density.py "$CORPUS"` to index the exact camera windows in each 25 m stretch. The evaluator uses physical route position only for this offline index. Each bin lists frame ranges, model calls, and camera exposures moving at least 1 mph. `geography.json` gives per-seed and cross-seed coverage. A bin can be observed briefly or only while stopped.
+
 ## Historical reproduction data
 
 Use the original recorder JSONL, its adjacent result JSON, and its matching camera JPEG archive. Use the Python environment from `scripts/nike-commute/record-model.py`.
