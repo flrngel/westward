@@ -22,7 +22,7 @@ from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pre
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None):
+           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if initial_alternative and history:
@@ -86,17 +86,25 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             traffic_density = None
             source = branch or (history[0] if history else None)
             if source:
+                previous_run = json.loads(source.with_suffix(".result.json").read_text())
+                if seed is not None and seed != previous_run["seed"]:
+                    raise ValueError("Cannot change the traffic seed when replaying a recording")
+                seed = previous_run["seed"]
                 with source.with_suffix(".jsonl").open() as previous:
                     first = json.loads(next(previous))
                     # Recordings predating explicit density all used the city preset.
                     traffic_density = first["operator"].get("trafficDensity", "city")
+            if seed is None:
+                seed = 8421
+            if not 0 <= seed <= 0xffffffff:
+                raise ValueError("Traffic seed must be an unsigned 32-bit integer")
             itinerary = page.evaluate(
                 """async options => {
                 const {run} = await import('/scripts/nike-commute/film.js');
                 window.rec = await run({modelDrive:true,...options});
                 return window.rec.itinerary;
             }""",
-                {"captureTicks": capture_ticks, "trafficDensity": traffic_density},
+                {"captureTicks": capture_ticks, "trafficDensity": traffic_density, "seed": seed},
             )
             policy_name, policy_revision = MODEL, REVISION
             if checkpoint is not None:
@@ -270,7 +278,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             trafficDensity=state["trafficDensity"],
                             startFrame=start_frame,
                             branchedFrom=branch.name if branch else None,
-                            seed=8421,
+                            seed=state["trafficSeed"],
                             routeIndex=2,
                             policy=policy_name,
                             policyRevision=policy_revision,
@@ -312,6 +320,7 @@ if __name__ == "__main__":
                         help="Maximum simulated seconds since departure (default: 4200)")
     parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
+    parser.add_argument("--seed", type=int, help="Traffic seed; inherited when replaying")
     args = parser.parse_args()
     record(
         args.output,
@@ -324,4 +333,5 @@ if __name__ == "__main__":
         args.episode_limit_seconds,
         args.checkpoint,
         args.initial_alternative,
+        args.seed,
     )

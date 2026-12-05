@@ -24,7 +24,7 @@ for await(const line of readline.createInterface({input:fs.createReadStream(log)
   const row=JSON.parse(line);
   if(sim.frame===0){
     sim.density=row.operator.trafficDensity??'city';
-    sim.reset('burnside','nike',8421);sim.selectRoute(2);sim.lockstep=true;sim.setMode('agent');
+    sim.reset('burnside','nike',row.operator.trafficSeed??8421);sim.selectRoute(2);sim.lockstep=true;sim.setMode('agent');
   }
   if(row.observationFrame!==sim.frame)throw Error('Noncontinuous input at '+sim.frame);
   if(frames.has(sim.frame))pending=referenceGeometry(sim);

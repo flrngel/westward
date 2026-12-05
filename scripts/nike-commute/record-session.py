@@ -90,7 +90,7 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
-def record(output, url, source, checkpoint=None):
+def record(output, url, source, checkpoint=None, seed=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -105,6 +105,8 @@ def record(output, url, source, checkpoint=None):
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
     if checkpoint:
         session["checkpoint"] = str(checkpoint.resolve())
+    if seed is not None:
+        session["seed"] = seed
     marker = work / "session.json"
     if work.exists():
         if not marker.is_file() or json.loads(marker.read_text()) != session:
@@ -150,6 +152,8 @@ def record(output, url, source, checkpoint=None):
             "--pressure-flag",
             str(flag),
         ]
+        if seed is not None:
+            cmd.extend(["--seed", str(seed)])
         if checkpoint:
             cmd.extend(["--checkpoint", str(checkpoint.resolve())])
         for item in parts:
@@ -200,5 +204,6 @@ if __name__ == "__main__":
     parser.add_argument("--url", required=True)
     parser.add_argument("--resume-from", type=Path)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--seed", type=int)
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed)
