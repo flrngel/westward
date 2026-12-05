@@ -1,0 +1,266 @@
+{
+  "schema": "westward.traffic-seed-corpus.v1",
+  "policy": "LiquidAI/d1-2B-MLX-4bit",
+  "policyRevision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+  "routeIndex": 2,
+  "simulatorVersion": "0.13.143",
+  "trafficDensity": "moderate",
+  "runs": [
+    {
+      "seed": 8421,
+      "split": "train",
+      "episode": "8421/episodes",
+      "firstCameraSHA256": "2093c5fe4a1b18d2179255e4e7b135202deb1dff494699cc08e695767f85c4c1",
+      "sourceSHA256": "ea5d0185fab9487d40155b81b7079df6a8ceecab6cfe7fe4145878e0ffd4e119",
+      "sourceCameraSHA256": "eb2bb28a37c4566de71b34c69f8de2e40a8479ffd8f3fec8dfdd3e7ddf2a4a81",
+      "counts": {
+        "events": 2920,
+        "modelCalls": 2433,
+        "controlTicks": 6142,
+        "instrumentSamples": 73693
+      },
+      "evaluatorTraffic": {
+        "exposures": 6142,
+        "withActors": 6075,
+        "withOnRouteSignal": 3723,
+        "withOnRouteStopControl": 0,
+        "withFallenPerson": 0,
+        "npcContactEvents": 2,
+        "egoContactEvents": 0
+      },
+      "evaluatorCases": {
+        "green_at_stop_line_unresolved": 0,
+        "green_at_stop_line_recognized": 9,
+        "red_at_stop_line_recognized": 6,
+        "fallen_person_in_forward_corridor": 0,
+        "mapped_stop_control_ahead": 0
+      },
+      "scenarios": {
+        "perceived_red_wait": 13,
+        "perceived_green_release": 11,
+        "sustained_stop": 46,
+        "restart_after_stop": 32,
+        "closing_lead": 78,
+        "visible_crosswalk": 30,
+        "vulnerable_road_user_conflict": 26,
+        "lateral_path_available": 8,
+        "lateral_path_selected": 0,
+        "reverse_available": 1,
+        "reverse_selected": 0,
+        "occluded_junction": 1,
+        "forced_hold": 163
+      },
+      "routeKm": {
+        "0": 1656,
+        "1": 1143,
+        "2": 1368,
+        "3": 688,
+        "4": 1287
+      },
+      "outcome": {
+        "atGoal": false,
+        "reason": "Less than 2 m traveled in 90 seconds",
+        "remainingM": 9569.969679344998,
+        "odometerM": 4880.505932475455,
+        "contacts": {
+          "contacts": 0,
+          "peopleHit": 0,
+          "knockdowns": 0,
+          "fatalities": 0,
+          "cyclistsHit": 0,
+          "dismounts": 0
+        },
+        "collisions": 0,
+        "redCrossings": 0
+      },
+      "simSeconds": 1228.3999999992116,
+      "peakRecorderTreeBytes": 6312411472
+    },
+    {
+      "seed": 17389,
+      "split": "validation",
+      "episode": "17389/episodes",
+      "firstCameraSHA256": "a8d9117804b8912f50f7d8d047dc008b513d3516a46f3927ce1f06f526e88b8e",
+      "sourceSHA256": "cc7da9d974fe7913407f4e32c4e3b76bb20e2c815e31ab432d8acb1b01e03504",
+      "sourceCameraSHA256": "2241809dcb0bdb2ce308692636daf1e223fbb3daab63499b562a8cf6ef88f0d2",
+      "counts": {
+        "events": 1546,
+        "modelCalls": 1114,
+        "controlTicks": 3696,
+        "instrumentSamples": 44341
+      },
+      "evaluatorTraffic": {
+        "exposures": 3696,
+        "withActors": 3671,
+        "withOnRouteSignal": 3381,
+        "withOnRouteStopControl": 0,
+        "withFallenPerson": 622,
+        "npcContactEvents": 1,
+        "egoContactEvents": 0
+      },
+      "evaluatorCases": {
+        "green_at_stop_line_unresolved": 0,
+        "green_at_stop_line_recognized": 19,
+        "red_at_stop_line_recognized": 10,
+        "fallen_person_in_forward_corridor": 1,
+        "mapped_stop_control_ahead": 0
+      },
+      "scenarios": {
+        "perceived_red_wait": 14,
+        "perceived_green_release": 9,
+        "sustained_stop": 29,
+        "restart_after_stop": 18,
+        "closing_lead": 46,
+        "visible_crosswalk": 29,
+        "vulnerable_road_user_conflict": 19,
+        "lateral_path_available": 3,
+        "lateral_path_selected": 2,
+        "reverse_available": 0,
+        "reverse_selected": 0,
+        "occluded_junction": 1,
+        "forced_hold": 78
+      },
+      "routeKm": {
+        "0": 1371,
+        "1": 1465,
+        "2": 860
+      },
+      "outcome": {
+        "atGoal": false,
+        "reason": "Less than 2 m traveled in 90 seconds",
+        "remainingM": 12377.322284631111,
+        "odometerM": 2073.0372723868168,
+        "contacts": {
+          "contacts": 0,
+          "peopleHit": 0,
+          "knockdowns": 0,
+          "fatalities": 0,
+          "cyclistsHit": 0,
+          "dismounts": 0
+        },
+        "collisions": 0,
+        "redCrossings": 0
+      },
+      "simSeconds": 739.1999999996564,
+      "peakRecorderTreeBytes": 6097536272
+    },
+    {
+      "seed": 29443,
+      "split": "test",
+      "episode": "29443/episodes",
+      "firstCameraSHA256": "6e093c41390dcdff261432e7071a6904de1aaf8a00076b12ab14aabe433424c0",
+      "sourceSHA256": "d7fa64d2a316253b8cb30e04ecc52a6ff47f8574c2977debdf983bcfe4f31351",
+      "sourceCameraSHA256": "c20550f941a5b6d9375ff5261d9a609dfb8f8a0ce4a390776af2ff07b44cc413",
+      "counts": {
+        "events": 921,
+        "modelCalls": 738,
+        "controlTicks": 2428,
+        "instrumentSamples": 29125
+      },
+      "evaluatorTraffic": {
+        "exposures": 2428,
+        "withActors": 2428,
+        "withOnRouteSignal": 2190,
+        "withOnRouteStopControl": 0,
+        "withFallenPerson": 0,
+        "npcContactEvents": 0,
+        "egoContactEvents": 0
+      },
+      "evaluatorCases": {
+        "green_at_stop_line_unresolved": 2,
+        "green_at_stop_line_recognized": 5,
+        "red_at_stop_line_recognized": 5,
+        "fallen_person_in_forward_corridor": 0,
+        "mapped_stop_control_ahead": 0
+      },
+      "scenarios": {
+        "perceived_red_wait": 7,
+        "perceived_green_release": 4,
+        "sustained_stop": 13,
+        "restart_after_stop": 10,
+        "closing_lead": 36,
+        "visible_crosswalk": 16,
+        "vulnerable_road_user_conflict": 6,
+        "lateral_path_available": 5,
+        "lateral_path_selected": 1,
+        "reverse_available": 0,
+        "reverse_selected": 0,
+        "occluded_junction": 0,
+        "forced_hold": 36
+      },
+      "routeKm": {
+        "0": 1611,
+        "1": 817
+      },
+      "outcome": {
+        "atGoal": false,
+        "reason": "Less than 2 m traveled in 90 seconds",
+        "remainingM": 13105.257835032664,
+        "odometerM": 1345.8867942474233,
+        "contacts": {
+          "contacts": 0,
+          "peopleHit": 0,
+          "knockdowns": 0,
+          "fatalities": 0,
+          "cyclistsHit": 0,
+          "dismounts": 0
+        },
+        "collisions": 0,
+        "redCrossings": 0
+      },
+      "simSeconds": 485.599999999887,
+      "peakRecorderTreeBytes": 5896781248
+    }
+  ],
+  "counts": {
+    "events": 5387,
+    "modelCalls": 4285,
+    "controlTicks": 12266,
+    "instrumentSamples": 147159
+  },
+  "scenarioEncounters": {
+    "perceived_red_wait": 34,
+    "perceived_green_release": 24,
+    "sustained_stop": 88,
+    "restart_after_stop": 60,
+    "closing_lead": 160,
+    "visible_crosswalk": 75,
+    "vulnerable_road_user_conflict": 51,
+    "lateral_path_available": 16,
+    "lateral_path_selected": 3,
+    "reverse_available": 1,
+    "reverse_selected": 0,
+    "occluded_junction": 2,
+    "forced_hold": 277
+  },
+  "arrivals": 0,
+  "reviewedManeuverTargets": 0,
+  "route": "Burnside Bridge to the Nike entrance on SW Murray Boulevard",
+  "scope": "Three uninterrupted frame-zero attempts under moderate traffic. Each ended after less than 2 m of motion in 90 simulated seconds.",
+  "datasetRoot": "~/.cache/self-drive/datasets/d1-nike-multiseed-0.13.143",
+  "perceptionEvidence": {
+    "17389": {
+      "incidentFrame": 36887,
+      "contactSource": "npc-952",
+      "personId": "npc-956:rider",
+      "dismounted": true,
+      "egoContactEvents": 0
+    },
+    "29443": {
+      "lastSeconds": 90,
+      "nearOnRouteSignalExposures": 450,
+      "cameraUnknown": 450,
+      "actualAspect": {
+        "red": 253,
+        "green": 163,
+        "amber": 34
+      },
+      "matching": "One unambiguous phase on the route, within 35 degrees of the ego heading, stop line -2 to 12 m ahead and within 6 m laterally."
+    },
+    "8421": {
+      "finalConstraint": "keep blocked junction clear",
+      "finalFrontGapM": 6.71,
+      "lastReference": "At the last sampled exposure a bicycle was 1.8 m right and 1.6 m forward, and a car was 10.3 m ahead."
+    }
+  }
+}

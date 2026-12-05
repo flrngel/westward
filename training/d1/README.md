@@ -44,6 +44,8 @@ python training/d1/route_sections.py "$CORPUS" --seed 17389 --split validation
 
 Evaluator traffic rows also describe the separated rider and bicycle after a fall. Contact events identify the responsible vehicle and the person involved, with post-control timing explicit. This allows a trainer to distinguish encountering an existing incident from causing one.
 
+Three primary attempts produced 12,266 camera/control pairs and 5,387 decisions or compulsory holds. All three stopped before the entrance. A dismounted cyclist, an unresolved signal indication and a blocked-junction hold appeared in the three terminal scenes. [Primary seed results and source hashes](../../docs/results/d1-original-harness/multiseed-primary.json)
+
 ## Historical reproduction data
 
 Use the original recorder JSONL, its adjacent result JSON, and its matching camera JPEG archive. Use the Python environment from `scripts/nike-commute/record-model.py`.
