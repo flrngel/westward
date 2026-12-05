@@ -64,10 +64,10 @@ class Trainer(ClassificationTrainer):
         names, logits = scores(model, self.root, row)
         soft = logits.new_tensor([row["teacherDistribution"][k] for k in names])
         # Keep part of the original distribution when two feasible paths are close.
-        anchor = 0.0 if row["source"] == "binding_constraint" else 0.65
+        anchor = row.get("teacherMix", 0.0 if row["source"] == "binding_constraint" else 0.65)
         target = soft * anchor
         target[names.index(row["label"])] += 1 - anchor
-        loss = -(target * logits.log_softmax(0)).sum()
+        loss = -(target * logits.log_softmax(0)).sum() * row.get("sampleWeight", 1.0)
         return (loss, {"logits": logits}) if return_outputs else loss
 
 
@@ -89,7 +89,11 @@ def train(source, root, output, smoke):
     output.mkdir(parents=True, exist_ok=False)
     rows = [json.loads(line) for line in (root / "rows.jsonl").read_text().splitlines()]
     model = load(source)
-    examples = [next(r for r in rows if h in r["query"]) for h in ("maneuver", "priority")]
+    examples_by_head = {}
+    for row in rows:
+        (head,) = row["query"]
+        examples_by_head.setdefault(head, row)
+    examples = list(examples_by_head.values())
     before = [probe(model, root, r)[0] for r in examples]
     name, parameter = next((k, v) for k, v in model.named_parameters() if "layers.23." in k and v.ndim == 2)
     initial = parameter.detach().flatten()[:8192].clone()

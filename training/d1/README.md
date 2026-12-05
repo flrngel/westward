@@ -2,6 +2,16 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## Training-ready maneuver dataset
+
+Generate the hackathon dataset from the multi-seed episode corpus using the recorder Python environment. The resulting directory is a direct input to `local_fit.py`. Its `train` subdirectory is an input to `fit.py` and `modal_fit.py`.
+
+```sh
+python training/d1/decision_dataset.py "$CORPUS" /path/to/d1-driving-decisions-sft-v1
+```
+
+The local delivery archive is `artifacts/d1-driving-decisions-sft-v1.zip` at the project root. The first export contains 588 training, 573 validation and 685 test decisions. Each example includes the verified native PNG, structured state and history, the feasible choices and one supervised maneuver. Among the training rows, 44 target a different choice from the base model. The split and labeling rules are described in the [dataset card](DECISION_DATASET.md). [Export counts and local D1 input/loss check](../../docs/results/d1-original-harness/decision-dataset-v1.json)
+
 ## Temporal driving data
 
 A control exposure lasts 200 ms. A decision interval spans the exposures for which one intent remains valid. Recorder results report the actual number of D1 calls and their effective rate. The legacy `decisionHz` field is the 5 Hz control sampling rate. At a new model decision the input includes the camera mosaic, reconstructed road, up to six relevant tracks, past observations, the previous maneuver and the reason for reconsidering it. Each track includes its camera views, center, unsigned body axis, observation age, motion estimate and evidence weights. A body axis has 180-degree ambiguity. The near, middle and far bands cover the central 3.6 m forward strip and distinguish directly observed pavement, sidewalk, occlusion and recently observed pavement. Their weights reflect range and age; they are heuristic evidence estimates. A remembered road surface alone cannot establish a clear path.
@@ -16,7 +26,7 @@ python training/d1/pair.py /path/to/episode /path/to/alternative --frame 0
 * `outcomes.jsonl` scores each full intent and its fixed three-second continuation. It records progress, contacts, crossing on red, off-road time, low-speed duration, acceleration and available sensor-based gaps. A truncated horizon is marked incomplete. Low speed can include a lawful stop.
 * Each manifest records the source hashes and route/traffic seed group. Keep all branches and overlapping windows of a scenario together when splitting a multi-episode dataset.
 
-For a paired experiment, run `scripts/nike-commute/record-model.py` twice from the same starting state with the same model and traffic. Pass `--initial-alternative MANEUVER` to the second recording. The original feasible-path guard also applies to the intervention. After the first intent, both runs use the normal policy. The comparison checks the input image, complete state and question, prior control history, scenario, weights and outcome horizon. Its report preserves both outcomes for review. An executed choice or extra distance alone does not create an SFT label. This is a collection and evaluation format; the historical trainer consumes its own separately labeled dataset.
+For a paired experiment, run `scripts/nike-commute/record-model.py` twice from the same starting state with the same model and traffic. Pass `--initial-alternative MANEUVER` to the second recording. The original feasible-path guard also applies to the intervention. After the first intent, both runs use the normal policy. The comparison checks the input image, complete state and question, prior control history, scenario, weights and outcome horizon. Its report preserves both outcomes for review. An executed choice or extra distance alone does not create an SFT label. The supervised exporter above converts eligible intervals from this collection format into native training rows.
 
 To intervene at an existing model decision later in a trip, pass `--branch-from drive.mp4 --start-frame FRAME --seconds 3.2 --initial-alternative MANEUVER` to the native recorder. This restores the original sensor and decision history up to the onset. The first decision uses the verified archived camera exposure and must match live replayed instruments. Subsequent camera exposures are freshly rendered after the intervention. Build the alternate episode, then use `pair.py` against the primary episode. Both cases must share the pre-action pixels, structured state, question and prior controls. The effect is measured using the next three seconds of actual closed-loop driving.
 
@@ -71,7 +81,7 @@ The local fit updates the 2,048 existing weights of the language model's final R
 
 ## Full-weight fit with Halo
 
-Use the competition Halo checkout and the pinned upstream D1 weights in the private training volume. Archive upload includes only the training split. The GPU job verifies the upstream weights, runs a one-update save/reload check on both question types, then starts one epoch from upstream D1. The full run also checks reloading before writing its receipt. For a different installation, run `fit.py` in the Halo Hopper image against a local copy of the upstream checkpoint.
+Use the competition Halo checkout and the pinned upstream D1 weights in the private training volume. Archive upload includes only the training split. The GPU job verifies the upstream weights, runs a one-update save/reload check using the question types present in the training split, then starts one epoch from upstream D1. The full run also checks reloading before writing its receipt. For a different installation, run `fit.py` in the Halo Hopper image against a local copy of the upstream checkpoint.
 
 ```sh
 HALO_CHECKOUT=/path/to/halo modal run training/d1/modal_fit.py --train /path/to/dataset/train

@@ -97,29 +97,30 @@ def features(model, directory, samples):
                 engine.calibration.temperature(q) if engine.calibration else 1.0,
                 names.index(row["label"]),
                 np.array([row["teacherDistribution"][n] for n in names], dtype=np.float32),
-                row["source"] == "binding_constraint",
+                row.get("teacherMix", 0.0 if row["source"] == "binding_constraint" else 0.65),
                 next(iter(row["query"])),
                 row["teacher"] != row["label"],
+                row["label"],
+                row.get("sampleWeight"),
             )
         )
     return output
 
 
 def loss_gradient(example, gain):
-    h, embeddings, forms, temperature, target, teacher, reviewed, _, _ = example
+    h, embeddings, forms, temperature, target, teacher, anchor, _, _, _, weight = example
     values = (embeddings @ (h * gain))[forms]
     winners = forms[np.arange(len(forms)), np.argmax(values, axis=1)]
     logits = values.max(axis=1) / temperature
     probs = np.exp(logits - logits.max())
     probs /= probs.sum()
     # A mixed target preserves ambiguity among physically feasible maneuvers.
-    anchor = 0.0 if reviewed else 0.65
     error = probs - anchor * teacher
     error[target] -= 1 - anchor
     return (
         -math.log(max(probs[target], 1e-12)),
         int(probs.argmax() == target),
-        (error @ embeddings[winners]) * h / temperature,
+        (error @ embeddings[winners]) * h / temperature * (weight if weight is not None else 1.0),
     )
 
 
@@ -128,21 +129,24 @@ def metrics(samples, gain):
     correct = np.asarray([v[1] for v in terms])
     losses = np.asarray([v[0] for v in terms])
     maneuver = np.asarray([x[7] == "maneuver" for x in samples])
-    review = np.asarray([x[6] for x in samples])
+    review = np.asarray([x[7] == "priority" and x[6] == 0 for x in samples])
+    labels = np.asarray([x[9] for x in samples])
+    per_action = [correct[maneuver & (labels == label)].mean() for label in sorted(set(labels[maneuver]))]
     return dict(
         rows=len(terms),
         nll=float(losses.mean()),
         maneuverAgreement=float(correct[maneuver].mean()),
-        explanationAccuracy=float(correct[review].mean()),
-        explanationNLL=float(losses[review].mean()),
+        maneuverMacroAccuracy=float(np.mean(per_action)),
+        explanationAccuracy=float(correct[review].mean()) if review.any() else None,
+        explanationNLL=float(losses[review].mean()) if review.any() else None,
     )
 
 
 def maneuver_margin_basis(train):
     # Preserve directions that separate nearly tied feasible trajectories.
     margins = []
-    for h, embed, forms, temp, _, _, _, head, _ in train:
-        if head != "maneuver":
+    for h, embed, forms, temp, _, _, _, head, corrected, _, _ in train:
+        if head != "maneuver" or corrected:
             continue
         scores = (embed @ h)[forms]
         top, runner = np.argsort(scores.max(axis=1))[-2:][::-1]
@@ -158,19 +162,24 @@ def maneuver_margin_basis(train):
     return np.linalg.qr(np.stack([d for _, d in closest], axis=1), mode="reduced")[0]
 
 
+def validation_key(metrics):
+    if metrics["explanationAccuracy"] is None:
+        return metrics["maneuverMacroAccuracy"], -metrics["nll"]
+    return metrics["explanationAccuracy"], -(metrics["nll"] + metrics["explanationNLL"])
+
+
 def update(train, validation, width):
     gain = np.ones(width, dtype=np.float32)
     first, second = np.zeros_like(gain), np.zeros_like(gain)
     rng = np.random.default_rng(8421)
     initial = metrics(validation, gain)
     best = gain.copy()
-    best_loss = initial["nll"] + initial["explanationNLL"]
-    best_key = (initial["explanationAccuracy"], -best_loss)
+    best_key = validation_key(initial)
     basis = maneuver_margin_basis(train)
     selected = None
     history, step = [], 0
     for epoch in range(4):
-        corrections = [i for i, x in enumerate(train) if x[8]]
+        corrections = [i for i, x in enumerate(train) if x[8] and x[10] is None]
         order = rng.permutation(list(range(len(train))) + 4 * corrections)
         for start in range(0, len(train), 16):
             grad = np.mean([loss_gradient(train[i], gain)[2] for i in order[start : start + 16]], axis=0)
@@ -187,18 +196,17 @@ def update(train, validation, width):
             for scale in (0.0625, 0.125, 0.25, 0.5, 1.0):
                 candidate = np.clip(1 + scale * direction, 0.85, 1.15)
                 m = metrics(validation, candidate)
-                objective = m["nll"] + m["explanationNLL"]
-                key = (m["explanationAccuracy"], -objective)
+                key = validation_key(m)
                 item = dict(epoch=epoch + 1, direction=name, scale=scale, **m)
                 history.append(item)
                 if m["maneuverAgreement"] >= initial["maneuverAgreement"] - 0.01 and key > best_key:
-                    best, best_key, best_loss, selected = candidate.copy(), key, objective, item
+                    best, best_key, selected = candidate.copy(), key, item
     return best, dict(
         optimizerSteps=step,
         validationBase=initial,
         validationCandidates=history,
         selected=selected,
-        selectedValidationObjective=best_loss,
+        selectedValidationObjective=-best_key[1],
     )
 
 
