@@ -112,8 +112,10 @@ def publish_index(root):
     for report in reports:
         counts.update(report["counts"])
         encounters.update(report["scenarioEncounters"])
+    seeds = sorted(r["seed"] for r in reports)
+    folds = [dict(trainSeeds=[other for other in seeds if other != seed], evaluationSeeds=[seed]) for seed in seeds]
     index = dict(schema="westward.route-coverage.v1", policy=corpus["policy"], revision=corpus["policyRevision"],
-                 reviewedManeuverTargets=0, counts=counts, scenarioEncounters=encounters, splits=groups, runs=reports)
+                 reviewedManeuverTargets=0, counts=counts, scenarioEncounters=encounters, splits=groups, leaveOneSeedOut=folds, runs=reports)
     target = root / "route-coverage.json"
     tmp = target.with_suffix(".tmp")
     tmp.write_text(json.dumps(index, indent=2) + "\n")
