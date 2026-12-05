@@ -24,6 +24,8 @@ def complete_seed(root, seed, split):
         first = json.loads(next(stream))["operator"]
     length = first["remainingM"] + first["odometerM"]
     route_km = Counter()
+    exposures = Counter()
+    encounters = Counter()
     segments = []
     furthest = 0
     while True:
@@ -44,6 +46,8 @@ def complete_seed(root, seed, split):
             raise ValueError("Incorrect episode metadata")
         targets = traffic_targets(directory / "drive.jsonl", episode, run["controlTicks"])
         route_km.update(manifest["controlsPerEstimatedRouteKm"])
+        exposures.update(manifest["counts"])
+        encounters.update(manifest["scenarioEncounters"])
         segments.append(dict(
             directory=str(directory.relative_to(root)), startM=actual_start, endM=round(end, 2),
             resumedRecording=False, unobservedGapBeforeM=round(max(0, actual_start - furthest), 2),
@@ -56,6 +60,8 @@ def complete_seed(root, seed, split):
             seed=seed, split=split, routeLengthM=round(length, 2), continuousArrival=primary["final"]["atGoal"],
             entranceReachedInASection=any(s["terminal"]["atGoal"] for s in segments[1:]),
             controlsPerEstimatedRouteKm=dict(sorted(route_km.items(), key=lambda item: int(item[0]))),
+            counts=exposures, scenarioEncounters=encounters,
+            unobservedGapM=round(sum(row["unobservedGapBeforeM"] for row in segments), 2),
             segments=segments,
         )
         report = root / str(seed) / "sections.json"
@@ -85,6 +91,34 @@ def complete_seed(root, seed, split):
     return result
 
 
+def publish_index(root):
+    corpus = json.loads((root / "corpus.json").read_text())
+    groups = {"train": [], "validation": [], "test": []}
+    reports = []
+    for entry in corpus["runs"]:
+        seed, split = entry["seed"], entry["split"]
+        path = root / str(seed) / "sections.json"
+        if not path.exists():
+            return
+        report = json.loads(path.read_text())
+        if report["seed"] != seed or report["split"] != split:
+            raise ValueError("Seed split does not match the primary corpus")
+        for part in report["segments"]:
+            groups[split].append(dict(seed=seed, episode=part["directory"] + "/episodes", startM=part["startM"],
+                                      continuousDeparture=part["startM"] == 0))
+        reports.append(report)
+    counts, encounters = Counter(), Counter()
+    for report in reports:
+        counts.update(report["counts"])
+        encounters.update(report["scenarioEncounters"])
+    index = dict(schema="westward.route-coverage.v1", policy=corpus["policy"], revision=corpus["policyRevision"],
+                 reviewedManeuverTargets=0, counts=counts, scenarioEncounters=encounters, splits=groups, runs=reports)
+    target = root / "route-coverage.json"
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text(json.dumps(index, indent=2) + "\n")
+    os.replace(tmp, target)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
@@ -92,3 +126,4 @@ if __name__ == "__main__":
     parser.add_argument("--split", choices=("train", "validation", "test"), required=True)
     args = parser.parse_args()
     complete_seed(args.root.resolve(), args.seed, args.split)
+    publish_index(args.root.resolve())
