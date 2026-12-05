@@ -3,11 +3,41 @@
 import argparse
 import json
 import os
+import subprocess
 import tempfile
 from collections import Counter
 from pathlib import Path
 
-from episodes import build
+from episodes import build, digest
+
+
+def traffic_targets(log, directory, ticks):
+    # Replay in a separate process. Simulator labels never enter the model input exporter.
+    output = directory / "evaluator-traffic.jsonl"
+    if not output.exists():
+        script = Path(__file__).resolve().parents[2] / "scripts/nike-commute/reconstruction-reference.mjs"
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            staged = Path(tmp) / output.name
+            with staged.open("w") as dest:
+                subprocess.run(["node", str(script), str(log), "--traffic-targets"], stdout=dest, check=True)
+            os.replace(staged, output)
+    counts = Counter(dict.fromkeys(("exposures", "withActors", "withOnRouteSignal", "withOnRouteStopControl"), 0))
+    for line in read_targets(output):
+        if line["frame"] != counts["exposures"] * 12:
+            raise ValueError(f"Missing evaluator exposure at {line['frame']}")
+        counts["exposures"] += 1
+        counts["withActors"] += bool(line["actors"])
+        counts["withOnRouteSignal"] += any(s["onRoute"] for s in line["signals"])
+        counts["withOnRouteStopControl"] += any(s["onRoute"] for s in line["stopControls"])
+    if counts["exposures"] != ticks:
+        raise ValueError("Evaluator and camera coverage differ")
+    return counts
+
+
+def read_targets(path):
+    with path.open() as stream:
+        for line in stream:
+            yield json.loads(line)
 
 
 def assemble(root, splits):
@@ -32,7 +62,11 @@ def assemble(root, splits):
                 raise ValueError("Use the same model, route, simulator and traffic preset for all seeds")
             identity = setup
             episode = directory / "episodes"
-            if not episode.exists():
+            if episode.exists():
+                cached = json.loads((episode / "manifest.json").read_text())
+                if cached["sourceSHA256"] != digest(log) or cached["sourceCameraSHA256"] != digest(log.with_suffix(".inputs.zip")):
+                    raise ValueError(f"Cached episode hashes differ from the source for seed {seed}")
+            else:
                 build(log, episode)
             manifest = json.loads((episode / "manifest.json").read_text())
             if (manifest["seed"] != seed or manifest["counts"]["controlTicks"] != receipt["controlTicks"]
@@ -40,6 +74,7 @@ def assemble(root, splits):
                     or manifest["terminal"]["reason"] != receipt["reason"]
                     or not (episode / "scenarios.jsonl").is_file()):
                 raise ValueError(f"Episode and recording disagree for seed {seed}")
+            targets = traffic_targets(log, episode, receipt["controlTicks"])
             with log.open() as f:
                 first = json.loads(next(f))
             for name in ("counts", "scenarioEncounters"):
@@ -48,7 +83,7 @@ def assemble(root, splits):
                 seed=seed, split=split, episode=str(episode.relative_to(root)),
                 firstCameraSHA256=first["inputSHA256"], sourceSHA256=manifest["sourceSHA256"],
                 sourceCameraSHA256=manifest["sourceCameraSHA256"], counts=manifest["counts"],
-                scenarios=manifest["scenarioEncounters"], routeKm=manifest["controlsPerEstimatedRouteKm"],
+                evaluatorTraffic=targets, scenarios=manifest["scenarioEncounters"], routeKm=manifest["controlsPerEstimatedRouteKm"],
                 outcome=manifest["terminal"], simSeconds=receipt["final"]["simSeconds"],
                 peakRecorderTreeBytes=receipt.get("peakWorkerFootprintBytes"),
             ))

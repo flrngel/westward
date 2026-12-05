@@ -34,7 +34,7 @@ export function routeSignalCrossings(sim){
   };
 }
 
-export function referenceGeometry(sim){
+export function referenceGeometry(sim, {trafficOnly=false}={}){
   const net=sim.net,roadElevation=sim.city.roadElevation;
   const ego=sim.ego,s=Math.sin(ego.yaw),c=Math.cos(ego.yaw);
   const local=([x,z])=>[(z-ego.z)*s-(x-ego.x)*c,(x-ego.x)*s+(z-ego.z)*c];
@@ -55,6 +55,16 @@ export function referenceGeometry(sim){
     signals.push({center,stopLine,aspect:signalState(edge,sim.signalTime),
       facingDeg:(ego.yaw-light.entry.yaw)*180/Math.PI,
       onRoute:routeEdges.has(edge)});
+  }
+  if(trafficOnly){
+    const stopControls=[];
+    const nearby=new Set(net.nearby(ego.x,ego.z).map(e=>e.b).filter(n=>n.stop&&!n.signal));
+    for(const node of nearby){
+      const center=local([node.x,node.z]);
+      if(center[1]<0||Math.hypot(...center)>65)continue;
+      stopControls.push({node:node.id,center,onRoute:node.in.some(e=>routeEdges.has(e))});
+    }
+    return {frame:sim.frame,actors,signals,stopControls};
   }
   const pavement=[],laneLines=[],seen=new Set(),intersections=new Set();
   for(const e of net.nearby(ego.x,ego.z)){
