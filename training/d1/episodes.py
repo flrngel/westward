@@ -110,6 +110,9 @@ def write_episode(log, out, run):
             expected = op["frame"]
             if bool(row["answers"]) != step["modelCalled"]:
                 raise ValueError("A continued intent or a guard cannot supply a model response")
+            jpeg = archive.read(f"{start:07}.jpg")
+            if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:
+                raise ValueError(f"Camera receipt mismatch at {start}")
             inputs = row["modelInput"]
             if step["newInterval"]:
                 if active is not None:
@@ -147,7 +150,7 @@ def write_episode(log, out, run):
                     json.dumps(key, separators=(",", ":")).encode()
                 ).hexdigest()
                 if step["modelCalled"]:
-                    png = view(row, archive.read(f"{start:07}.jpg"))
+                    png = view(row, jpeg)
                     name = f"images/{start:07}.png"
                     (out / name).write_bytes(png)
                     event.update(image=name, modelResponse=row["answers"])
