@@ -33,3 +33,7 @@ python training/d1/export_mlx.py /path/to/retrieved/full/checkpoint /path/to/new
 ```
 
 Run `python training/d1/compare.py base.mp4 candidate.mp4 historical.mp4` on matched recordings to compare actual applied controls, distance and contacts. The report also counts exact matches between the historical and freshly recorded baseline inputs and decisions. Higher probability for the demonstration alone does not establish stronger driving.
+
+## Recorded local result
+
+The native MLX checkpoint reloaded with identical probabilities. The candidate matched all 269 held-out maneuver choices. Both models correctly explained 47 of 51 independently labeled holds. Across all 69 hold explanations, agreement with the combined supervision fell from 65 to 63. The two models applied the same 300 controls in the 60-second Burnside departure, traveled 344.36 m and recorded zero contacts. These results support keeping the original D1 as the default. The post-trained checkpoint can be loaded explicitly. [Dataset, weight identity, held-out scores and driving receipts](../../docs/results/d1-original-harness/local-post-training.json)
