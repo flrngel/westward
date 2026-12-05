@@ -21,7 +21,7 @@ python training/d1/local_fit.py /path/to/dataset /path/to/new/run
 node scripts/nike-commute/record.mjs /path/to/drive.mp4 --checkpoint /path/to/new/run/mlx4
 ```
 
-The local fit updates the 2,048 existing weights of the language model's final RMSNorm. It caches the answer-slot activations from real image-conditioned D1 forwards. The vision tower, multimodal representation and tied option embeddings stay frozen. Selection uses validation geography and limits loss of maneuver agreement. The exporter writes a self-contained MLX checkpoint. The fit compares native predictions from the in-memory and disk-loaded candidate and evaluates both models on held-out road segments.
+The local fit updates the 2,048 existing weights of the language model's final RMSNorm. It caches the answer-slot activations from real image-conditioned D1 forwards. The vision tower, multimodal representation and tied option embeddings stay frozen. Candidate updates include a projection that preserves narrow maneuver score margins on training examples. Selection uses validation geography, prioritizes grounded hold explanations, and limits loss of maneuver agreement to one percentage point. The exporter writes a self-contained MLX checkpoint. The fit compares native predictions from the in-memory and disk-loaded candidate and evaluates both models on held-out road segments.
 
 ## Full-weight fit with Halo
 
@@ -32,4 +32,4 @@ HALO_CHECKOUT=/path/to/halo modal run training/d1/modal_fit.py --train /path/to/
 python training/d1/export_mlx.py /path/to/retrieved/full/checkpoint /path/to/new/mlx4
 ```
 
-Compare actual applied controls, distance and contacts on matched traffic before selecting a driving checkpoint. Higher probability for the demonstration alone does not establish stronger driving.
+Run `python training/d1/compare.py base.mp4 candidate.mp4 historical.mp4` on matched recordings to compare actual applied controls, distance and contacts. The report also counts exact matches between the historical and freshly recorded baseline inputs and decisions. Higher probability for the demonstration alone does not establish stronger driving.

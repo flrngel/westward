@@ -46,13 +46,7 @@ def capture(engine):
     def record(group, ends, hidden, positions):
         (q,) = group
         ((slot,),) = ends
-        tokens, forms, _ = readout_table(engine.tokenizer, q)
-        observation.update(
-            hidden=np.array(hidden[slot]).astype(np.float32),
-            tokens=tokens,
-            forms=forms,
-            temperature=engine.calibration.temperature(q) if engine.calibration else 1.0,
-        )
+        observation["hidden"] = np.array(hidden[slot])
         return original(group, ends, hidden, positions)
 
     engine._read = record
@@ -63,31 +57,51 @@ def capture(engine):
 
 
 def features(model, directory, samples):
+    # Cache only the backbone's frozen native activations. The cache key binds
+    # ordered image hashes, structured prompts, labels and upstream weights.
+    ident = hashlib.sha256((directory / "rows.jsonl").read_bytes()).hexdigest()
+    cache = directory.parent.parent / f"d1-hidden-{REVISION[:12]}-{ident[:16]}.npy"
+    if cache.exists():
+        hidden = np.load(cache, allow_pickle=False)
+    else:
+        hidden = []
+        with capture(model.engine) as captured:
+            for i, row in enumerate(samples):
+                if i % 50 == 0:
+                    require_headroom()
+                answer = infer(model, directory, row)
+                if answer["choice"] != row["teacher"]:
+                    raise ValueError(f"Archived teacher mismatch at {row['frame']}")
+                hidden.append(captured["hidden"])
+                if i % 200 == 0:
+                    print(directory.name, i, "/", len(samples), flush=True)
+        hidden = np.stack(hidden)
+        with tempfile.NamedTemporaryFile(dir=cache.parent, delete=False) as f:
+            np.save(f, hidden, allow_pickle=False)
+            name = f.name
+        Path(name).replace(cache)
     output, embeddings = [], {}
+    engine = model.engine
     embed = model.language_model.model.embed_tokens
-    with capture(model.engine) as captured:
-        for i, row in enumerate(samples):
-            if i % 50 == 0:
-                require_headroom()
-            answer = infer(model, directory, row)
-            tokens = captured["tokens"]
-            if tokens not in embeddings:
-                embeddings[tokens] = np.array(embed(mx.array(tokens))).astype(np.float32)
-            names = list(answer["probabilities"])
-            x = (
-                captured["hidden"],
+    for row, vector in zip(samples, hidden, strict=True):
+        (q,) = engine.named(row["query"]).values()
+        tokens, forms, _ = readout_table(engine.tokenizer, q)
+        if tokens not in embeddings:
+            embeddings[tokens] = np.array(embed(mx.array(tokens))).astype(np.float32)
+        names = list(q.criteria)
+        output.append(
+            (
+                vector.astype(np.float32),
                 embeddings[tokens],
-                captured["forms"],
-                captured["temperature"],
+                forms,
+                engine.calibration.temperature(q) if engine.calibration else 1.0,
                 names.index(row["label"]),
                 np.array([row["teacherDistribution"][n] for n in names], dtype=np.float32),
                 row["source"] == "binding_constraint",
                 next(iter(row["query"])),
                 row["teacher"] != row["label"],
             )
-            output.append(x)
-            if i % 200 == 0:
-                print(directory.name, i, "/", len(samples), flush=True)
+        )
     return output
 
 
@@ -124,6 +138,26 @@ def metrics(samples, gain):
     )
 
 
+def maneuver_margin_basis(train):
+    # Preserve directions that separate nearly tied feasible trajectories.
+    margins = []
+    for h, embed, forms, temp, _, _, _, head, _ in train:
+        if head != "maneuver":
+            continue
+        scores = (embed @ h)[forms]
+        top, runner = np.argsort(scores.max(axis=1))[-2:][::-1]
+        distance = (scores[top].max() - scores[runner].max()) / temp
+        if distance < 1.5:
+            tokens = forms[np.arange(len(forms)), scores.argmax(axis=1)]
+            direction = h * (embed[tokens[top]] - embed[tokens[runner]])
+            if np.linalg.norm(direction) > 1e-9:
+                margins.append((distance, direction / np.linalg.norm(direction)))
+    if not margins:
+        return None
+    closest = sorted(margins, key=lambda x: x[0])[:384]
+    return np.linalg.qr(np.stack([d for _, d in closest], axis=1), mode="reduced")[0]
+
+
 def update(train, validation, width):
     gain = np.ones(width, dtype=np.float32)
     first, second = np.zeros_like(gain), np.zeros_like(gain)
@@ -131,6 +165,9 @@ def update(train, validation, width):
     initial = metrics(validation, gain)
     best = gain.copy()
     best_loss = initial["nll"] + initial["explanationNLL"]
+    best_key = (initial["explanationAccuracy"], -best_loss)
+    basis = maneuver_margin_basis(train)
+    selected = None
     history, step = [], 0
     for epoch in range(4):
         corrections = [i for i, x in enumerate(train) if x[8]]
@@ -142,19 +179,25 @@ def update(train, validation, width):
             second = 0.999 * second + 0.001 * grad**2
             gain -= 0.002 * (first / (1 - 0.9**step)) / (np.sqrt(second / (1 - 0.999**step)) + 1e-8)
             np.clip(gain, 0.85, 1.15, out=gain)
-        m = metrics(validation, gain)
-        history.append(m)
-        objective = m["nll"] + m["explanationNLL"]
-        if (
-            m["maneuverAgreement"] >= initial["maneuverAgreement"] - 0.01
-            and m["explanationAccuracy"] >= initial["explanationAccuracy"]
-            and objective < best_loss
-        ):
-            best, best_loss = gain.copy(), objective
+        delta = gain - 1
+        directions = {"raw": delta}
+        if basis is not None:
+            directions["constrained"] = delta - basis @ (basis.T @ delta)
+        for name, direction in directions.items():
+            for scale in (0.0625, 0.125, 0.25, 0.5, 1.0):
+                candidate = np.clip(1 + scale * direction, 0.85, 1.15)
+                m = metrics(validation, candidate)
+                objective = m["nll"] + m["explanationNLL"]
+                key = (m["explanationAccuracy"], -objective)
+                item = dict(epoch=epoch + 1, direction=name, scale=scale, **m)
+                history.append(item)
+                if m["maneuverAgreement"] >= initial["maneuverAgreement"] - 0.01 and key > best_key:
+                    best, best_key, best_loss, selected = candidate.copy(), key, objective, item
     return best, dict(
         optimizerSteps=step,
         validationBase=initial,
-        validationEpochs=history,
+        validationCandidates=history,
+        selected=selected,
         selectedValidationObjective=best_loss,
     )
 
@@ -220,6 +263,7 @@ def run(data, output):
     original = np.array(norm.weight).astype(np.float32)
     gain, result = update(train, valid, len(original))
     new = original * gain
+    (output / "validation.json").write_text(json.dumps(result, indent=2) + "\n")
     if not np.any(new.astype(np.float16) != original.astype(np.float16)):
         raise RuntimeError("No validation-selected update")
     result.update(
