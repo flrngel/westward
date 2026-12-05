@@ -90,7 +90,7 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
-def record(output, url, source, checkpoint=None, seed=None):
+def record(output, url, source, checkpoint=None, seed=None, route_start_m=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -107,6 +107,8 @@ def record(output, url, source, checkpoint=None, seed=None):
         session["checkpoint"] = str(checkpoint.resolve())
     if seed is not None:
         session["seed"] = seed
+    if route_start_m is not None:
+        session["routeStartM"] = route_start_m
     marker = work / "session.json"
     if work.exists():
         if not marker.is_file() or json.loads(marker.read_text()) != session:
@@ -154,6 +156,8 @@ def record(output, url, source, checkpoint=None, seed=None):
         ]
         if seed is not None:
             cmd.extend(["--seed", str(seed)])
+        if route_start_m is not None:
+            cmd.extend(["--route-start-m", str(route_start_m)])
         if checkpoint:
             cmd.extend(["--checkpoint", str(checkpoint.resolve())])
         for item in parts:
@@ -205,5 +209,6 @@ if __name__ == "__main__":
     parser.add_argument("--resume-from", type=Path)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--route-start-m", type=float)
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m)

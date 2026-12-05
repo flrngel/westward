@@ -34,6 +34,14 @@ The corpus records route coverage by estimated kilometre and includes each scena
 
 The evaluator independently replays the applied controls and writes `evaluator-traffic.jsonl` at every camera exposure. It checks ego motion every interval and nearby actor positions, identities and light aspects against the recorded reference snapshots. The file contains physical actor poses, signal aspects and nearby mapped stop-control nodes in ego coordinates. An object within range may be occluded. A stop-control node is a map annotation and does not establish visibility or a recognized sign. These evaluator records are excluded from all observation and model-input files.
 
+When a primary run ends before Nike, `route_sections.py` can collect its remaining geography with the same model and seed. It launches independent episodes on the original path, initially 35 m upstream of the obstruction. A branch that fails to add 100 m can trigger a new scene 75 m beyond the previous maximum. The section report lists each intervention, uncovered distance, terminal outcome and split. The primary arrival result always comes exclusively from the uninterrupted bridge departure. The ego starts at rest, traffic is freshly seeded and the route estimator starts from that section's pre-trip itinerary.
+
+```sh
+python training/d1/route_sections.py "$CORPUS" --seed 17389 --split validation
+```
+
+Evaluator traffic rows also describe the separated rider and bicycle after a fall. Contact events identify the responsible vehicle and the person involved, with post-control timing explicit. This allows a trainer to distinguish encountering an existing incident from causing one.
+
 ## Historical reproduction data
 
 Use the original recorder JSONL, its adjacent result JSON, and its matching camera JPEG archive. Use the Python environment from `scripts/nike-commute/record-model.py`.

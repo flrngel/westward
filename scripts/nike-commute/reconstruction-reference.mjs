@@ -7,6 +7,7 @@ import {Simulation} from '../../src/simulation.js';
 import {WalkingNetwork} from '../../src/walking.js';
 import {terrainElevation} from '../../src/terrain-profile.js';
 import {createRoadHeights} from '../../src/city-roads.js';
+import {startModelRoute} from './route-start.js';
 import {referenceGeometry} from './operator-reference.js';
 
 const [log,...requested]=process.argv.slice(2);
@@ -25,16 +26,22 @@ for await(const line of readline.createInterface({input:fs.createReadStream(log)
   const row=JSON.parse(line);
   if(sim.frame===0){
     sim.density=row.operator.trafficDensity??'city';
-    sim.reset('burnside','nike',row.operator.trafficSeed??8421);sim.selectRoute(2);sim.lockstep=true;sim.setMode('agent');
+    startModelRoute(sim,row.operator.trafficSeed??8421,row.operator.routeStartM??0);sim.lockstep=true;sim.setMode('agent');
   }
   if(row.observationFrame!==sim.frame)throw Error('Noncontinuous input at '+sim.frame);
   if(dense)pending=referenceGeometry(sim,{trafficOnly:true});
   else if(frames.has(sim.frame))pending=referenceGeometry(sim);
+  const incidentStart=sim.safety.current.events.length;
   sim.command(row.command);
   while(sim.frame<row.operator.frame)sim.step(1/60);
   if(Math.abs(sim.ego.odometer-row.operator.odometerM)>.001 ||
     Math.abs(sim.ego.speed*2.23693629-row.operator.speedMph)>.001 || sim.ego.collisions!==row.operator.collisions)
     throw Error('Replay diverged at '+sim.frame);
+  if(dense){
+    pending.incidentsAfterControl=sim.safety.current.events.slice(incidentStart).map(e=>({
+      frame:e.frame,type:e.type,vehicleId:e.vehicleId,personId:e.personId,outcome:e.outcome,dismounted:e.dismounted
+    }));
+  }
   if(dense&&row.operatorReference){
     const ref=row.operatorReference,actors=new Map(pending.actors.map(a=>[a.actorId,a]));
     const actorMatches=a=>{

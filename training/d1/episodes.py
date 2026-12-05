@@ -123,7 +123,7 @@ def write_episode(log, out, run):
             inputs = row["modelInput"]
             scenarios.observe(inputs, step, start, op["frame"])
             station = row["observation"]["routeEstimate"]["stationM"]
-            coverage[max(0, int(station // 1000))] += 1
+            coverage[max(0, int((station + run.get("routeStartM", 0)) // 1000))] += 1
             red_crossings += sum(s["aspect"] == "red" for s in op.get("signalCrossings", []))
             if step["newInterval"]:
                 if active is not None:
@@ -147,6 +147,7 @@ def write_episode(log, out, run):
                 )
                 key = [
                     run["seed"],
+                    *([run["routeStartM"]] if run.get("routeStartM") else []),
                     run["routeIndex"],
                     run["trafficDensity"],
                     run["simulatorVersion"],
@@ -212,6 +213,7 @@ def write_episode(log, out, run):
         schema="westward.decision-episodes.v1",
         seed=run["seed"],
         route=run["routeIndex"],
+        routeStartM=run.get("routeStartM", 0),
         density=run["trafficDensity"],
         sourceSHA256=recording_hash,
         sourceCameraArchive="cameras.zip",

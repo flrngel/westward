@@ -64,7 +64,16 @@ export function referenceGeometry(sim, {trafficOnly=false}={}){
       if(center[1]<0||Math.hypot(...center)>65)continue;
       stopControls.push({node:node.id,center,onRoute:node.in.some(e=>routeEdges.has(e))});
     }
-    return {frame:sim.frame,actors,signals,stopControls};
+    const fallen=[];
+    for(const a of sim.actors){
+      if(!a.injury?.body||Math.abs(a.y-ego.y)>5)continue;
+      const person=local([a.x,a.z]),bike=a.injury.bicycle?.obstacle;
+      const bicycle=bike?local([bike.x,bike.z]):null;
+      if([person,bicycle].every(p=>!p||Math.hypot(...p)>55))continue;
+      fallen.push({actorId:a.id,personId:bicycle?a.id+':rider':a.id,person,bicycle,
+        outcome:a.injury.outcome,resting:a.injury.body.sleeping});
+    }
+    return {schema:'westward.evaluator-traffic.v2',frame:sim.frame,actors,signals,stopControls,fallen};
   }
   const pavement=[],laneLines=[],seen=new Set(),intersections=new Set();
   for(const e of net.nearby(ego.x,ego.z)){

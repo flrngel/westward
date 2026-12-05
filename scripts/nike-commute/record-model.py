@@ -22,7 +22,7 @@ from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pre
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None):
+           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if initial_alternative and history:
@@ -90,6 +90,9 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 if seed is not None and seed != previous_run["seed"]:
                     raise ValueError("Cannot change the traffic seed when replaying a recording")
                 seed = previous_run["seed"]
+                if route_start_m is not None and route_start_m != previous_run.get("routeStartM", 0):
+                    raise ValueError("Cannot change the route start when replaying")
+                route_start_m = previous_run.get("routeStartM", 0)
                 with source.with_suffix(".jsonl").open() as previous:
                     first = json.loads(next(previous))
                     # Recordings predating explicit density all used the city preset.
@@ -104,7 +107,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 window.rec = await run({modelDrive:true,...options});
                 return window.rec.itinerary;
             }""",
-                {"captureTicks": capture_ticks, "trafficDensity": traffic_density, "seed": seed},
+                {"captureTicks": capture_ticks, "trafficDensity": traffic_density, "seed": seed, "routeStartM": route_start_m or 0},
             )
             policy_name, policy_revision = MODEL, REVISION
             if checkpoint is not None:
@@ -280,6 +283,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             branchedFrom=branch.name if branch else None,
                             seed=state["trafficSeed"],
                             routeIndex=2,
+                            routeStartM=state.get("routeStartM", 0),
                             policy=policy_name,
                             policyRevision=policy_revision,
                             detector=DETECTOR,
@@ -321,6 +325,7 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
     parser.add_argument("--seed", type=int, help="Traffic seed; inherited when replaying")
+    parser.add_argument("--route-start-m", type=float, help="Start a fresh section on the original route")
     args = parser.parse_args()
     record(
         args.output,
@@ -334,4 +339,5 @@ if __name__ == "__main__":
         args.checkpoint,
         args.initial_alternative,
         args.seed,
+        args.route_start_m,
     )

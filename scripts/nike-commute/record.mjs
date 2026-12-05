@@ -9,11 +9,11 @@ import {once} from 'node:events';
 import {parseArgs} from 'node:util';
 
 const {values,positionals}=parseArgs({allowPositionals:true,options:{
-  scripted:{type:'boolean'},'resume-from':{type:'string'},checkpoint:{type:'string'},seed:{type:'string'}
+  scripted:{type:'boolean'},'resume-from':{type:'string'},checkpoint:{type:'string'},seed:{type:'string'},'route-start-m':{type:'string'}
 }});
 const [arg]=positionals;
-if(positionals.length!==1||values.scripted&&(values['resume-from']||values.checkpoint||values.seed))
-  throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted | [--resume-from PREVIOUS.mp4] [--checkpoint MLX_DIRECTORY] [--seed UINT32]]');
+if(positionals.length!==1||values.scripted&&(values['resume-from']||values.checkpoint||values.seed||values['route-start-m']))
+  throw Error('Usage: record.mjs OUTPUT.mp4 [--scripted | [--resume-from PREVIOUS.mp4] [--checkpoint MLX_DIRECTORY] [--seed UINT32] [--route-start-m METRES]]');
 if(!arg||!arg.endsWith('.mp4'))throw Error('Provide the output .mp4 path.');
 const output=resolve(arg),log=output.slice(0,-4)+'.jsonl';
 if(existsSync(output)||existsSync(log))throw Error('Choose a new output filename.');
@@ -24,6 +24,7 @@ try{
   if(!values.scripted){
     const script=fileURLToPath(new URL('./record-session.py',import.meta.url));
     const policy=spawn('python3',[script,output,'--url',server.resolvedUrls.local[0],...(values['resume-from']?['--resume-from',resolve(values['resume-from'])]:[]),
+      ...(values['route-start-m']!==undefined?['--route-start-m',values['route-start-m']]:[]),
       ...(values.seed!==undefined?['--seed',values.seed]:[]),...(values.checkpoint?['--checkpoint',resolve(values.checkpoint)]:[])],{
       stdio:'inherit',env:{...process.env,PYTHONDONTWRITEBYTECODE:'1'}
     });

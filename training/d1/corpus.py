@@ -14,14 +14,20 @@ from episodes import build, digest
 def traffic_targets(log, directory, ticks):
     # Replay in a separate process. Simulator labels never enter the model input exporter.
     output = directory / "evaluator-traffic.jsonl"
-    if not output.exists():
+    current = False
+    if output.exists():
+        with output.open() as source:
+            first = source.readline()
+        current = bool(first and json.loads(first).get("schema") == "westward.evaluator-traffic.v2")
+    if not current:
         script = Path(__file__).resolve().parents[2] / "scripts/nike-commute/reconstruction-reference.mjs"
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             staged = Path(tmp) / output.name
             with staged.open("w") as dest:
                 subprocess.run(["node", str(script), str(log), "--traffic-targets"], stdout=dest, check=True)
             os.replace(staged, output)
-    counts = Counter(dict.fromkeys(("exposures", "withActors", "withOnRouteSignal", "withOnRouteStopControl"), 0))
+    counts = Counter(dict.fromkeys(("exposures", "withActors", "withOnRouteSignal", "withOnRouteStopControl",
+                                    "withFallenPerson", "npcContactEvents", "egoContactEvents"), 0))
     for line in read_targets(output):
         if line["frame"] != counts["exposures"] * 12:
             raise ValueError(f"Missing evaluator exposure at {line['frame']}")
@@ -29,6 +35,10 @@ def traffic_targets(log, directory, ticks):
         counts["withActors"] += bool(line["actors"])
         counts["withOnRouteSignal"] += any(s["onRoute"] for s in line["signals"])
         counts["withOnRouteStopControl"] += any(s["onRoute"] for s in line["stopControls"])
+        counts["withFallenPerson"] += bool(line["fallen"])
+        for incident in line["incidentsAfterControl"]:
+            if incident["type"] in ("vehicle_cyclist_contact", "vehicle_pedestrian_contact"):
+                counts["egoContactEvents" if incident["vehicleId"] == "ego" else "npcContactEvents"] += 1
     if counts["exposures"] != ticks:
         raise ValueError("Evaluator and camera coverage differ")
     return counts
@@ -54,7 +64,7 @@ def assemble(root, splits):
             log = directory / "drive.jsonl"
             receipt = json.loads(log.with_suffix(".result.json").read_text())
             if (receipt["seed"] != seed or receipt.get("paused") or receipt.get("startFrame") != 0
-                    or receipt.get("branchedFrom") or receipt.get("initialAlternative")
+                    or receipt.get("branchedFrom") or receipt.get("initialAlternative") or receipt.get("routeStartM", 0)
                     or receipt["reason"] == "Evaluation window complete" or not receipt.get("episodeComplete")):
                 raise ValueError(f"A continuous terminal recording is required for seed {seed}")
             setup = {k: receipt[k] for k in ("policy", "policyRevision", "routeIndex", "simulatorVersion", "trafficDensity")}

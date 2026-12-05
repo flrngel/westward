@@ -9,7 +9,7 @@ import {install,ahead} from './driver.js';
 import {DT} from '/src/experiment-spec.js';
 import {vehicleSample} from '/src/vehicle-sensors.js';
 import {onboardItinerary} from '/src/onboard-itinerary.js';
-import {locations} from '/src/road-utils.js';
+import {startModelRoute} from './route-start.js';
 import {commute} from './traffic.js';
 import {referenceGeometry,routeSignalCrossings} from './operator-reference.js';
 
@@ -21,16 +21,16 @@ const views=[
   ['right-pillar',640,720,320,180],['right-repeater',960,720,320,180]
 ].map(([id,x,y,w,h])=>({camera:CAMERAS.find(c=>c.id===id),x,y,w,h}));
 
-export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=8421}={}){
+export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=8421,routeStartM=0}={}){
   const {data,net,walking}=await loadMap();
   const g=new Graphics(document.querySelector('canvas'),data,'studio');
   const s=new Simulation(data,g.city,net,walking,{ephemeral:true});
   if(trafficDensity)s.density=trafficDensity;
-  s.reset('burnside','nike',seed);
+  let trip;
   if(modelDrive){
-    // The model drives the operator itinerary with normal ego physics and the selected traffic.
-    s.selectRoute(2);
+    trip=startModelRoute(s,seed,routeStartM);
   }else{
+    s.reset('burnside','nike',seed);
     install(s,2);commute(s);
     const trafficStep=s.driveVehicle.bind(s);
     s.driveVehicle=dt=>{
@@ -103,7 +103,7 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
       distanceToGoalM:Math.hypot(e.x-s.goal.x,e.z-s.goal.z),arrived:finished(),
       ...(modelDrive?{collisions:e.collisions,contacts:{...s.safety.current.counts},motion:e.motion,
         disabled:s.disabled,remainingM:s.remaining(),atGoal:s.arrived,odometerM:e.odometer,
-        actualCommand:{...s.actions,...(policy?.command.gear?{gear:e.gear}:{})},traffic:s.actors.length,trafficDensity:s.density,trafficSeed:s.initialSeed,episodeId:s.safety.current.episodeId}:{})
+        actualCommand:{...s.actions,...(policy?.command.gear?{gear:e.gear}:{})},traffic:s.actors.length,trafficDensity:s.density,trafficSeed:s.initialSeed,...(routeStartM?{routeStartM}:{}),episodeId:s.safety.current.episodeId}:{})
     };
     if(!render)return {info};
     expose();
@@ -158,7 +158,7 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
       return crossings;
     }
     return {
-      observe,itinerary:onboardItinerary(s.choices[2],net.spawn(locations.find(p=>p.id==='burnside')),net),
+      observe,itinerary:onboardItinerary(trip.route,trip.start,net),
       async end(policy,reason){
         const {info}=snapshot(policy,reason,false);
         renderMap(nav,s,'follow',null,{width:316,height:152});
