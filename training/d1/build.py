@@ -105,6 +105,8 @@ def build(log, images, out):
     # Sampling by the pre-action image digest is independent of file ordering.
     buckets = collections.defaultdict(list)
     for row in read_rows(log):
+        if "decisionInterval" in row:
+            raise ValueError("Use training/d1/episodes.py for temporal recordings")
         frame = row["observationFrame"]
         station = row["operator"]["odometerM"]
         split = split_at(station)

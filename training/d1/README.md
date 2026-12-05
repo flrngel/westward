@@ -1,8 +1,24 @@
 # Post-training the native D1 driving policy
 
-Start from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. If only one path is feasible, D1 answers a separate question about why the car must hold. A change in that explanation alone cannot change vehicle motion.
+The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
-## Data
+## Temporal driving data
+
+A control exposure lasts 200 ms. A decision interval spans the exposures for which one intent remains valid. At a new model decision the input includes the camera mosaic, reconstructed road, up to six relevant tracks, past observations, the previous maneuver and the reason for reconsidering it. Each track includes its camera views, center, unsigned body axis, observation age, motion estimate and evidence weights. A body axis has 180-degree ambiguity. The near, middle and far bands cover the central 3.6 m forward strip and distinguish directly observed pavement, sidewalk, occlusion and recently observed pavement. Their weights reflect range and age; they are heuristic evidence estimates. A remembered road surface alone cannot establish a clear path.
+
+```sh
+python training/d1/episodes.py drive.jsonl /path/to/new/episode
+python training/d1/pair.py /path/to/episode /path/to/alternative --frame 0
+```
+
+* `events.jsonl` contains one onset per intent, its pre-action input, feasible alternatives, reason for renewal, action authority and the recorded choice. Verified PNGs in `images/` are the exact pixels from actual D1 calls.
+* `observations.jsonl` and `cameras.zip` retain every pre-action sensor exposure. `controls.jsonl` holds the matching post-step commands separately.
+* `outcomes.jsonl` scores each full intent and its fixed three-second continuation. It records progress, contacts, crossing on red, off-road time, low-speed duration, acceleration and available sensor-based gaps. A truncated horizon is marked incomplete. Low speed can include a lawful stop.
+* Each manifest records the source hashes and route/traffic seed group. Keep all branches and overlapping windows of a scenario together when splitting a multi-episode dataset.
+
+For a paired experiment, run `scripts/nike-commute/record-model.py` twice from the same starting state with the same model and traffic. Pass `--initial-alternative MANEUVER` to the second recording. The original feasible-path guard also applies to the intervention. After the first intent, both runs use the normal policy. The comparison checks the input image, complete state and question, prior control history, scenario, weights and outcome horizon. Its report preserves both outcomes for review. An executed choice or extra distance alone does not create an SFT label. This is a collection and evaluation format; the historical trainer consumes its own separately labeled dataset.
+
+## Historical reproduction data
 
 Use the original recorder JSONL, its adjacent result JSON, and its matching camera JPEG archive. Use the Python environment from `scripts/nike-commute/record-model.py`.
 
