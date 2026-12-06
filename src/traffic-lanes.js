@@ -257,8 +257,14 @@ export function laneDecision(sim,a,ahead,near,free,headway,controlGap,turningLan
         if(!legal.includes(lane))continue;
         if(prepare&&Math.abs(lane-turningLane)>=Math.abs(a.lane-turningLane))continue;
         if(lateMerge&&(!allowedLanes(exit,a.kind).includes(lane)||!laneFits(exit,0,lane,width(a)+.3)))continue;
-        const available=laneRoom(a,lane,ahead,horizon);
-        if(available<(ending?Math.max(distance,room+length(a)):horizon))continue;
+        // A short passing pocket can fit the outward move but taper out
+        // while we are beside the leader. Leave a full vehicle gap and
+        // enough lane to come back before the usable width disappears.
+        const pass=canPass&&!ending&&!prepare;
+        const required=pass?Math.max(horizon,lead.gap+length(lead.actor)+length(a)+stoppedQueueGap+distance):
+          ending?Math.max(distance,room+length(a)):horizon;
+        const available=laneRoom(a,lane,ahead,Math.max(horizon,required));
+        if(available<required)continue;
         if((ending||prepare)&&a.requestedLane===null)a.requestedLane=lane;
         const target=inspectLane(a,lane,ahead,near);
         if(!canStartMerge(a,lane,distance,ahead,near,target,ending))continue;
