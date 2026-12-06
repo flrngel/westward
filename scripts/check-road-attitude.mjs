@@ -95,3 +95,17 @@ for(const edge of net.edges.filter(e=>[23425489,96451193].includes(e.road.wayId)
   }
 }
 console.log('Maximum Sylvan pitch / bank:',(pitch*180/Math.PI).toFixed(2),(roll*180/Math.PI).toFixed(2),'degrees');
+
+// At the recorded Park Way collision both tyres and the visible road deck
+// must sit above OR 217, with no vertical step at either abutment.
+const park=net.edges.find(e=>e.forward&&e.road.wayId===32249348);
+const freeway=net.edges.find(e=>e.road.wayId===1008864829&&e.segment.index===0);
+const crossing=[-7769,1439];
+const upper=pavementHeight(park,...crossing,roadElevation);
+const lower=pavementHeight(freeway,...crossing,roadElevation);
+assert.ok(Number.isFinite(upper)&&Number.isFinite(lower)&&upper-lower>4.5);
+for(const [node,way] of [[park.a,103566501],[park.b,32249349]]){
+  const approach=data.roads.find(r=>r.wayId===way);
+  assert.ok(Math.abs(roadElevation(approach,node.x,node.z)-roadElevation(park.road,node.x,node.z))<.001);
+}
+console.log('Southwest Park Way deck separation:',(upper-lower).toFixed(2),'metres');

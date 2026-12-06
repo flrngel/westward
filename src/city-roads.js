@@ -106,7 +106,23 @@ export function createRoadHeights(roads,elevation) {
     }
   }
   for(const [road,heights] of special) for(const id of road.ids) heights.push(nodes.get(id).height);
+  // SW Park Way is a single two-node bridge. Interpolating its endpoints
+  // across the terrain cut put the deck less than two metres above OR 217.
+  // Carry a continuous profile from the two adjoining ground-level streets.
+  const parkWay=new Set([103566501,32249348,32249349]);
+  const bankA=nodes.get(38699888)?.p,bankB=nodes.get(38718539)?.p;
+  let parkGrade;
+  if(bankA&&bankB){
+    const [ax,az]=bankA,dx=bankB[0]-ax,dz=bankB[1]-az,length=Math.hypot(dx,dz);
+    const from=elevation(ax,az),to=elevation(...bankB);
+    const deck=elevation(ax+dx/2,az+dz/2)+5.6;
+    parkGrade=(x,z)=>{
+      const along=clamp(((x-ax)*dx+(z-az)*dz)/length,0,length);
+      return Math.min(deck,from+.06*along,to+.09*(length-along));
+    };
+  }
   function at(road,x,z,i) {
+    if(parkGrade&&parkWay.has(road.wayId))return Math.max(parkGrade(x,z),elevation(x,z))+.2;
     if(!special.has(road)){
       const approach=approaches.get(road);
       return (approach&&(i===undefined||i===approach.index)?approach.sample(x,z):elevation(x,z))+.2;

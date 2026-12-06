@@ -448,10 +448,10 @@ function insideJunction(s,x,z){
   });
 }
 
-// Burnside's two approach pieces extend over the I-405 cut to the solid
-// banks. They carry the deck grade but retain their ordinary curbs and lanes.
-const burnsideDeckApproaches=new Set([44706406,150841536]);
-export function hasDeckSurface(road){return road.bridge||burnsideDeckApproaches.has(road.wayId);}
+// The approaches over I-405 and OR 217 carry the deck grade to the solid
+// banks but retain their ordinary curbs and lanes.
+const deckApproaches=new Set([44706406,150841536,103566501,32249349]);
+export function hasDeckSurface(road){return road.bridge||deckApproaches.has(road.wayId);}
 
 export const BRIDGE_WALKWAY=1.8;
 export const BRIDGE_RAIL_OFFSET=1.52;
