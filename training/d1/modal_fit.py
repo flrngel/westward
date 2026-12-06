@@ -35,7 +35,7 @@ def digest(path):
 
 
 @app.function(
-    gpu="H100", volumes={"/vol": VOLUME}, max_containers=1, timeout=6800, retries=0, scaledown_window=2
+    gpu="H100", volumes={"/vol": VOLUME}, max_containers=1, timeout=1800, retries=0, scaledown_window=2
 )
 def fit(run, archive_sha):
     VOLUME.reload()
@@ -71,6 +71,13 @@ def fit(run, archive_sha):
                 check=True,
             )
             proof = json.loads((stage / "receipt.json").read_text())
+            if mode == "full":
+                proof["weightsSHA256"] = {
+                    str(path.relative_to(stage)): digest(path)
+                    for folder in ("midpoint", "checkpoint")
+                    for path in sorted((stage / folder).glob("*.safetensors"))
+                }
+                (stage / "receipt.json").write_text(json.dumps(proof, indent=2) + "\n")
             print(mode, json.dumps(proof), flush=True)
             import shutil
 
@@ -94,9 +101,15 @@ def main(train: str):
     with tempfile.TemporaryDirectory() as folder:
         packed = Path(folder) / "train.zip"
         with zipfile.ZipFile(packed, "w") as z:
-            for path in sorted(source.rglob("*")):
-                if path.is_file():
-                    z.write(path, path.relative_to(source))
+            # Only the supervised rows and referenced camera images leave the machine.
+            rows = source / "rows.jsonl"
+            z.write(rows, "rows.jsonl")
+            images = {json.loads(line)["image"] for line in rows.read_text().splitlines()}
+            for name in sorted(images):
+                path = (source / name).resolve()
+                if not path.is_relative_to(source.resolve()) or not path.is_file():
+                    raise ValueError(f"Invalid training image: {name}")
+                z.write(path, path.relative_to(source.resolve()))
         sha = digest(packed)
         run = "native-road-" + sha[:12] + "-" + digest(HERE / "fit.py")[:12]
         print("Training volume path:", "/d1/" + run, flush=True)

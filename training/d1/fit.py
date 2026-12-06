@@ -120,12 +120,13 @@ def train(source, root, output, smoke):
         output_dir=str(output / "trainer"),
         max_length=4096,
         remove_unused_columns=False,
-        learning_rate=3e-6,
+        learning_rate=2e-5 if smoke else 3e-6,
         per_device_train_batch_size=1,
         gradient_accumulation_steps=1 if smoke else 4,
         max_steps=1 if smoke else -1,
         num_train_epochs=1,
-        warmup_ratio=0.03,
+        # A one-step warmup would consume the smoke check's only update at LR zero.
+        warmup_steps=0 if smoke else math.ceil(math.ceil(len(rows) / 4) * 0.03),
         optim="adamw_torch",
         bf16=True,
         fp16=False,
@@ -158,6 +159,9 @@ def train(source, root, output, smoke):
     if not change or not shift or not math.isfinite(trained.training_loss):
         raise RuntimeError("Expected a finite loss and an observable model update")
     receipt = dict(
+        examples=len(rows),
+        learningRate=cfg.learning_rate,
+        warmupSteps=cfg.warmup_steps,
         steps=trainer.state.global_step,
         midpointStep=midpoint.step,
         trainableParameters=trainable,
