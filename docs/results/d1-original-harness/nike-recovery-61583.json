@@ -1,0 +1,479 @@
+{
+  "route": "Burnside Bridge to the Nike entrance on SW Murray Boulevard",
+  "date": "2026-12-06",
+  "additionalPaidCreditsUSD": 0,
+  "scope": "Single development seed. Both V4 drives used the locally fitted head, onboard inputs, pre-trip navigation and the NPC passing fix. Traffic behavior changed from V3. Operator truth stayed outside the policy. This comparison cannot isolate training gains.",
+  "goal": "Enter the destination road segment within 10 m of the entrance. No parking requirement.",
+  "previousComparison": "halo-nike-61583.json",
+  "commits": {
+    "traffic": "1394cab",
+    "fit": "f47203a",
+    "audit": "48032e5",
+    "turn": "3f4c89e"
+  },
+  "fit": {
+    "model": "LiquidAI/d1-2B-MLX-4bit",
+    "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+    "checkpointSHA256": "04bc5f569a3b81170b6022618020f139bb9bef045eb47333cf964d8800302a54",
+    "menus": [
+      {
+        "actions": [
+          "yield",
+          "creep"
+        ],
+        "count": 20,
+        "corrections": 6,
+        "steps": 25,
+        "initialObjective": 13.16472744913432,
+        "objective": 8.736139392113191
+      },
+      {
+        "actions": [
+          "yield",
+          "proceed",
+          "creep"
+        ],
+        "count": 16,
+        "corrections": 1,
+        "steps": 13,
+        "initialObjective": 12.320465673524392,
+        "objective": 9.857091744666251
+      },
+      {
+        "actions": [
+          "yield",
+          "approach_junction",
+          "creep"
+        ],
+        "count": 3,
+        "corrections": 1,
+        "steps": 9,
+        "initialObjective": 4.095100295973207,
+        "objective": 2.458384111029599
+      },
+      {
+        "actions": [
+          "yield",
+          "approach_junction"
+        ],
+        "count": 1,
+        "corrections": 1,
+        "steps": 5,
+        "initialObjective": 0.7831037318285199,
+        "objective": 0.3927057105666826
+      },
+      {
+        "actions": [
+          "yield",
+          "proceed"
+        ],
+        "count": 14,
+        "corrections": 1,
+        "steps": 15,
+        "initialObjective": 7.461448310139715,
+        "objective": 5.554454982659826
+      },
+      {
+        "actions": [
+          "yield",
+          "creep"
+        ],
+        "count": 20,
+        "corrections": 6,
+        "steps": 77,
+        "initialObjective": 13.16472744913432,
+        "objective": 8.62083595059455,
+        "context": "restricted side visibility at low speed"
+      }
+    ]
+  },
+  "splitScores": {
+    "train": {
+      "rows": 72,
+      "baseMatches": 62,
+      "corrections": 10,
+      "corrected": 10,
+      "retained": 62,
+      "baseNLL": 0.6507316084556272,
+      "candidateNLL": 0.3262955451161471,
+      "seeds": [
+        8421,
+        17389
+      ],
+      "rowsSHA256": "0a854df1c99cdaf7493fc13b47508dc060eb64bca6090778646327bd4a31d4a5"
+    },
+    "validation": {
+      "rows": 10,
+      "baseMatches": 8,
+      "corrections": 2,
+      "corrected": 2,
+      "retained": 8,
+      "baseNLL": 0.6021069009364706,
+      "candidateNLL": 0.4051739831709501,
+      "seeds": [
+        8421,
+        17389
+      ],
+      "rowsSHA256": "07319aa480f5c447022ceb2dcd3bdc74940f18f5ebfed9b35171827ffec7e75f"
+    },
+    "test": {
+      "rows": 28,
+      "baseMatches": 25,
+      "corrections": 3,
+      "corrected": 2,
+      "retained": 25,
+      "baseNLL": 0.6885071689911072,
+      "candidateNLL": 0.597749233947518,
+      "seeds": [
+        29443
+      ],
+      "rowsSHA256": "2b1ed0b172db8c16e45346a1bb95cbfdb34a9673db1a1367914e074ab4bfecbc"
+    }
+  },
+  "archivedV3InputsRescored": [
+    {
+      "frame": 173916,
+      "signal": "red",
+      "image": "28b89eb576bf94d7632c7f36d95f295b29a144cbbf9f56da8af1296c0d88ef39",
+      "original": "yield",
+      "oldCreep": 0.1276407552257094,
+      "new": "yield",
+      "newCreep": 0.12757968647441012
+    },
+    {
+      "frame": 174900,
+      "signal": "green",
+      "image": "d08ef0b41f64e6f93f4a7f830db67bad63489d498ea4e41b6fc863df267cf216",
+      "original": "yield",
+      "oldCreep": 0.3752372362147731,
+      "new": "creep",
+      "newCreep": 0.6875161754610508
+    },
+    {
+      "frame": 175080,
+      "signal": "green",
+      "image": "ae0aeb57d918c3a230703c57d3e3ab6f3b0a19aa706fe04fa8d3998fc893dbbb",
+      "original": "yield",
+      "oldCreep": 0.47123871506858395,
+      "new": "creep",
+      "newCreep": 0.7783119467560218
+    },
+    {
+      "frame": 175260,
+      "signal": "green",
+      "image": "3b9df4a46bb7812d34d1f7c54ce15a22a96c75abc3cc028fa546a7d7eddd9a52",
+      "original": "yield",
+      "oldCreep": 0.48058093255906353,
+      "new": "creep",
+      "newCreep": 0.7867827317711917
+    },
+    {
+      "frame": 175440,
+      "signal": "green",
+      "image": "72b9ca3e9f283c6a31db6a3030c8a5b246e2dde7a97a869f0e71e19ed873c324",
+      "original": "yield",
+      "oldCreep": 0.47279596738708457,
+      "new": "creep",
+      "newCreep": 0.7809015917307666
+    },
+    {
+      "frame": 175620,
+      "signal": "green",
+      "image": "5f7221d381368042d3d983196275ac12dff19db07618b4f389d4cebb341ee263",
+      "original": "creep",
+      "oldCreep": 0.5885731934410009,
+      "new": "creep",
+      "newCreep": 0.8519343583532131
+    }
+  ],
+  "comparisonKeys": {
+    "sensor": [
+      "inputSHA256",
+      "samples"
+    ],
+    "options": [
+      "modelInput",
+      "modelQuery"
+    ],
+    "control": [
+      "command"
+    ]
+  },
+  "attempt1": {
+    "settings": {
+      "seed": 61583,
+      "routeIndex": 2,
+      "trafficDensity": "moderate",
+      "simulatorVersion": "0.13.147",
+      "controlHz": 5,
+      "instrumentHz": 60,
+      "detectorRevision": "78c368f74ce73ee28fc7a1be418a598c71b58b52",
+      "roadSurfaceRevision": "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048",
+      "episodeLimitSeconds": 4200
+    },
+    "drive": {
+      "policy": "head",
+      "revision": "327f42e836bbe245c5cc6d29a26e80a22911908329aa1552e885ade939056ba2",
+      "reason": "Less than 2 m traveled in 90 seconds",
+      "final": {
+        "seconds": 2780.6,
+        "odometerM": 11109.347,
+        "remainingM": 3337.987,
+        "belowOneMphSeconds": 797.6,
+        "modelCalls": 5534,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "Connecting ramp",
+        "atGoal": false
+      },
+      "peakMph": 39.92,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 13903,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 3575,
+        "slow_for_traffic": 289,
+        "approach_stop": 838,
+        "yield": 290,
+        "creep": 334,
+        "ease_right": 99,
+        "approach_crosswalk": 21,
+        "ease_left": 55,
+        "keep_right": 33
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 406
+        },
+        {
+          "authority": "model",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 21
+        },
+        {
+          "authority": "model",
+          "maneuver": "proceed",
+          "constraint": null,
+          "ticks": 13
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "pedestrian conflicts with the forward path",
+          "ticks": 4
+        }
+      ],
+      "memoryPeakBytes": 6563825392,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "349.550000",
+        "nb_frames": "6991",
+        "side_data_list": [
+          {}
+        ]
+      },
+      "resultSHA256": "e1ffcc89c2532cd4f3216e10a778f72f4d9d8db62737a278d66eb753e0dae030"
+    },
+    "initial": {
+      "actors": 98,
+      "cameraSHA256": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+      "startFrame": 0
+    },
+    "episodes": 1,
+    "authorityTicks": {
+      "model": 9978,
+      "guard": 3925
+    },
+    "signalsCrossed": {
+      "green": 33,
+      "amber": 1
+    },
+    "modelChoicesAtRecovery": {
+      "ramp unknown creep": 3,
+      "ramp red yield": 5,
+      "ramp green creep": 8
+    },
+    "firstExamples": {
+      "ramp unknown creep": {
+        "observationFrame": 140232,
+        "odometerM": 9451.17,
+        "confidence": 0.86615
+      },
+      "ramp red yield": {
+        "observationFrame": 142764,
+        "odometerM": 9503.17,
+        "confidence": 0.82871
+      },
+      "ramp green creep": {
+        "observationFrame": 143580,
+        "odometerM": 9503.2,
+        "confidence": 0.81095
+      }
+    },
+    "playbackSpeed": 8,
+    "endFrame": 166836,
+    "videoSHA256": "8b268552e4d5d4b5484cebaa9cab755b5e2f64d22b6bd49f57bc7be211747484"
+  },
+  "attempt2": {
+    "settings": {
+      "seed": 61583,
+      "routeIndex": 2,
+      "trafficDensity": "moderate",
+      "simulatorVersion": "0.13.148",
+      "controlHz": 5,
+      "instrumentHz": 60,
+      "detectorRevision": "78c368f74ce73ee28fc7a1be418a598c71b58b52",
+      "roadSurfaceRevision": "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048",
+      "episodeLimitSeconds": 4200
+    },
+    "drive": {
+      "policy": "head",
+      "revision": "327f42e836bbe245c5cc6d29a26e80a22911908329aa1552e885ade939056ba2",
+      "reason": "Nike entrance reached",
+      "final": {
+        "seconds": 3414.783,
+        "odometerM": 14427.712,
+        "remainingM": 0,
+        "belowOneMphSeconds": 928.2,
+        "modelCalls": 6895,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "SW Murray Boulevard",
+        "atGoal": true
+      },
+      "peakMph": 39.99,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 17074,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 4568,
+        "slow_for_traffic": 375,
+        "approach_stop": 940,
+        "yield": 365,
+        "creep": 381,
+        "ease_right": 112,
+        "approach_crosswalk": 22,
+        "ease_left": 85,
+        "keep_right": 34,
+        "approach_junction": 13
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "model",
+          "maneuver": "proceed",
+          "constraint": null,
+          "ticks": 213
+        },
+        {
+          "authority": "model",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 137
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "car conflicts with the forward path",
+          "ticks": 28
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 17
+        }
+      ],
+      "memoryPeakBytes": 6710020688,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "428.850000",
+        "nb_frames": "8577",
+        "side_data_list": [
+          {}
+        ]
+      },
+      "resultSHA256": "7c36ef98780ffe708baac65e640a557548ee3bd615aa87b09e7f25cba6468037"
+    },
+    "initial": {
+      "actors": 98,
+      "cameraSHA256": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+      "startFrame": 0
+    },
+    "episodes": 1,
+    "authorityTicks": {
+      "model": 12642,
+      "guard": 4432
+    },
+    "signalsCrossed": {
+      "green": 37,
+      "amber": 1
+    },
+    "modelChoicesAtRecovery": {
+      "ramp unknown creep": 3,
+      "ramp red yield": 5,
+      "ramp green creep": 8,
+      "checked turn proceed": 9,
+      "checked turn yield": 4
+    },
+    "firstExamples": {
+      "ramp unknown creep": {
+        "observationFrame": 140232,
+        "odometerM": 9451.17,
+        "confidence": 0.86615
+      },
+      "ramp red yield": {
+        "observationFrame": 142764,
+        "odometerM": 9503.17,
+        "confidence": 0.82871
+      },
+      "ramp green creep": {
+        "observationFrame": 143580,
+        "odometerM": 9503.2,
+        "confidence": 0.81095
+      },
+      "checked turn proceed": {
+        "observationFrame": 161940,
+        "odometerM": 11109.37,
+        "confidence": 0.53958
+      },
+      "checked turn yield": {
+        "observationFrame": 162108,
+        "odometerM": 11110.05,
+        "confidence": 0.52967
+      }
+    },
+    "playbackSpeed": 8,
+    "endFrame": 204887,
+    "videoSHA256": "6d84f469d58729201241301a8e7dea8c3a96b001acd8d3db4bcebd1bf985ba1f",
+    "firstDifferenceFromPreviousAttempt": {
+      "options": {
+        "observationFrame": 11676,
+        "odometerM": 688.02,
+        "old": "proceed",
+        "new": "proceed"
+      },
+      "control": {
+        "observationFrame": 161940,
+        "odometerM": 11109.37,
+        "old": "yield",
+        "new": "proceed"
+      },
+      "sensor": {
+        "observationFrame": 161952,
+        "odometerM": 11109.38,
+        "old": "yield",
+        "new": "yield"
+      }
+    }
+  }
+}

@@ -34,7 +34,13 @@ For external training, a browser worker advances only when its trainer submits a
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
 
-### What the Nike run demonstrated
+### Locally trained D1 on traffic seed 61583
+
+On version **0.13.148**, D1 with a locally trained maneuver head reached the Nike entrance in one continuous **14.43 km** drive. It took **56 min 54.8 s** in simulation with 98 traffic participants at departure, zero recorded ego contacts, zero red-light crossings and zero off-road time. The car entered the 10 m goal radius at 14.2 mph. The run ended there.
+
+The model, turn planner and NPC passing behavior all changed since the earlier four attempts on this seed. This is a result for the combined system on a route used for debugging. [Training, limits and reproduction](training/d1/README.md#v4-recovery-on-traffic-seed-61583) · [Audited results](docs/results/d1-original-harness/nike-recovery-61583.json)
+
+### Earlier D1 run on traffic seed 8421
 
 Simulator **0.13.139** (commit `8f4446c`) ran `LiquidAI/d1-2B-MLX-4bit` from frame zero through arrival in one uninterrupted episode. The default moderate traffic preset started with 98 traffic participants. The seed was `8421` and the selected itinerary was route index `2`.
 

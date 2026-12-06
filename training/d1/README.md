@@ -2,6 +2,38 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## V4 recovery on traffic seed 61583
+
+**The second V4 departure reached the Nike entrance.** The car traveled 14,427.71 m from Burnside Bridge on route 2 in 3,414.78 simulated seconds. The trip started with 98 traffic participants at moderate density. It stayed in a single episode from frame zero through physics tick 204,887. The goal requires the correct road segment and less than 10 m to the entrance. The car entered at 14.2 mph. Parking was outside the task.
+
+| Run on seed 61583 | Version | Odometer | Terminal event |
+| --- | --- | ---: | --- |
+| Previous best of four, local V3 | 0.13.146 | 9.506 km | Stalled at the ramp |
+| V4 with the NPC passing fix | 0.13.147 | 11.109 km | Stalled during the turn onto SW Walker Road |
+| Same V4 weights with the turn fix | 0.13.148 | 14.428 km | Nike entrance reached |
+
+The recorder verified all 17,074 camera and command intervals. D1 made 6,895 fresh choices. New and continued model choices accounted for 12,642 control intervals. The guard required a hold on the other 4,432. There were zero interventions, ego contacts, collisions, people hit, red crossings or off-road seconds. The signal log recorded 37 green crossings and one amber crossing. The audit covers recorded events. It cannot establish that every camera interpretation was correct.
+
+### What changed
+
+1. **Restart decisions.** The 4-bit D1 backbone stayed frozen. The local fit reused the 72 V3 examples from seeds 8421 and 17389. A separate output head learned from the 20 yield-or-creep decisions, including six measured corrections. It combines the D1 image representation with visible pavement, occlusion, gap and signal evidence when side visibility is limited below 1.5 mph. On the same archived green-light image at frame 174900, the probability of creeping rose from 37.5% to 68.8%. The red-light example still yielded. Validation stayed at 10/10 and the previously inspected seed 29443 stayed at 27/28.
+2. **Traffic.** NPCs now check for room to return before passing near a lane taper. The old traffic could trap the ego beside a vehicle trying to return through a narrowing gap. This fix changes how traffic evolves on the same seed.
+3. **Intersection clearance.** The windshield range caused a stationary opposing queue to block every forward action even though the car was turning away. During an already committed turn the planner checks an extended steering arc against a stationary vehicle reconstructed from multiple views. A clear arc can offer a 1 m/s turn. The ordinary stop-line, pedestrian, road and moving-object checks still apply. D1 chose to advance nine times and wait four times on these offers.
+
+The two V4 drives first issued different commands at frame 161940, at 11.109 km. Camera sheets and instrument samples matched through that observation. Some reconstructed model inputs differed earlier. Seed 61583 was used to diagnose failures and was excluded from weight fitting. This result measures the combined system on a development seed. It does not isolate the contribution of training or estimate an unseen-seed completion rate. No additional paid GPU credits were used.
+
+### Reproduce the local fit and drive
+
+Unpack the local archive `artifacts/d1-local-v4.zip` into `$RELEASE`. It includes the reviewed dataset, fitted head and evidence. Use the recorder Python environment described below. The drive command loads the bundled head. The last command optionally refits it to a separate directory.
+
+```sh
+node scripts/nike-commute/record.mjs "$OUTPUT.mp4" --checkpoint "$RELEASE/checkpoint" --seed 61583
+python training/d1/compare_commute.py "$OUTPUT.mp4"
+python training/d1/fit_maneuver_head.py "$RELEASE/dataset" "$NEW_CHECKPOINT" --restart
+```
+
+The [drive receipts](../../docs/results/d1-original-harness/nike-recovery-61583.json) include both V4 attempts, checkpoint and video hashes, and the replayed restart decisions. In the 8× movie, the ramp release is near 4:59, the turn near 5:37 and the entrance near 7:07.
+
 ## Local D1 maneuver head
 
 The local V3 archive at `artifacts/d1-local-v3.zip` contains `dataset/`, `checkpoint/` and the paired driving receipts under `evidence/`. The checkpoint is a small trained output layer for the pinned 4-bit D1. The normal recorder accepts its directory through `--checkpoint`. The default driver loads base D1. Run from the repository root with the cached model available.
