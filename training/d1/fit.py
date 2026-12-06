@@ -11,7 +11,7 @@ from pathlib import Path
 import torch
 from datasets import Dataset
 from PIL import Image
-from transformers import AutoModel, set_seed
+from transformers import AutoModel, TrainerCallback, set_seed
 
 from halo.configs.classification import ClassificationConfig
 from halo.distributed.parallelism_config import ParallelismConfig
@@ -51,6 +51,22 @@ def save(model, source, out):
             shutil.copyfile(p, out / p.name)
     model.save_pretrained(out, safe_serialization=True)
     shutil.copyfile(source / "config.json", out / "config.json")
+
+
+class MidpointCheckpoint(TrainerCallback):
+    """Keep a second candidate for physical evaluation within the same full fit."""
+
+    def __init__(self, source, output):
+        self.source = source
+        self.output = output
+        self.step = None
+
+    def on_step_end(self, args, state, control, model=None, **kwargs):
+        if (state.is_world_process_zero and state.max_steps > 1
+                and state.global_step == (state.max_steps + 1) // 2 and self.step is None):
+            save(model, self.source, self.output)
+            self.step = state.global_step
+        return control
 
 
 class Trainer(ClassificationTrainer):
@@ -120,6 +136,7 @@ def train(source, root, output, smoke):
         dataloader_num_workers=0,
     )
     dataset = Dataset.from_list([dict(index=i, text=r["state"]["task"], label=0) for i, r in enumerate(rows)])
+    midpoint = MidpointCheckpoint(source, output / "midpoint")
     trainer = Trainer(
         model=model,
         args=cfg,
@@ -128,6 +145,7 @@ def train(source, root, output, smoke):
         data_collator=lambda batch: {"index": [r["index"] for r in batch]},
         is_binary=False,
         parallelism_config=ParallelismConfig(),
+        callbacks=[] if smoke else [midpoint],
         root=root,
         rows=rows,
     )
@@ -139,6 +157,7 @@ def train(source, root, output, smoke):
         raise RuntimeError("Expected a finite loss and an observable model update")
     receipt = dict(
         steps=trainer.state.global_step,
+        midpointStep=midpoint.step,
         trainableParameters=trainable,
         loss=trained.training_loss,
         updatedParameter=name,
