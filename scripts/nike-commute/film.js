@@ -8,6 +8,7 @@ import {CAMERAS} from '/src/rig.js';
 import {install,ahead} from './driver.js';
 import {DT} from '/src/experiment-spec.js';
 import {vehicleSample} from '/src/vehicle-sensors.js';
+import {bodyGap,vehicleFootprint} from '/src/vehicle-contact.js';
 import {onboardItinerary} from '/src/onboard-itinerary.js';
 import {startModelRoute} from './route-start.js';
 import {commute} from './traffic.js';
@@ -146,19 +147,52 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
   }
   if(modelDrive){
     let lastReference;
-    const auditSignals=routeSignalCrossings(s);
-    function step(command){
+    let auditSignals=routeSignalCrossings(s);
+    function step(command,clearance=null){
       const crossings=[];
       s.command(command);
       for(let tick=0;tick<12&&!s.disabled&&!s.arrived;tick++){
         s.step(DT);
         auditSignals(crossings);
+        if(clearance){
+          for(const a of s.actors){
+            if(Math.abs(a.y-s.ego.y)>3 || Math.hypot(a.x-s.ego.x,a.z-s.ego.z)>16)continue;
+            const body=vehicleFootprint(a.kind)??{width:.55,length:.55};
+            const gap=bodyGap(s.ego,a,body);
+            const group=a.kind==='bike'||a.kind==='pedestrian'?'person':'vehicle';
+            if(gap<clearance[group].gapM){
+              clearance[group]={gapM:gap,id:a.id,kind:a.kind,frame:s.frame,speedMps:s.ego.speed};
+            }
+          }
+        }
         samples.push(vehicleSample(s.ego,before,DT));
       }
       return crossings;
     }
     return {
       observe,itinerary:onboardItinerary(trip.route,trip.start,net),
+      // Reuse the renderer across independent, operator-side branch evaluations.
+      resetTrial(options){
+        routeStartM=options.station;
+        trip=startModelRoute(s,options.seed,routeStartM);
+        s.setMode('agent');
+        auditSignals=routeSignalCrossings(s);
+        before.lateral=before.speed=0;
+        samples=[vehicleSample(s.ego,before,0)];
+        lastReference=null;
+        this.itinerary=onboardItinerary(trip.route,trip.start,net);
+        return this.itinerary;
+      },
+      trialStep(command){
+        const clearance={person:{gapM:99},vehicle:{gapM:99}};
+        const crossings=step(command,clearance);
+        const {info}=snapshot({command},null,false);
+        info.signalCrossings=crossings;
+        return {info,traffic:referenceGeometry(s,{trafficOnly:true}),clearance};
+      },
+      trialState(){
+        return {traffic:referenceGeometry(s,{trafficOnly:true}),samples,remainingM:s.remaining()};
+      },
       async end(policy,reason){
         const {info}=snapshot(policy,reason,false);
         renderMap(nav,s,'follow',null,{width:316,height:152});

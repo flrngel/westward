@@ -13,7 +13,7 @@ const ego=vehicleProfiles.ego;
 const eps=1e-8;
 
 // Signed separation along the four rectangle axes. Negative means overlap.
-function bodyGap(p,actor,body,normal,moving=ego){
+export function bodyGap(p,actor,body,normal,moving=ego){
   const ux=Math.sin(p.yaw),uz=Math.cos(p.yaw),vx=Math.sin(actor.yaw),vz=Math.cos(actor.yaw);
   const dx=actor.x-p.x,dz=actor.z-p.z,cos=Math.abs(ux*vx+uz*vz),sin=Math.abs(ux*vz-uz*vx);
   const l=moving.length/2,w=moving.width/2,h=body.length/2,b=body.width/2;
