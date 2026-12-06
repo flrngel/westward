@@ -2,9 +2,24 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
-## Reviewed maneuver dataset
+## Focused maneuver dataset
 
-Generate the hackathon dataset from the multi-seed episode corpus using the recorder Python environment. The resulting directory is a direct input to `local_fit.py`. Its `train` subdirectory is an input to `fit.py` and `modal_fit.py`.
+The local V2 archive is `artifacts/d1-driving-decisions-focused-v2.zip`. It contains camera-conditioned corrections with measured three-second comparisons and selected safety decisions. The [dataset card](FOCUSED_DATASET.md) describes the split, target distributions, sampling and limits. [Branch review](../../docs/results/d1-original-harness/decision-fork-review-v2.json) · [Export and frozen D1 checks](../../docs/results/d1-original-harness/focused-dataset-v2.json)
+
+Use the recorder Python environment with SciPy, the cached MLX D1 revision and the archived episode corpus. The review file binds each accepted comparison to the original measured file. A new capture needs a fresh review if the file changes. To collect comparisons, supply a JSONL file with one job per line containing the episode directory relative to the corpus, the decision frame and the alternative action. The review contains the exact jobs under `reviews[].job`. Use a local Vite server for the recorder.
+
+```sh
+python training/d1/branch_decisions.py "$URL" "$CORPUS" jobs.jsonl "$FORKS"
+python training/d1/focused_decisions.py "$CORPUS" "$FORKS" \
+  docs/results/d1-original-harness/decision-fork-review-v2.json "$DATASET"
+python training/d1/check_focus.py "$DATASET" frozen-check.json
+```
+
+The local trainer reads the dataset directory. The Halo entry points read only its `train` directory. Both consume the exported target distributions and sample weights. The frozen check uses the full training gradient at one layer. Its scope differs from a Halo fit with shuffled minibatches.
+
+## Historical V1 review
+
+The following commands reproduce the original candidate export and its earlier review.
 
 ```sh
 python training/d1/decision_dataset.py "$CORPUS" /path/to/d1-driving-decisions-sft-v1

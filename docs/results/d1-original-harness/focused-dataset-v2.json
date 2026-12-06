@@ -1,0 +1,187 @@
+{
+  "manifest": {
+    "schema": "westward.d1-focused.v2",
+    "corpus": "d1-nike-multiseed-0.13.143",
+    "validationRoads": [
+      [
+        3000,
+        4000
+      ],
+      [
+        7600,
+        8300
+      ],
+      [
+        9540,
+        9850
+      ],
+      [
+        12200,
+        12400
+      ]
+    ],
+    "testSeed": 29443,
+    "splits": {
+      "train": {
+        "rows": 34,
+        "corrected": 7,
+        "corrections": {
+          "creep": 4,
+          "approach_junction": 2,
+          "yield": 1
+        },
+        "labels": {
+          "slow_for_traffic": 5,
+          "creep": 4,
+          "yield": 12,
+          "approach_crosswalk": 3,
+          "proceed": 3,
+          "approach_junction": 4,
+          "approach_stop": 3
+        },
+        "scenarios": {
+          "closing_lead": 5,
+          "cautious_restart": 4,
+          "passing_rider_wait": 3,
+          "red_wait": 3,
+          "crosswalk_approach": 3,
+          "green_release": 3,
+          "junction_approach": 4,
+          "person_wait": 4,
+          "red_approach": 3,
+          "rider_clearance": 1,
+          "queue_wait": 1
+        },
+        "seeds": [
+          8421,
+          17389
+        ],
+        "rowsSHA256": "b60ee992698c056850c2359f5b34e076d58fa958df17c228529cc83107b62a2e",
+        "evidenceSHA256": "6791d7a7cd22efa5292caedf31fb0c83a39818e799af70474d8db8e7b485a4d3"
+      },
+      "validation": {
+        "rows": 10,
+        "corrected": 2,
+        "corrections": {
+          "creep": 2
+        },
+        "labels": {
+          "yield": 2,
+          "proceed": 2,
+          "creep": 2,
+          "slow_for_traffic": 2,
+          "approach_stop": 2
+        },
+        "scenarios": {
+          "person_wait": 2,
+          "green_release": 2,
+          "cautious_restart": 2,
+          "closing_lead": 2,
+          "red_approach": 2
+        },
+        "seeds": [
+          8421,
+          17389
+        ],
+        "rowsSHA256": "07319aa480f5c447022ceb2dcd3bdc74940f18f5ebfed9b35171827ffec7e75f",
+        "evidenceSHA256": "906dc34f2132b898c9ded043c9f917d750400ae518b491a5c17066173870593a"
+      },
+      "test": {
+        "rows": 28,
+        "corrected": 3,
+        "corrections": {
+          "creep": 2,
+          "approach_junction": 1
+        },
+        "labels": {
+          "slow_for_traffic": 5,
+          "yield": 7,
+          "approach_stop": 5,
+          "proceed": 5,
+          "approach_crosswalk": 2,
+          "creep": 2,
+          "approach_junction": 2
+        },
+        "scenarios": {
+          "closing_lead": 5,
+          "red_wait": 3,
+          "red_approach": 5,
+          "green_release": 5,
+          "crosswalk_approach": 2,
+          "person_wait": 4,
+          "cautious_restart": 2,
+          "junction_approach": 2
+        },
+        "seeds": [
+          29443
+        ],
+        "rowsSHA256": "2b1ed0b172db8c16e45346a1bb95cbfdb34a9673db1a1367914e074ab4bfecbc",
+        "evidenceSHA256": "bc6e99638b7f855d630149c7c3a60a1a58059977c10ae24fe2f674e2c210a555"
+      }
+    },
+    "lossBalance": {
+      "model": "LiquidAI/d1-2B-MLX-4bit",
+      "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+      "initialCorrectionShare": 0.5,
+      "correctionShare": 0.30459276735294116,
+      "minimumWeight": 0.15,
+      "maximumWeight": 2.38361688,
+      "bestCommonMargin": 0.02782766287348708,
+      "minimumRelativeLossDecrease": 0.01391383143674354
+    }
+  },
+  "archive": "artifacts/d1-driving-decisions-focused-v2.zip",
+  "archiveBytes": 18273617,
+  "archiveSHA256": "d10dc31a082459a0bcc9054dec25de6522f0bfdf5cb223c1f94dedb05ef1e86f",
+  "verifiedMembers": 82,
+  "uniqueImages": 72,
+  "model": "LiquidAI/d1-2B-MLX-4bit",
+  "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+  "minDevelopmentSeparationM": 94.53,
+  "frozenReadoutCheck": {
+    "train": {
+      "corrections": {
+        "count": 7,
+        "positive": 7,
+        "initialPositive": 6,
+        "meanLogProbabilitySlope": 0.018349890296811548
+      },
+      "retention": {
+        "count": 27,
+        "positive": 27,
+        "initialPositive": 13,
+        "meanLogProbabilitySlope": 0.009715943725701622
+      }
+    },
+    "validation": {
+      "corrections": {
+        "count": 2,
+        "positive": 1,
+        "initialPositive": 2,
+        "meanLogProbabilitySlope": 0.0025502999245571962
+      },
+      "retention": {
+        "count": 8,
+        "positive": 8,
+        "initialPositive": 5,
+        "meanLogProbabilitySlope": 0.01014911608791736
+      }
+    },
+    "test": {
+      "corrections": {
+        "count": 3,
+        "positive": 3,
+        "initialPositive": 3,
+        "meanLogProbabilitySlope": 0.01312065149067679
+      },
+      "retention": {
+        "count": 25,
+        "positive": 25,
+        "initialPositive": 14,
+        "meanLogProbabilitySlope": 0.008037358601641868
+      }
+    }
+  },
+  "gradientInterpretation": "Frozen hidden states and D1 final normalization. Directional derivatives only.",
+  "checkpointSaved": false
+}

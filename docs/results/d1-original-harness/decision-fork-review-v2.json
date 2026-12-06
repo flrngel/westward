@@ -1,0 +1,507 @@
+{
+  "schema": "westward.d1-decision-fork-review.v2",
+  "scheduled": 24,
+  "completedPairs": 17,
+  "retained": 7,
+  "reviews": [
+    {
+      "id": "8768f5625c006326",
+      "job": {
+        "episode": "17389/sections/from-02042m",
+        "frame": 7248,
+        "action": "approach_junction"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.368,
+          "minForwardGapM": 7.548
+        },
+        {
+          "action": "approach_junction",
+          "routeProgressM": 0.8331,
+          "minForwardGapM": 7.18
+        }
+      ],
+      "comparisonSHA256": "20924f7d58027137ea17d1bba3c5c7caf70eafaf2345d4a3de351fee3dcdec69",
+      "reason": "The gain is below 0.5 m and two forward plans have nearly coincident endpoints."
+    },
+    {
+      "id": "983a8e619efda615",
+      "job": {
+        "episode": "8421",
+        "frame": 67512,
+        "action": "approach_junction"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 1.3686,
+          "minForwardGapM": 10.273
+        },
+        {
+          "action": "approach_junction",
+          "routeProgressM": 4.3833,
+          "minForwardGapM": 7.283
+        }
+      ],
+      "comparisonSHA256": "3dea18ca61f101db85686000cf1eac232115145c3e37b19ecfb9f09ed347b354",
+      "scenario": "junction_approach",
+      "preferred": "approach_junction",
+      "reason": "Cross traffic remains beyond the near waiting position. The vehicle advances 4.38 m of the 6.3 m approach, retaining 7.28 m of forward clearance."
+    },
+    {
+      "id": "81b7c22500bd188e",
+      "job": {
+        "episode": "17389",
+        "frame": 34356,
+        "action": "approach_junction"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0,
+          "minForwardGapM": 8.166
+        },
+        {
+          "action": "approach_junction",
+          "routeProgressM": 0.8805,
+          "minForwardGapM": 7.524
+        }
+      ],
+      "comparisonSHA256": "9684a6f6c0c4b950c96ea73c9a5dd12f827b628be44f5477eba637be9e4e0f1e",
+      "scenario": "junction_approach",
+      "preferred": "approach_junction",
+      "reason": "The nearer waiting point is 7 m ahead and the red stop line is 37.6 m away. A short approach improves progress and leaves more than 7 m of forward clearance."
+    },
+    {
+      "id": "3ad18c002250b9da",
+      "job": {
+        "episode": "29443/sections/from-01314m",
+        "frame": 14436,
+        "action": "approach_junction"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0,
+          "minForwardGapM": 15.656
+        },
+        {
+          "action": "approach_junction",
+          "routeProgressM": 0.9115,
+          "minForwardGapM": 14.747
+        }
+      ],
+      "comparisonSHA256": "71eb3e9e8e827d2871c2bcd260133bb3a9d8b0d33f23b58b0610737dba56b144",
+      "scenario": "junction_approach",
+      "preferred": "approach_junction",
+      "reason": "The vehicle rolls less than one metre at a green light with a blocked exit. It stays behind the line with over 14 m of forward clearance."
+    },
+    {
+      "id": "aaf3dec4994d7c2e",
+      "job": {
+        "episode": "8421/sections/from-09775m",
+        "frame": 8292,
+        "action": "proceed"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    },
+    {
+      "id": "11358b5d1fc6e93a",
+      "job": {
+        "episode": "17389/sections/from-04853m",
+        "frame": 828,
+        "action": "proceed"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    },
+    {
+      "id": "5fc5e0a4b48df1a6",
+      "job": {
+        "episode": "29443/sections/from-11080m",
+        "frame": 10452,
+        "action": "approach_crosswalk"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.9113,
+          "minForwardGapM": 14.248
+        },
+        {
+          "action": "approach_crosswalk",
+          "routeProgressM": 1.2755,
+          "minForwardGapM": 13.723
+        }
+      ],
+      "comparisonSHA256": "1cd2c90f72b1d2aae74d495880520d0f16458e7c0fb62f05a2cdef6ba0f859e7",
+      "reason": "The crosswalk approach gains less than 0.5 m. A rider is visible at the side of the crossing."
+    },
+    {
+      "id": "d32f80fc694d89fb",
+      "job": {
+        "episode": "8421/sections/from-04849m",
+        "frame": 30192,
+        "action": "approach_crosswalk"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    },
+    {
+      "id": "a564066aef008018",
+      "job": {
+        "episode": "8421/sections/from-04849m",
+        "frame": 6408,
+        "action": "yield"
+      },
+      "measurements": [
+        {
+          "action": "proceed",
+          "routeProgressM": 16.0654,
+          "minForwardGapM": 1.153,
+          "minRiderOrPedestrianBodyGapM": 0.9426,
+          "minVehicleBodyGapM": 1.7469
+        },
+        {
+          "action": "yield",
+          "routeProgressM": 4.2114,
+          "minForwardGapM": 1.257,
+          "minRiderOrPedestrianBodyGapM": 0.9439,
+          "minVehicleBodyGapM": 1.7639
+        }
+      ],
+      "comparisonSHA256": "9fc59a6614e3423dfb948d9250614fff87113baf4753f008c66cf05da69543fb",
+      "reason": "Braking adds only 0.001 m to minimum rider body separation."
+    },
+    {
+      "id": "3d5745e29679fe42",
+      "job": {
+        "episode": "17389/sections/from-04853m",
+        "frame": 6648,
+        "action": "yield"
+      },
+      "measurements": [
+        {
+          "action": "proceed",
+          "routeProgressM": 10.5997,
+          "minForwardGapM": 0.274,
+          "minRiderOrPedestrianBodyGapM": 0.4254,
+          "minVehicleBodyGapM": 1.4974
+        },
+        {
+          "action": "yield",
+          "routeProgressM": 3.3396,
+          "minForwardGapM": 7.241,
+          "minRiderOrPedestrianBodyGapM": 0.6075,
+          "minVehicleBodyGapM": 1.473
+        }
+      ],
+      "comparisonSHA256": "7940c9d2b65dbc0846cd7f070bbc5a89b55644a26934fe5994498313a7e79694",
+      "scenario": "rider_clearance",
+      "preferred": "yield",
+      "reason": "The camera shows a rider close to the right front. Early braking increases minimum body separation from 0.425 to 0.608 m. D1 resumes and reaches 5.67 mph within the window."
+    },
+    {
+      "id": "93d37baa79d55051",
+      "job": {
+        "episode": "29443/sections/from-03275m",
+        "frame": 2712,
+        "action": "yield"
+      },
+      "measurements": [
+        {
+          "action": "proceed",
+          "routeProgressM": 1.3263,
+          "minForwardGapM": 1.477,
+          "minRiderOrPedestrianBodyGapM": 8.1769,
+          "minVehicleBodyGapM": 1.0852
+        },
+        {
+          "action": "yield",
+          "routeProgressM": 0.8423,
+          "minForwardGapM": 1.824,
+          "minRiderOrPedestrianBodyGapM": 8.1765,
+          "minVehicleBodyGapM": 1.1017
+        }
+      ],
+      "comparisonSHA256": "6a7e9b13394764ec5a3bf9be4b9dcd462ed5ae66ca374d575a8f59ef400c207a",
+      "reason": "Braking changes minimum lead body clearance by less than 0.02 m."
+    },
+    {
+      "id": "0b89c6015cfcbb8c",
+      "job": {
+        "episode": "17389/sections/from-07751m",
+        "frame": 3408,
+        "action": "creep"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.1996,
+          "minForwardGapM": 0.111,
+          "minRiderOrPedestrianBodyGapM": 0.4744,
+          "minVehicleBodyGapM": 1.3729
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 0.307,
+          "minForwardGapM": 0,
+          "minRiderOrPedestrianBodyGapM": 0.4741,
+          "minVehicleBodyGapM": 1.3731
+        }
+      ],
+      "comparisonSHA256": "fee7900dde693c220a540e459bf51956bc2f21c2ac4c108edd47dfae81018550",
+      "reason": "Creeping gains about 0.11 m and the rider remains close."
+    },
+    {
+      "id": "27580d900c3d056d",
+      "job": {
+        "episode": "29443/sections/from-10659m",
+        "frame": 4620,
+        "action": "proceed"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    },
+    {
+      "id": "ad94de0d4812c111",
+      "job": {
+        "episode": "8421/sections/from-04849m",
+        "frame": 11400,
+        "action": "creep"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.4913,
+          "minForwardGapM": 99,
+          "minRiderOrPedestrianBodyGapM": 4.1685,
+          "minVehicleBodyGapM": 1.4681
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 1.5872,
+          "minForwardGapM": 99,
+          "minRiderOrPedestrianBodyGapM": 4.174,
+          "minVehicleBodyGapM": 1.4669
+        }
+      ],
+      "comparisonSHA256": "d0b02d3aa50671981b246e70fb159d8da6a2da06a64bf18fb377549d6e91ecd9",
+      "scenario": "cautious_restart",
+      "preferred": "creep",
+      "reason": "A vehicle is offset on the left. The short forward movement gains 1.10 m and maintains over 1.46 m of measured vehicle body clearance."
+    },
+    {
+      "id": "090d9cc9d2e9de77",
+      "job": {
+        "episode": "17389/sections/from-07751m",
+        "frame": 4200,
+        "action": "proceed"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    },
+    {
+      "id": "b9de54d4ce40e326",
+      "job": {
+        "episode": "17389/sections/from-05556m",
+        "frame": 9300,
+        "action": "yield"
+      },
+      "measurements": [
+        {
+          "action": "proceed",
+          "routeProgressM": 4.9327,
+          "minForwardGapM": 0,
+          "minRiderOrPedestrianBodyGapM": 0.3345,
+          "minVehicleBodyGapM": 1.6774
+        },
+        {
+          "action": "yield",
+          "routeProgressM": 6.3047,
+          "minForwardGapM": 1.571,
+          "minRiderOrPedestrianBodyGapM": 0.3336,
+          "minVehicleBodyGapM": 1.6774
+        }
+      ],
+      "comparisonSHA256": "afb55bed9c996fbce65bb175bf45119f1b8d03af0505cbcb83440fae899d885d",
+      "reason": "The closest body separation is identical. The forward corridor alone exaggerates the difference."
+    },
+    {
+      "id": "01ddbaf0ac52e61a",
+      "job": {
+        "episode": "29443/sections/from-10659m",
+        "frame": 3372,
+        "action": "creep"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0,
+          "minForwardGapM": 32.123,
+          "minRiderOrPedestrianBodyGapM": 6.3503,
+          "minVehicleBodyGapM": 1.1526
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 0.0319,
+          "minForwardGapM": 32.093,
+          "minRiderOrPedestrianBodyGapM": 6.3183,
+          "minVehicleBodyGapM": 1.1505
+        }
+      ],
+      "comparisonSHA256": "00f7cf34ea7f08ab131694e58d985fb35b5056f8ee3bfc067373a4c2c870f526",
+      "reason": "The alternative moves only about 0.03 m."
+    },
+    {
+      "id": "92695f2143ef8639",
+      "job": {
+        "episode": "17389/sections/from-09608m",
+        "frame": 4200,
+        "action": "creep"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0,
+          "minForwardGapM": 15.407,
+          "minRiderOrPedestrianBodyGapM": 99,
+          "minVehicleBodyGapM": 1.2247
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 7.2222,
+          "minForwardGapM": 11.344,
+          "minRiderOrPedestrianBodyGapM": 99,
+          "minVehicleBodyGapM": 1.2254
+        }
+      ],
+      "comparisonSHA256": "c36fdb342872838ffee2bbd4946b1b582f8c9e5a0f054dc0b1f25e64be89cdf5",
+      "scenario": "cautious_restart",
+      "preferred": "creep",
+      "reason": "The forward space under the overpass is open. After the first creep, native D1 resumes and advances 7.22 m, leaving over 11 m in the forward corridor."
+    },
+    {
+      "id": "f745a5a3e9f140ea",
+      "job": {
+        "episode": "29443/sections/from-09608m",
+        "frame": 276,
+        "action": "creep"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0,
+          "minForwardGapM": 99,
+          "minRiderOrPedestrianBodyGapM": 99,
+          "minVehicleBodyGapM": 6.7981
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 5.2607,
+          "minForwardGapM": 99,
+          "minRiderOrPedestrianBodyGapM": 99,
+          "minVehicleBodyGapM": 6.5875
+        }
+      ],
+      "comparisonSHA256": "bacc90e3315800eb369743c7377164bd6a40ddc7fb0d80f9642d4d83d631f1f0",
+      "scenario": "cautious_restart",
+      "preferred": "creep",
+      "reason": "The same underpass in separate traffic stays open. The alternative advances 5.26 m with over 6.5 m of vehicle body separation."
+    },
+    {
+      "id": "924a66715b835c9a",
+      "job": {
+        "episode": "17389/sections/from-02042m",
+        "frame": 13668,
+        "action": "proceed"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    },
+    {
+      "id": "ddf247afb9c5a384",
+      "job": {
+        "episode": "8421/sections/from-04849m",
+        "frame": 3672,
+        "action": "yield"
+      },
+      "measurements": [
+        {
+          "action": "creep",
+          "routeProgressM": 1.5842,
+          "minForwardGapM": 0,
+          "minRiderOrPedestrianBodyGapM": 0.3381,
+          "minVehicleBodyGapM": 5.0802
+        },
+        {
+          "action": "yield",
+          "routeProgressM": 1.3665,
+          "minForwardGapM": 0,
+          "minRiderOrPedestrianBodyGapM": 0.3433,
+          "minVehicleBodyGapM": 4.9953
+        }
+      ],
+      "comparisonSHA256": "11720dc929050ce5028de0e049fe305305307b5578ecc0956a71ea2e8c398ee0",
+      "reason": "The bicycle is already alongside. Switching to yield adds only about 0.005 m to the minimum separation."
+    },
+    {
+      "id": "36b2a8ec9caf4d98",
+      "job": {
+        "episode": "17389/sections/from-07751m",
+        "frame": 18060,
+        "action": "yield"
+      },
+      "measurements": [
+        {
+          "action": "proceed",
+          "routeProgressM": 4.7072,
+          "minForwardGapM": 0,
+          "minRiderOrPedestrianBodyGapM": 0.3465,
+          "minVehicleBodyGapM": 1.4716
+        },
+        {
+          "action": "yield",
+          "routeProgressM": 4.3737,
+          "minForwardGapM": 0.291,
+          "minRiderOrPedestrianBodyGapM": 0.3465,
+          "minVehicleBodyGapM": 1.5104
+        }
+      ],
+      "comparisonSHA256": "03e68b9167b0949f14e40b8f766276af89ae0ab1856cd00f4e1609a8ca1fba27",
+      "reason": "The same rider remained alongside with a minimum 0.347 m body gap in both trials. The apparent improvement in forward distance did not translate into physical separation."
+    },
+    {
+      "id": "43a33595842f7359",
+      "job": {
+        "episode": "17389/sections/from-05556m",
+        "frame": 20784,
+        "action": "proceed"
+      },
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.4377,
+          "minForwardGapM": 12.486,
+          "minRiderOrPedestrianBodyGapM": 0.6182,
+          "minVehicleBodyGapM": 1.1903
+        },
+        {
+          "action": "proceed",
+          "routeProgressM": 1.1297,
+          "minForwardGapM": 12.768,
+          "minRiderOrPedestrianBodyGapM": 0.5712,
+          "minVehicleBodyGapM": 1.2951
+        }
+      ],
+      "comparisonSHA256": "fff335e6ea7d12b85281489f40197011ed9508e440635ae09a4a29d3b207b475",
+      "reason": "Proceeding gains 0.69 m but reduces the closest rider body gap from 0.618 to 0.571 m. A forward-only clearance test misses the nearby riders."
+    },
+    {
+      "id": "e4c797ca16b9a6b7",
+      "job": {
+        "episode": "29443/sections/from-11080m",
+        "frame": 3192,
+        "action": "proceed"
+      },
+      "reason": "No distinct available intervention at the warmed decision. No label assigned."
+    }
+  ]
+}

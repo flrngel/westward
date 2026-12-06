@@ -78,11 +78,13 @@ class Trainer(ClassificationTrainer):
     def compute_loss(self, model, inputs, return_outputs=False, **kwargs):
         row = self.rows[inputs["index"][0]]
         names, logits = scores(model, self.root, row)
-        soft = logits.new_tensor([row["teacherDistribution"][k] for k in names])
-        # Keep part of the original distribution when two feasible paths are close.
-        anchor = row.get("teacherMix", 0.0 if row["source"] == "binding_constraint" else 0.65)
-        target = soft * anchor
-        target[names.index(row["label"])] += 1 - anchor
+        if "targetDistribution" in row:
+            target = logits.new_tensor([row["targetDistribution"][k] for k in names])
+        else:
+            soft = logits.new_tensor([row["teacherDistribution"][k] for k in names])
+            anchor = row.get("teacherMix", 0.0 if row["source"] == "binding_constraint" else 0.65)
+            target = soft * anchor
+            target[names.index(row["label"])] += 1 - anchor
         loss = -(target * logits.log_softmax(0)).sum() * row.get("sampleWeight", 1.0)
         return (loss, {"logits": logits}) if return_outputs else loss
 

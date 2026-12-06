@@ -89,6 +89,8 @@ def features(model, directory, samples):
         if tokens not in embeddings:
             embeddings[tokens] = np.array(embed(mx.array(tokens))).astype(np.float32)
         names = list(q.criteria)
+        target = row.get("targetDistribution", row["teacherDistribution"])
+        mix = row.get("teacherMix", 0.0 if row["source"] == "binding_constraint" else 0.65)
         output.append(
             (
                 vector.astype(np.float32),
@@ -96,8 +98,8 @@ def features(model, directory, samples):
                 forms,
                 engine.calibration.temperature(q) if engine.calibration else 1.0,
                 names.index(row["label"]),
-                np.array([row["teacherDistribution"][n] for n in names], dtype=np.float32),
-                row.get("teacherMix", 0.0 if row["source"] == "binding_constraint" else 0.65),
+                np.array([target[n] for n in names], dtype=np.float32),
+                1.0 if "targetDistribution" in row else mix,
                 next(iter(row["query"])),
                 row["teacher"] != row["label"],
                 row["label"],
@@ -107,9 +109,9 @@ def features(model, directory, samples):
     return output
 
 
-def loss_gradient(example, gain):
+def loss_gradient(example, gain, *, native_scores=None):
     h, embeddings, forms, temperature, target, teacher, anchor, _, _, _, weight = example
-    values = (embeddings @ (h * gain))[forms]
+    values = (embeddings @ (h * gain))[forms] if native_scores is None else native_scores
     winners = forms[np.arange(len(forms)), np.argmax(values, axis=1)]
     logits = values.max(axis=1) / temperature
     probs = np.exp(logits - logits.max())
