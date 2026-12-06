@@ -1,0 +1,683 @@
+{
+  "result": "GO for local low-speed restarts in the tested corridor",
+  "scope": "Two time-limited drives on overlapping route sections with new traffic seeds. Development labels were inspected previously. No uninterrupted Nike arrival, general safety, STOP-sign result or full-weight SFT improvement is established.",
+  "cost": "Local MLX only. Zero paid credits.",
+  "source": {
+    "training": "eb86dd8",
+    "simulation": "08be668",
+    "evaluation": "0e041d5"
+  },
+  "archive": {
+    "path": "artifacts/d1-local-v3.zip",
+    "sha256": "de38c7394c43efd2f571dff0b3a044608dcdc80318c1166f0c14344387221446",
+    "bytes": 28187760,
+    "verifiedDistinctImages": 110
+  },
+  "combined": {
+    "base": {
+      "routeProgressM": 293.9044,
+      "slowSeconds": 46.6,
+      "modelCalls": 148
+    },
+    "candidate": {
+      "routeProgressM": 406.1603,
+      "slowSeconds": 7.2,
+      "modelCalls": 235
+    },
+    "progressGainPercent": 38.19
+  },
+  "checks": {
+    "unchangedCorrectDecisions": 33,
+    "fixedDevelopmentErrors": 4,
+    "remainingDevelopmentErrors": 1,
+    "missedJunctionM": 1740.24,
+    "matchedPrefixThroughFirstChange": true,
+    "warning": "Seed 51047 minimum estimated time to contact fell from 2.09 s to 0.28 s. Minimum evaluator vehicle clearance rose from 0.145 m to 1.006 m. Estimates and physical minima may refer to different times."
+  },
+  "excludedTrial": {
+    "seed": 51047,
+    "station": 9608,
+    "seconds": 45,
+    "simulatorVersion": "0.13.145",
+    "candidateCollisions": 1,
+    "reason": "Different initial rendered inputs. Impact cause unconfirmed. Both scored pairs used independent fresh pages and the shared corrected road profile."
+  },
+  "roadCheck": {
+    "crossing": "Southwest Park Way above OR 217",
+    "estimatedSeparationM": 5.28,
+    "previousSeparationM": 1.84,
+    "archivedCollisionSeeds": [
+      8421,
+      29443
+    ],
+    "replayedCollisions": 0
+  },
+  "crossing": {
+    "seed": 29443,
+    "stationM": 6486.53,
+    "frame": 45876,
+    "startSHA256": "18ccd6102aeaa6c48d39a8072bd7b03c1d26cf6a4c976c614134004560ffad2a",
+    "imageSHA256": "10f18084e55a0fc3a372e473f6a4677885fce2dead3f850a354f42962a3d2095",
+    "checkpointSHA256": "a4890ebb04806f8185bffd69d828fad444d8f98e9dd15a8cc4a0853ef734dae8",
+    "method": "Replay historical applied controls. Both arms use the exact archived D1 query, camera and state for the initial decision with verified live feasible paths. Common three-second tracker warm start. Live D1 and newly rendered sensors for subsequent controls.",
+    "base": {
+      "action": "yield",
+      "outcome": {
+        "startFrame": 45876,
+        "endFrame": 46056,
+        "controls": 15,
+        "slowSeconds": 2.1999999999999997,
+        "redCrossings": 0,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "offRoadSeconds": 0.0,
+        "distanceM": 0.9341714777951893,
+        "routeProgressM": 0.9238988847337168,
+        "remainingMAtEnd": 7966.895897017336,
+        "disabled": false,
+        "minimumObservedGapM": 6.36,
+        "minimumObservedTtcS": 7.02,
+        "peakAbsAccelerationMps2": 3.22,
+        "complete": true
+      },
+      "closestRider": {
+        "gapM": 0.2961829069681631,
+        "id": "npc-1332",
+        "kind": "bike",
+        "frame": 45883,
+        "speedMps": 0.7069606952089504
+      }
+    },
+    "candidate": {
+      "action": "yield",
+      "outcome": {
+        "startFrame": 45876,
+        "endFrame": 46056,
+        "controls": 15,
+        "slowSeconds": 2.1999999999999997,
+        "redCrossings": 0,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "offRoadSeconds": 0.0,
+        "distanceM": 0.9341714777951893,
+        "routeProgressM": 0.9238988847337168,
+        "remainingMAtEnd": 7966.895897017336,
+        "disabled": false,
+        "minimumObservedGapM": 6.36,
+        "minimumObservedTtcS": 7.02,
+        "peakAbsAccelerationMps2": 3.22,
+        "complete": true
+      },
+      "closestRider": {
+        "gapM": 0.2961829069681631,
+        "id": "npc-1332",
+        "kind": "bike",
+        "frame": 45883,
+        "speedMps": 0.7069606952089504
+      }
+    },
+    "sameControls": 15,
+    "receiptSHA256": "651e44b08a01900578567fed9c6c8a9f208186a55b10ab1f82706c21173dda82"
+  },
+  "fit": {
+    "model": "LiquidAI/d1-2B-MLX-4bit",
+    "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+    "checkpointSHA256": "a4890ebb04806f8185bffd69d828fad444d8f98e9dd15a8cc4a0853ef734dae8",
+    "menus": [
+      {
+        "actions": [
+          "yield",
+          "creep"
+        ],
+        "count": 20,
+        "corrections": 6,
+        "steps": 25,
+        "initialObjective": 13.16472744913432,
+        "objective": 8.736139392113191
+      },
+      {
+        "actions": [
+          "yield",
+          "proceed",
+          "creep"
+        ],
+        "count": 16,
+        "corrections": 1,
+        "steps": 13,
+        "initialObjective": 12.320465673524392,
+        "objective": 9.857091744666251
+      },
+      {
+        "actions": [
+          "yield",
+          "approach_junction",
+          "creep"
+        ],
+        "count": 3,
+        "corrections": 1,
+        "steps": 9,
+        "initialObjective": 4.095100295973207,
+        "objective": 2.458384111029599
+      },
+      {
+        "actions": [
+          "yield",
+          "approach_junction"
+        ],
+        "count": 1,
+        "corrections": 1,
+        "steps": 5,
+        "initialObjective": 0.7831037318285199,
+        "objective": 0.3927057105666826
+      },
+      {
+        "actions": [
+          "yield",
+          "proceed"
+        ],
+        "count": 14,
+        "corrections": 1,
+        "steps": 15,
+        "initialObjective": 7.461448310139715,
+        "objective": 5.554454982659826
+      }
+    ],
+    "dataset": {
+      "schema": "westward.d1-contrast.v3",
+      "corpus": "d1-nike-multiseed-0.13.143",
+      "validationRoads": [
+        [
+          3000,
+          4000
+        ],
+        [
+          7600,
+          8300
+        ],
+        [
+          9540,
+          9850
+        ],
+        [
+          12200,
+          12400
+        ]
+      ],
+      "testSeed": 29443,
+      "splits": {
+        "train": {
+          "rows": 72,
+          "corrected": 10,
+          "corrections": {
+            "creep": 7,
+            "approach_junction": 2,
+            "yield": 1
+          },
+          "labels": {
+            "slow_for_traffic": 5,
+            "creep": 14,
+            "yield": 16,
+            "approach_crosswalk": 3,
+            "proceed": 27,
+            "approach_junction": 4,
+            "approach_stop": 3
+          },
+          "scenarios": {
+            "closing_lead": 5,
+            "cautious_restart": 7,
+            "passing_rider_wait": 3,
+            "red_wait": 3,
+            "crosswalk_approach": 3,
+            "green_release": 3,
+            "junction_approach": 4,
+            "person_wait": 4,
+            "red_approach": 3,
+            "rider_clearance": 1,
+            "queue_wait": 1,
+            "nearby_clear_path": 24,
+            "close_person_hold": 4,
+            "clear_departure": 7
+          },
+          "seeds": [
+            8421,
+            17389
+          ],
+          "rowsSHA256": "0a854df1c99cdaf7493fc13b47508dc060eb64bca6090778646327bd4a31d4a5",
+          "evidenceSHA256": "42172486089009d346d052ce63d4b866c9ea72b937c1be8835f66c2599818010"
+        },
+        "validation": {
+          "rows": 10,
+          "corrected": 2,
+          "corrections": {
+            "creep": 2
+          },
+          "labels": {
+            "yield": 2,
+            "proceed": 2,
+            "creep": 2,
+            "slow_for_traffic": 2,
+            "approach_stop": 2
+          },
+          "scenarios": {
+            "person_wait": 2,
+            "green_release": 2,
+            "cautious_restart": 2,
+            "closing_lead": 2,
+            "red_approach": 2
+          },
+          "seeds": [
+            8421,
+            17389
+          ],
+          "rowsSHA256": "07319aa480f5c447022ceb2dcd3bdc74940f18f5ebfed9b35171827ffec7e75f",
+          "evidenceSHA256": "906dc34f2132b898c9ded043c9f917d750400ae518b491a5c17066173870593a"
+        },
+        "test": {
+          "rows": 28,
+          "corrected": 3,
+          "corrections": {
+            "creep": 2,
+            "approach_junction": 1
+          },
+          "labels": {
+            "slow_for_traffic": 5,
+            "yield": 7,
+            "approach_stop": 5,
+            "proceed": 5,
+            "approach_crosswalk": 2,
+            "creep": 2,
+            "approach_junction": 2
+          },
+          "scenarios": {
+            "closing_lead": 5,
+            "red_wait": 3,
+            "red_approach": 5,
+            "green_release": 5,
+            "crosswalk_approach": 2,
+            "person_wait": 4,
+            "cautious_restart": 2,
+            "junction_approach": 2
+          },
+          "seeds": [
+            29443
+          ],
+          "rowsSHA256": "2b1ed0b172db8c16e45346a1bb95cbfdb34a9673db1a1367914e074ab4bfecbc",
+          "evidenceSHA256": "bc6e99638b7f855d630149c7c3a60a1a58059977c10ae24fe2f674e2c210a555"
+        }
+      },
+      "sourceTrainSHA256": "b60ee992698c056850c2359f5b34e076d58fa958df17c228529cc83107b62a2e"
+    },
+    "separationM": 94.53,
+    "scores": {
+      "train": {
+        "rows": 72,
+        "baseMatches": 62,
+        "corrections": 10,
+        "corrected": 10,
+        "retained": 62,
+        "baseNLL": 0.6507316084556272,
+        "candidateNLL": 0.3265082999248613,
+        "changes": [
+          {
+            "case": "0b0b6142050a14e62cc5c7813c7f20e4c7d77c54a155be73d9df9ad088b0c05a",
+            "scenario": "cautious_restart",
+            "stationM": 5661.63,
+            "seed": 8421,
+            "frame": 11400,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.3991736194017482,
+            "after": 0.8492052477284548
+          },
+          {
+            "case": "593cd068180a465c2ed5719d9923b26b7ae6bf3ccd4849d2b57046561a7f1098",
+            "scenario": "cautious_restart",
+            "stationM": 5017.82,
+            "seed": 8421,
+            "frame": 2136,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4883189957953334,
+            "after": 0.8723440800369148
+          },
+          {
+            "case": "867f955270c6d3eac1b9afd240605a87f1e8f3713bc39d7cfad5bb1de89b70fb",
+            "scenario": "cautious_restart",
+            "stationM": 9458.47,
+            "seed": 17389,
+            "frame": 1620,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4766507352326408,
+            "after": 0.8783102958454586
+          },
+          {
+            "case": "9186b41b60868988b4cc4b1567804fc5fdb11813bc89d3b7a0732dbcc988b1ae",
+            "scenario": "junction_approach",
+            "stationM": 2029.23,
+            "seed": 17389,
+            "frame": 34356,
+            "target": "approach_junction",
+            "base": "yield",
+            "selected": "approach_junction",
+            "before": 0.087896708590992,
+            "after": 0.6331110661518791
+          },
+          {
+            "case": "a8e4ee341d0c91b3f6cca305e8112d75f7ec794bd41b6faf2e13f7e96af95104",
+            "scenario": "junction_approach",
+            "stationM": 4878.9,
+            "seed": 8421,
+            "frame": 67512,
+            "target": "approach_junction",
+            "base": "yield",
+            "selected": "approach_junction",
+            "before": 0.44617490007642935,
+            "after": 0.8501893676816263
+          },
+          {
+            "case": "bdf01d550e5809f71732981e27f2276ba8614b17fbb52856c22ac1cef3b9f762",
+            "scenario": "cautious_restart",
+            "stationM": 9453.45,
+            "seed": 8421,
+            "frame": 4176,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.47373715018175894,
+            "after": 0.8864570582800142
+          },
+          {
+            "case": "e5b0ea94ec49c4514dd1cb6d8cad8e872721a7cf7dd550595b491e9f0e21337a",
+            "scenario": "rider_clearance",
+            "stationM": 5075.85,
+            "seed": 17389,
+            "frame": 6648,
+            "target": "yield",
+            "base": "proceed",
+            "selected": "yield",
+            "before": 0.2555920862805662,
+            "after": 0.7875795803620708
+          },
+          {
+            "case": "d257d618b673220661aa3281fd8228d87f78f5df14ad09cdc235c029ba9a43a2",
+            "scenario": "cautious_restart",
+            "stationM": 8624.12,
+            "seed": 17389,
+            "frame": 18720,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4985396129027892,
+            "after": 0.8732354767877981
+          },
+          {
+            "case": "95ab3448b128022ce5445e4f014dd77f6fc9ad878f524e948a464e9a0d7d2850",
+            "scenario": "cautious_restart",
+            "stationM": 14020.16,
+            "seed": 8421,
+            "frame": 35436,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.2835411948821458,
+            "after": 0.5419357602788728
+          },
+          {
+            "case": "7719712c5f75def0013041385b06fad64b7cd95bf39dbed39c633d8306ffbda7",
+            "scenario": "cautious_restart",
+            "stationM": 4637.46,
+            "seed": 17389,
+            "frame": 34140,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4432898123472873,
+            "after": 0.8754178166021445
+          }
+        ]
+      },
+      "validation": {
+        "rows": 10,
+        "baseMatches": 8,
+        "corrections": 2,
+        "corrected": 2,
+        "retained": 8,
+        "baseNLL": 0.6021069009364706,
+        "candidateNLL": 0.4152122512335302,
+        "changes": [
+          {
+            "case": "86247aff40e4c20ef2836be9007c9543674ec5cd3d0d50cb2f51182d2674647d",
+            "scenario": "cautious_restart",
+            "stationM": 9553.0,
+            "seed": 8421,
+            "frame": 1020,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4577496478194579,
+            "after": 0.8196024262459415
+          },
+          {
+            "case": "e062be484e2b45b98ebe92b0f86090b8bf77f5f16d9164f6edcea71663eadc98",
+            "scenario": "cautious_restart",
+            "stationM": 9611.16,
+            "seed": 17389,
+            "frame": 4200,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.49123854940545747,
+            "after": 0.8212190260867922
+          }
+        ]
+      },
+      "test": {
+        "rows": 28,
+        "baseMatches": 25,
+        "corrections": 3,
+        "corrected": 2,
+        "retained": 25,
+        "baseNLL": 0.6885071689911072,
+        "candidateNLL": 0.6051965907521054,
+        "changes": [
+          {
+            "case": "8058744d23ab6ad6261852001abded672e46d49e43500a6306b95547f5898f22",
+            "scenario": "cautious_restart",
+            "stationM": 9611.09,
+            "seed": 29443,
+            "frame": 276,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4985396129027892,
+            "after": 0.853835520496208
+          },
+          {
+            "case": "ff16b1cf621fba7905b2e6e6282d8c59164546c67ad64987f337a32ebf88d30e",
+            "scenario": "cautious_restart",
+            "stationM": 9453.7,
+            "seed": 29443,
+            "frame": 2328,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.45485118448206935,
+            "after": 0.8462811873812924
+          }
+        ]
+      }
+    }
+  },
+  "drives": [
+    {
+      "simulatorVersion": "0.13.146",
+      "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+      "checkpointSHA256": "a4890ebb04806f8185bffd69d828fad444d8f98e9dd15a8cc4a0853ef734dae8",
+      "trafficDensity": "moderate",
+      "seed": 51047,
+      "station": 9608,
+      "seconds": 45,
+      "firstChange": {
+        "frame": 168,
+        "base": "yield",
+        "candidate": "creep",
+        "inputSHA256": "907db44a610f1cbc248da42d23614bdcb1522426bc2b3ba429e5da92401a15e2"
+      },
+      "base": {
+        "startFrame": 0,
+        "endFrame": 2700,
+        "controls": 225,
+        "slowSeconds": 10.199999999999996,
+        "redCrossings": 0,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "offRoadSeconds": 0.0,
+        "distanceM": 258.14173388193865,
+        "routeProgressM": 258.19984910263975,
+        "remainingMAtEnd": 4588.147400114883,
+        "disabled": false,
+        "peakAbsAccelerationMps2": 8.790000000000001,
+        "minimumObservedGapM": 8.91,
+        "minimumObservedTtcS": 2.09,
+        "complete": true,
+        "modelCalls": 97,
+        "closest": {
+          "person": {
+            "gapM": 99
+          },
+          "vehicle": {
+            "gapM": 0.145413011506495,
+            "id": "npc-57",
+            "kind": "car",
+            "frame": 1846,
+            "speedMps": 6.531113057953847
+          }
+        },
+        "startSHA256": "455d8b48e577182fc14de85899843ca19ea739c28c09036c5558fc754fa57b6c"
+      },
+      "candidate": {
+        "startFrame": 0,
+        "endFrame": 2700,
+        "controls": 225,
+        "slowSeconds": 1.9999999999999998,
+        "redCrossings": 0,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "offRoadSeconds": 0.0,
+        "distanceM": 321.0257135981583,
+        "routeProgressM": 321.1341666125345,
+        "remainingMAtEnd": 4525.213082604988,
+        "disabled": false,
+        "peakAbsAccelerationMps2": 8.6,
+        "minimumObservedGapM": 0.36,
+        "minimumObservedTtcS": 0.28,
+        "complete": true,
+        "modelCalls": 91,
+        "closest": {
+          "person": {
+            "gapM": 99
+          },
+          "vehicle": {
+            "gapM": 1.0064673281523477,
+            "id": "npc-30",
+            "kind": "van",
+            "frame": 1658,
+            "speedMps": 1.1386493759535317
+          }
+        },
+        "startSHA256": "455d8b48e577182fc14de85899843ca19ea739c28c09036c5558fc754fa57b6c"
+      },
+      "receiptSHA256": "fb6fe02427d7cd14f2ea77fa5ed5737e42bfc2d46703598db228b44b8cb4e785"
+    },
+    {
+      "simulatorVersion": "0.13.146",
+      "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+      "checkpointSHA256": "a4890ebb04806f8185bffd69d828fad444d8f98e9dd15a8cc4a0853ef734dae8",
+      "trafficDensity": "moderate",
+      "seed": 73139,
+      "station": 9423,
+      "seconds": 60,
+      "firstChange": {
+        "frame": 1452,
+        "base": "yield",
+        "candidate": "creep",
+        "inputSHA256": "e6d2a35a786e6ba5e0a67972e25be8ff73b300df642e09f0417c3f5491ec9cc1"
+      },
+      "base": {
+        "startFrame": 0,
+        "endFrame": 3600,
+        "controls": 300,
+        "slowSeconds": 36.39999999999998,
+        "redCrossings": 0,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "offRoadSeconds": 0.0,
+        "distanceM": 35.705229211743344,
+        "routeProgressM": 35.70458398918163,
+        "remainingMAtEnd": 4995.642665228335,
+        "disabled": false,
+        "peakAbsAccelerationMps2": 3.69,
+        "minimumObservedGapM": 28.91,
+        "minimumObservedTtcS": 13.37,
+        "complete": true,
+        "modelCalls": 51,
+        "closest": {
+          "person": {
+            "gapM": 99
+          },
+          "vehicle": {
+            "gapM": 0.6499999999993824,
+            "id": "npc-53",
+            "kind": "car",
+            "frame": 16,
+            "speedMps": 0.4009477197493141
+          }
+        },
+        "startSHA256": "8f36d516292a0271fd5f17a75b5d9f4387ed2fbe509295bb3fe175a976cc5b40"
+      },
+      "candidate": {
+        "startFrame": 0,
+        "endFrame": 3600,
+        "controls": 300,
+        "slowSeconds": 5.200000000000002,
+        "redCrossings": 0,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "offRoadSeconds": 0.0,
+        "distanceM": 85.09141580146424,
+        "routeProgressM": 85.02614020660894,
+        "remainingMAtEnd": 4946.321109010908,
+        "disabled": false,
+        "peakAbsAccelerationMps2": 3.69,
+        "minimumObservedGapM": 9.27,
+        "minimumObservedTtcS": 9.18,
+        "complete": true,
+        "modelCalls": 144,
+        "closest": {
+          "person": {
+            "gapM": 99
+          },
+          "vehicle": {
+            "gapM": 0.6499999999993824,
+            "id": "npc-53",
+            "kind": "car",
+            "frame": 16,
+            "speedMps": 0.4009477197493141
+          }
+        },
+        "startSHA256": "8f36d516292a0271fd5f17a75b5d9f4387ed2fbe509295bb3fe175a976cc5b40"
+      },
+      "receiptSHA256": "32f32e371ea91af89a0bc156e87679f9fba36b550db81feed4cbdfcfc483025e"
+    }
+  ]
+}

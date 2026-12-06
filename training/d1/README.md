@@ -2,6 +2,51 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## Local D1 maneuver head
+
+The local V3 archive at `artifacts/d1-local-v3.zip` contains `dataset/`, `checkpoint/` and the paired driving receipts under `evidence/`. The checkpoint is a small trained output layer for the pinned 4-bit D1. The normal recorder accepts its directory through `--checkpoint`. The default driver loads base D1. Run from the repository root with the cached model available.
+
+```sh
+node scripts/nike-commute/record.mjs "$OUTPUT.mp4" --checkpoint "$RELEASE/checkpoint" --seed 51047 --route-start-m 9608
+```
+
+The previous local fit applied one change to the last normalization layer for every scene. Its validation agreement rose from 8/10 to 9/10 but separate-seed agreement fell from 25/28 to 23/28. Three wait labels lost agreement. V3 learns separate residual choice logits from the normalized D1 answer-slot embedding and four onboard features. The readout is part of D1's System One forward pass. Guard behavior, path generation and the low-level controller are shared by both drivers. [Dataset and loss](CONTRAST_DATASET.md) · [Additional interventions](../../docs/results/d1-original-harness/decision-fork-review-v3.json)
+
+The 72 training examples include 10 measured corrections. Of those 72 examples, 54 cover the five choice sets with a measured correction. The remaining 18 check preservation of the original behavior. The 10 validation and 28 separate-seed examples are unchanged from V2. These are development scores. Selecting the model on local data provides no estimate of competition-scale fine-tuning performance.
+
+To fit again, use the recorder Python environment with SciPy, MLX-VLM 0.8.1 and the pinned MLX model. Training needs only the unpacked dataset. To rebuild the data from logged episodes, supply the V2 export, original corpus, and the additional measured branch folder in the order below. The review binds branch files by SHA-256.
+
+```sh
+python training/d1/contrast_data.py "$V2" "$CORPUS" "$NEW_FORKS" \
+  docs/results/d1-original-harness/decision-fork-review-v3.json "$NEW_DATASET"
+python training/d1/fit_maneuver_head.py "$NEW_DATASET" "$NEW_CHECKPOINT"
+```
+
+For an independent paired drive, start the local Vite server and supply its URL. The positional arguments after the checkpoint are traffic seed, start in route metres, duration in seconds and a new result path. Each driver starts from rest, receives live camera frames and instruments, and controls the vehicle through the normal planner. The evaluator compares initial traffic, instruments and each policy input through the first changed control. It records post-divergence traffic safety and progress separately.
+
+```sh
+python training/d1/paired_drive.py "$URL" "$RELEASE/checkpoint" 51047 9608 45 "$RESULT"
+```
+
+### Local result on December 5
+
+**GO for low-speed restarts on the tested Nike route sections.** The reloaded head kept all 33 previously correct development decisions and corrected four of five errors. Validation increased from 8/10 to 10/10, and seed 29443 increased from 25/28 to 27/28. All four gains were restarts. A junction approach remained wrong. [Scores, driving results and hashes](../../docs/results/d1-original-harness/local-maneuver-head-v3.json)
+
+Both drivers started from rest in moderate traffic on simulator 0.13.146. Each pair had identical initial traffic and matching policy inputs up to and including the first different maneuver. At 2.8 s and 24.2 s respectively, base D1 yielded and the learned head chose to creep. The two traffic seeds were absent from fitting. Both drives cover the same corridor, including roads represented in development data.
+
+| Seed and route start | Duration | Route progress, base → V3 | Time below 1 mph, base → V3 | Model calls, base → V3 |
+| --- | ---: | ---: | ---: | ---: |
+| 51047 at 9,608 m | 45 s | 258.2 → 321.1 m | 10.2 → 2.0 s | 97 → 91 |
+| 73139 at 9,423 m | 60 s | 35.7 → 85.0 m | 36.4 → 5.2 s | 51 → 144 |
+
+All four runs finished their time windows with zero collisions, contacts, people hit, red-light crossings or off-road time. On 51047, minimum camera-estimated time to contact fell from 2.09 to 0.28 s while the minimum vehicle body gap measured by the simulator increased from 0.15 to 1.01 m. The two minima can occur at different times. On 73139 the measured minimum gap was 0.65 m for both. More progress came with more model calls overall. Time below 1 mph can include necessary stops.
+
+In a separate three-second replay of the earlier cyclist regression at 6,486.53 m, both drivers yielded and issued identical commands on all 15 control steps. At closest approach they passed within 0.296 m at 0.707 m/s. The previous normalization fit reached 1.290 m/s there. The replay used the original recorded input at onset and live camera rendering thereafter.
+
+An earlier 51047 experiment on 0.13.145 recorded one candidate collision and mismatched initial images. It is excluded from the comparison. The paired evaluator now starts each arm in a fresh page. Two archived collision traces also exposed insufficient separation between Southwest Park Way and OR 217. The shared simulator now uses an estimated bridge profile. Replaying both traces through the previous impacts gave zero collisions. The precise cause of the excluded run's impact is unconfirmed.
+
+These short runs establish a local restart improvement. They leave end-to-end arrival, STOP-sign handling, performance on other roads and overall safety unresolved. No paid training ran.
+
 ## Focused maneuver dataset
 
 The local V2 archive is `artifacts/d1-driving-decisions-focused-v2.zip`. It contains camera-conditioned corrections with measured three-second comparisons and selected safety decisions. The [dataset card](FOCUSED_DATASET.md) describes the split, target distributions, sampling and limits. [Branch review](../../docs/results/d1-original-harness/decision-fork-review-v2.json) · [Export and frozen D1 checks](../../docs/results/d1-original-harness/focused-dataset-v2.json)
