@@ -218,6 +218,14 @@ class SensorPolicy:
                     " The faster path conflicts with nearby traffic. Assess the slower candidate on its own "
                     "predicted arrival times. Hold if someone is entering that short passage."
                 )
+        if allowed.get("proceed", {}).get("checkedTurnPastQueue"):
+            inputs["feasiblePaths"]["proceed"]["checkedTurnPastQueue"] = True
+            criteria["proceed"] = "Continue the turn at walking speed along the open lane."
+            criteria["yield"] = "Brake for traffic entering the turn."
+            query["maneuver"]["instructions"] = signal_instruction + (
+                " You are partway through the turn. The queue in the windshield is outside the "
+                "curved path. Choose whether to continue the turn or stop for a new conflict."
+            )
         if "back_off" in allowed:
             retreat = allowed["back_off"]
             inputs["feasiblePaths"]["back_off"]["visibleReverseDistanceM"] = abs(retreat["timed"][-1][2])

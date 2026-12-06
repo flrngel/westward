@@ -374,6 +374,53 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
     return None
 
 
+def turn_past_queue(vision, actors, preview, apex, speed, rack):
+    """Test whether a stationary windshield lead lies outside the actual turn."""
+    if not vision["rangeSources"] or set(vision["rangeSources"]) - {"frontMain", "frontWide"}:
+        return False
+    main, wide = vision["mainLead"], vision["wideLead"]
+    # A long box across the tops of two cars can be classified as a
+    # nearer bus from width alone. Require a closer contact patch beneath
+    # that box and the same fitted vehicle in both windshield cameras.
+    if (main and wide and "trackId" not in main and "trackId" in wide
+            and main["kind"] in ("bus", "truck") and wide["confidence"] > main["confidence"]):
+        left, top, width, height = main["imageBox"]
+        for obj in vision["objects"]:
+            if obj.get("trackId") != wide["trackId"] or not obj["inPath"]:
+                continue
+            x, y, w, h = obj["imageBox"]
+            overlap = min(left + width, x + w) - max(left, x)
+            if overlap >= .85 * w and y < top + height < y + .6 * h and y + h > top + height + 10:
+                main = obj
+                break
+    leads = [obj for obj in (main, wide) if obj]
+    ids = {obj.get("trackId") for obj in leads}
+    if len(ids) != 1 or None in ids:
+        return False
+    lead = next((a for a in actors if a["id"] in ids), None)
+    if (not lead or lead["kind"] not in ("car", "truck", "bus") or lead["ageS"] > .05
+            or lead["relation"] not in ("alongside left", "alongside right")
+            or lead.get("stationaryObservedS", 0) < .8 or not lead["forecast"]
+            or math.dist(lead["at"], lead["forecast"][0]) > .3):
+        return False
+    body = lead["footprint"]
+    if body.get("cameraCount", 0) < 2 or body.get("boxIoU", 0) < .75 or body["axisDeg"] is None:
+        return False
+    # Trace the rack-limited turn beyond the short control horizon. A lead
+    # still ahead of the exit or overlapping any part of the arc stays binding.
+    pose = (0., 0., 0., rack)
+    path = []
+    for i in range(40):
+        nxt = min(1., speed + DRIVE_ACCEL * .2)
+        pose = roll_forward(pose, preview, speed, (speed+nxt)*.1, .2, apex_ahead=apex)
+        speed = nxt
+        path.append((min(3., (i+1)*.2), *pose[:3]))
+    x, z, angle, _ = pose
+    dx, dz = body["center"][0]-x, body["center"][1]-z
+    return (dx*math.sin(angle) + dz*math.cos(angle) < 0
+            and forecast_intersection(path, [lead], side_margin=.20) is None)
+
+
 class TrajectoryPlanner:
     def __init__(self):
         self.lane_side = 0
@@ -728,11 +775,19 @@ class TrajectoryPlanner:
             if turning:
                 preview = [[x, z] for x, z, *_ in turn_lane]
                 target = min(target, 3.4)
+            # Straight-line following can latch onto the opposing queue
+            # across a junction. Offer only a checked crawl through the arc.
+            arc = (turning and name == "proceed" and queue_hold and light["clearingIntersection"]
+                   and path_stop is None and not (block or occluded_sides)
+                   and 0 <= speed <= 1.25 and gap is not None and gap > 1.5
+                   and turn_past_queue(vision, actors, preview, apex_ahead, speed, vehicle["rackDeg"]))
+            if arc:
+                target = min(1., cap)
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
                 step_target = abs(target)
-                if gap is not None and not reverse and not shifting_lane:
+                if gap is not None and not reverse and not shifting_lane and not arc:
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
                 if path_stop is not None and not reverse:
@@ -820,7 +875,7 @@ class TrajectoryPlanner:
                     if reverse
                     else actors
                 )
-                if not reverse and 0 < target <= 1.25 and abs(speed) <= 1.25:
+                if not reverse and not arc and 0 < target <= 1.25 and abs(speed) <= 1.25:
                     flanks = visible_flanks(path, relevant, grid)
                     relevant = [a for a in relevant if a["id"] not in flanks]
                 if name == "clear_rear":
@@ -937,6 +992,7 @@ class TrajectoryPlanner:
                     **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
+                    **({"checkedTurnPastQueue": True} if arc else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
             )
