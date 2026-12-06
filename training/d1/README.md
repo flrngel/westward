@@ -2,15 +2,17 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
-## Training-ready maneuver dataset
+## Reviewed maneuver dataset
 
 Generate the hackathon dataset from the multi-seed episode corpus using the recorder Python environment. The resulting directory is a direct input to `local_fit.py`. Its `train` subdirectory is an input to `fit.py` and `modal_fit.py`.
 
 ```sh
 python training/d1/decision_dataset.py "$CORPUS" /path/to/d1-driving-decisions-sft-v1
+python training/d1/review_decisions.py /path/to/d1-driving-decisions-sft-v1 \
+  docs/results/d1-original-harness/training-correction-review.json /path/to/d1-driving-decisions-reviewed-v1
 ```
 
-The local delivery archive is `artifacts/d1-driving-decisions-sft-v1.zip` at the project root. The first export contains 588 training, 573 validation and 685 test decisions. Each example includes the verified native PNG, structured state and history, the feasible choices and one supervised maneuver. Among the training rows, 44 target a different choice from the base model. The split and labeling rules are described in the [dataset card](DECISION_DATASET.md). [Export counts and local D1 input/loss check](../../docs/results/d1-original-harness/decision-dataset-v1.json)
+Use `artifacts/d1-driving-decisions-reviewed-v1.zip` for inspection. The review covers all 44 proposed corrections in the original 588-row training split. Every retained change has a measured three-second comparison from the same driving state. The validation and test splits contain 573 and 685 decisions. They still measure agreement with the original labeling rules. The reviewed evidence is too narrow to justify the budgeted fit. [Failure review](FAILURE_REVIEW.md) · [Original dataset card](DECISION_DATASET.md) · [Original input checks](../../docs/results/d1-original-harness/decision-dataset-v1.json)
 
 ## Temporal driving data
 
@@ -82,6 +84,8 @@ The local fit updates the 2,048 existing weights of the language model's final R
 ## Full-weight fit with Halo
 
 Use the competition Halo checkout and the pinned upstream D1 weights in the private training volume. Archive upload includes only the training split. The GPU job verifies the upstream weights, runs a one-update save/reload check using the question types present in the training split, then starts one epoch from upstream D1. The full run also checks reloading before writing its receipt. For a different installation, run `fit.py` in the Halo Hopper image against a local copy of the upstream checkpoint.
+
+A full fit also saves the model at the midpoint of its optimizer steps. Export `full/midpoint` and `full/checkpoint` separately and compare their driving at matched traffic seeds. The historical V4 final checkpoint crossed a moving red approach at 4.00 m/s despite its higher validation-pair score.
 
 ```sh
 HALO_CHECKOUT=/path/to/halo modal run training/d1/modal_fit.py --train /path/to/dataset/train

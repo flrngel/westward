@@ -1,0 +1,39 @@
+{
+  "schema": "westward.d1-reviewed-dataset-check.v1",
+  "corpus": "d1-nike-multiseed-0.13.143",
+  "splits": {
+    "train": {
+      "rows": 547,
+      "changedActions": 3,
+      "rowsSHA256": "74428156dcacdf8fb9ce0bdc8a86ce2f6a6f6c155b492fdaae28e95c909e6884",
+      "evidenceSHA256": "dee515e8273c09555163e1634c32b1ec380e30ef443d146c0a67bf8801ab7d66",
+      "meanWeight": 1.0000004,
+      "originalSplitByteIdentical": false
+    },
+    "validation": {
+      "rows": 573,
+      "changedActions": 46,
+      "rowsSHA256": "c3005a6f56be0750f02a09f4122599ed6c936e1055373d143a613034fdd769a9",
+      "evidenceSHA256": "60ac83f420fae1acb70f8322cc38a4ac3e79b90e7515a48cd48e7e32510e6fe1",
+      "meanWeight": 1.0,
+      "originalSplitByteIdentical": true
+    },
+    "test": {
+      "rows": 685,
+      "changedActions": 48,
+      "rowsSHA256": "b4994af62de4e1b48fdb3f78be0cd1938f2936afa54dd26705ba02e9e6db2420",
+      "evidenceSHA256": "470e2ae23208ba3fdbef01b997087a5646b59ee233d7247089582e0855203080",
+      "meanWeight": 1.0,
+      "originalSplitByteIdentical": true
+    }
+  },
+  "pixelDigestsVerified": 1805,
+  "reviewedTrainingOverrides": 44,
+  "retainedTrainingOverrides": 3,
+  "paidFitReady": false,
+  "archive": "artifacts/d1-driving-decisions-reviewed-v1.zip",
+  "archiveBytes": 441949708,
+  "archiveSHA256": "936e7bc239a12d42f841e8a2dfe43c35e5f8f1fb6a694c88e4c1736ff078eaec",
+  "verifiedZipMembers": 1814,
+  "correctionLedgerSHA256": "1dbe740b173d396775c9d87911ae66a5deb360ef7c62e58c180dff13bedd3b9b"
+}

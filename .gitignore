@@ -3,3 +3,4 @@ dist/
 .DS_Store
 .env
 /artifacts/d1-driving-decisions-sft-v1.zip
+/artifacts/d1-driving-decisions-reviewed-v1.zip

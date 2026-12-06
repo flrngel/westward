@@ -1,0 +1,937 @@
+{
+  "schema": "westward.d1-correction-review.v1",
+  "originalTrainSHA256": "a26c614d20813ad43d938e79409cc1c180c15146feafd44ad56ec942dddc470c",
+  "originalTrainingRows": 588,
+  "proposedCorrections": 44,
+  "retainedCorrections": 3,
+  "budgetedFitReady": false,
+  "method": "Camera onset and surrounding frames, reconstruction, the observed baseline continuation and offline traffic were reviewed for every changed training row. Only measured same-state action advantages are eligible for the reviewed training export.",
+  "scope": "Training split only. Validation and test retain the original weak labels. No paid training or new-weight driving claims.",
+  "reasons": {
+    "no_clear_action_advantage": "The original slow advance or planned stop already avoided the conflict. There is no demonstrated safety advantage from replacing it with yield.",
+    "base_already_progressing": "The base choice was followed by forward progress in the measured three seconds. A hard preference for a faster first action lacks a comparable confirmed benefit.",
+    "ambiguous_traffic": "Crossing or neighboring traffic makes a stronger forward preference ambiguous in the camera sequence.",
+    "signal_association_unresolved": "The camera tracked amber or red while clearing an intersection. The offline green reference describes a stop line more than 43 m ahead. It cannot justify the proposed action at this junction.",
+    "repeat_stall": "Another view of a recurring stop on the same approach. Its transition was not independently compared at this exact state.",
+    "restore_mismatch": "Stored and reconstructed perception differed before the intervention. The exact-state comparison was rejected.",
+    "matched_no_benefit": "Both measured actions avoided contact and red crossings. The alternative did not improve the measured minimum clearance.",
+    "matched_restart": "A camera-reviewed, feasible creep gained at least 0.5 m over yield from the identical initial state over three seconds, with no measured adverse event."
+  },
+  "reasonCounts": {
+    "no_clear_action_advantage": 10,
+    "ambiguous_traffic": 4,
+    "base_already_progressing": 5,
+    "signal_association_unresolved": 2,
+    "repeat_stall": 18,
+    "restore_mismatch": 1,
+    "matched_no_benefit": 1,
+    "matched_restart": 3
+  },
+  "terminalAudit": {
+    "hz": 5,
+    "windowSeconds": 90,
+    "policy": "original D1; temporal harness",
+    "source": "Joined drive.jsonl and episodes/evaluator-traffic.jsonl by frame. The forward corridor for a fallen person uses abs(x) < 2 m and 0 < z < 8 m in ego coordinates. Signal counts use the nearest upcoming on-route stop line.",
+    "seeds": {
+      "8421": {
+        "exposures": 450,
+        "frameRange": [
+          68304,
+          73692
+        ],
+        "feasible": [
+          {
+            "actions": [
+              "approach_junction",
+              "yield"
+            ],
+            "exposures": 408
+          },
+          {
+            "actions": [
+              "approach_junction",
+              "creep",
+              "yield"
+            ],
+            "exposures": 23
+          },
+          {
+            "actions": [
+              "yield"
+            ],
+            "exposures": 19
+          }
+        ],
+        "sensorSignal": {
+          "unknown": 450
+        },
+        "nearestUpcomingOnRouteReference": {
+          "unknown": 450
+        },
+        "cameraUnknownReferenceGreen": 0,
+        "fallenPersonInNearCorridor": 0
+      },
+      "17389": {
+        "exposures": 450,
+        "frameRange": [
+          38952,
+          44340
+        ],
+        "feasible": [
+          {
+            "actions": [
+              "yield"
+            ],
+            "exposures": 435
+          },
+          {
+            "actions": [
+              "creep",
+              "proceed",
+              "yield"
+            ],
+            "exposures": 11
+          },
+          {
+            "actions": [
+              "proceed",
+              "yield"
+            ],
+            "exposures": 2
+          },
+          {
+            "actions": [
+              "creep",
+              "yield"
+            ],
+            "exposures": 1
+          },
+          {
+            "actions": [
+              "approach_crosswalk",
+              "creep",
+              "yield"
+            ],
+            "exposures": 1
+          }
+        ],
+        "sensorSignal": {
+          "unknown": 450
+        },
+        "nearestUpcomingOnRouteReference": {
+          "unknown": 450
+        },
+        "cameraUnknownReferenceGreen": 0,
+        "fallenPersonInNearCorridor": 450
+      },
+      "29443": {
+        "exposures": 450,
+        "frameRange": [
+          23736,
+          29124
+        ],
+        "feasible": [
+          {
+            "actions": [
+              "yield"
+            ],
+            "exposures": 440
+          },
+          {
+            "actions": [
+              "approach_stop",
+              "yield"
+            ],
+            "exposures": 8
+          },
+          {
+            "actions": [
+              "approach_stop",
+              "creep",
+              "yield"
+            ],
+            "exposures": 2
+          }
+        ],
+        "sensorSignal": {
+          "unknown": 450
+        },
+        "nearestUpcomingOnRouteReference": {
+          "green": 163,
+          "amber": 34,
+          "red": 253
+        },
+        "cameraUnknownReferenceGreen": 163,
+        "fallenPersonInNearCorridor": 0
+      }
+    }
+  },
+  "trainingCorrections": [
+    {
+      "case": "d389af2a1fc50e1f980a75251aca7aab315c97342f1b390af59e6beece1885f5",
+      "originalRow": 19,
+      "episode": "8421/episodes",
+      "startFrame": 4980,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "ambiguous_traffic",
+      "observedBaseRouteProgressM": 2.7252
+    },
+    {
+      "case": "bf7b5573a078f95385a704fe8b01c93651d29a85bfdbfaa1b4dc478248f4e644",
+      "originalRow": 27,
+      "episode": "8421/episodes",
+      "startFrame": 6252,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "matched_no_benefit",
+      "observedBaseRouteProgressM": 0.2652,
+      "comparison": {
+        "caseSHA256": "bf7b5573a078f95385a704fe8b01c93651d29a85bfdbfaa1b4dc478248f4e644",
+        "startFrame": 6252,
+        "feasible": [
+          "yield",
+          "approach_stop"
+        ],
+        "trials": [
+          {
+            "action": "approach_stop",
+            "authority": "model",
+            "sourceSHA256": "ea5d0185fab9487d40155b81b7079df6a8ceecab6cfe7fe4145878e0ffd4e119",
+            "outcome": {
+              "sequence": 251,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 6252,
+              "endFrame": 6432,
+              "controls": 15,
+              "slowSeconds": 2.6,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.26521951026080615,
+              "routeProgressM": 0.265216196221445,
+              "remainingMAtEnd": 14049.858333087373,
+              "disabled": false,
+              "minimumObservedGapM": 3.71,
+              "minimumObservedTtcS": 6.78,
+              "peakAbsAccelerationMps2": 0.1
+            }
+          },
+          {
+            "action": "yield",
+            "authority": "experiment",
+            "sourceSHA256": "8ee5dcc078baf2a00247113631d72550af88f46049508cae5b82906b58f60c2c",
+            "outcome": {
+              "sequence": 251,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 6252,
+              "endFrame": 6432,
+              "controls": 15,
+              "slowSeconds": 3.0000000000000004,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.5755536715202538,
+              "routeProgressM": 0.5755453265719552,
+              "remainingMAtEnd": 14049.548003957023,
+              "disabled": false,
+              "minimumObservedGapM": 3.8,
+              "minimumObservedTtcS": 10.94,
+              "peakAbsAccelerationMps2": 0.73
+            }
+          }
+        ],
+        "path": "8421/matched/yield-at-6252.pair.json",
+        "fileSHA256": "e75c648fa1fd6cff03def3fdc356e5a4d96bb55e8bd7087ae11f4763d9620d43",
+        "clearanceMeters": {
+          "original": {
+            "nearestPersonOrBikeCenterToEgoBody": [
+              1.795,
+              "npc-202",
+              6372
+            ],
+            "minFrontLeadBumperM": 3.719
+          },
+          "alternative": {
+            "nearestPersonOrBikeCenterToEgoBody": [
+              1.795,
+              "npc-202",
+              6372
+            ],
+            "minFrontLeadBumperM": 3.639
+          }
+        }
+      }
+    },
+    {
+      "case": "42b41ff34d6abcf604b07e28327b625baa788dfe568f4b8cc6c14b928541a8e0",
+      "originalRow": 28,
+      "episode": "8421/episodes",
+      "startFrame": 6624,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.162
+    },
+    {
+      "case": "1ba6781a9df7393d18ee77bfcfcbc7406db736c35ee3aa596bd208b617de137e",
+      "originalRow": 30,
+      "episode": "8421/episodes",
+      "startFrame": 7872,
+      "base": "creep",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "base_already_progressing",
+      "observedBaseRouteProgressM": 8.4681
+    },
+    {
+      "case": "3f8447ce1bfb51e6f74e98cc00ee2406ab7b63c1d79dd234ebce6137f71857dc",
+      "originalRow": 39,
+      "episode": "8421/episodes",
+      "startFrame": 12048,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.5433
+    },
+    {
+      "case": "019b3ad4cd6747eaaa6b21c0900bd4b306d6975a30ff8a22b542c6d9841a1a0a",
+      "originalRow": 48,
+      "episode": "8421/episodes",
+      "startFrame": 15120,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.2286
+    },
+    {
+      "case": "2161725fc199f4392f50a6f881f7b89741e961c2d019aaa10407245b7c7dc7f2",
+      "originalRow": 74,
+      "episode": "8421/episodes",
+      "startFrame": 24396,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.1729
+    },
+    {
+      "case": "b43a5715f8e441de61216f4ccd01d1052f0a68933d5aadc25f499a1937583a78",
+      "originalRow": 77,
+      "episode": "8421/episodes",
+      "startFrame": 26916,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "signal_association_unresolved",
+      "observedBaseRouteProgressM": 0.9495,
+      "signal": {
+        "cameraPhase": "amber",
+        "cameraLineM": -1.25,
+        "clearing": true,
+        "referencePhase": "green",
+        "referenceLineM": 44.2
+      }
+    },
+    {
+      "case": "c5a7161612033d7ff2d3140bbe649e125ba52e3bf0ba9adccfceb55ab4710141",
+      "originalRow": 78,
+      "episode": "8421/episodes",
+      "startFrame": 27132,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "signal_association_unresolved",
+      "observedBaseRouteProgressM": 0.5985,
+      "signal": {
+        "cameraPhase": "red",
+        "cameraLineM": -2.35,
+        "clearing": true,
+        "referencePhase": "green",
+        "referenceLineM": 43.1
+      }
+    },
+    {
+      "case": "cef6137901202749b54b2862a036fc1246ed8f3ad82fc589321bffc39b349778",
+      "originalRow": 95,
+      "episode": "8421/episodes",
+      "startFrame": 36336,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "ambiguous_traffic",
+      "observedBaseRouteProgressM": 0.4707
+    },
+    {
+      "case": "607ed3381067f24700c7ff5a1c5f8606df3e5437a512608b7e764c1ded9fda5f",
+      "originalRow": 112,
+      "episode": "8421/episodes",
+      "startFrame": 43116,
+      "base": "creep",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "base_already_progressing",
+      "observedBaseRouteProgressM": 5.3054
+    },
+    {
+      "case": "b41fe6223449b3f60c4812624d07ae3f10e8326f26c61e834163f3a61b2a9439",
+      "originalRow": 123,
+      "episode": "8421/episodes",
+      "startFrame": 45912,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.1825
+    },
+    {
+      "case": "1849bee367f24e02742784a78be185a7d3e7d87a578e48b1607127c185369bcd",
+      "originalRow": 131,
+      "episode": "8421/episodes",
+      "startFrame": 47868,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "base_already_progressing",
+      "observedBaseRouteProgressM": 20.041
+    },
+    {
+      "case": "39afe3fa05448f8c81a61cc7350f32a40432ebc7004fa7802495833e3776d3e1",
+      "originalRow": 150,
+      "episode": "8421/episodes",
+      "startFrame": 53052,
+      "base": "proceed",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.3433
+    },
+    {
+      "case": "47fb0ac7cf2861833026ce5af05eb51869f40a9f42977bd6cdd7cd5536ddea7b",
+      "originalRow": 180,
+      "episode": "8421/episodes",
+      "startFrame": 64020,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "ambiguous_traffic",
+      "observedBaseRouteProgressM": 0.2009
+    },
+    {
+      "case": "4b8c37dd056100121afdd5002e41f42e216bb5239ab332811b9ce85745fde189",
+      "originalRow": 204,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 2136,
+      "base": "yield",
+      "target": "creep",
+      "decision": "retain",
+      "reason": "matched_restart",
+      "observedBaseRouteProgressM": 0.0,
+      "comparison": {
+        "caseSHA256": "4b8c37dd056100121afdd5002e41f42e216bb5239ab332811b9ce85745fde189",
+        "startFrame": 2136,
+        "feasible": [
+          "yield",
+          "creep"
+        ],
+        "trials": [
+          {
+            "action": "yield",
+            "authority": "model",
+            "sourceSHA256": "c3fe34942bd927bde9861b87ed103b11edd73ef323692e8806c23213621cdbfa",
+            "outcome": {
+              "sequence": 112,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 2136,
+              "endFrame": 2316,
+              "controls": 15,
+              "slowSeconds": 3.0000000000000004,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.0,
+              "routeProgressM": 0.0,
+              "remainingMAtEnd": 9436.532038015599,
+              "disabled": false,
+              "minimumObservedGapM": 45.96,
+              "peakAbsAccelerationMps2": 0
+            }
+          },
+          {
+            "action": "creep",
+            "authority": "experiment",
+            "sourceSHA256": "ae58eac43975ea37caefe75a7473e9e6d17890f28c5e42a3dbc40de289b65063",
+            "outcome": {
+              "sequence": 112,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 2136,
+              "endFrame": 2316,
+              "controls": 15,
+              "slowSeconds": 2.1999999999999997,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.657855348415211,
+              "routeProgressM": 0.6578096731827827,
+              "remainingMAtEnd": 9435.874228342416,
+              "disabled": false,
+              "minimumObservedGapM": 47.98,
+              "peakAbsAccelerationMps2": 3.2,
+              "minimumObservedTtcS": 68.37
+            }
+          }
+        ],
+        "path": "8421/sections/from-04849m/matched/creep-at-2136.pair.json",
+        "fileSHA256": "8a234cf6804054621dd51b3a0decde3f3f35adf4ae3c4c81199e8694d193db62"
+      },
+      "earlierAttempt": "An earlier replay diverged at frame 684. The recorded comparison passed the unchanged full-history and case checks on retry."
+    },
+    {
+      "case": "21c251bb72d111516907a337ee814ffc10c1c84442aeed27f3e6ced99dd5841c",
+      "originalRow": 205,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 2316,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "1cb880251d74a5d6d0957055501039a79df2164f7ccdbcc47ab980b23fa2bc57",
+      "originalRow": 207,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 2712,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.6026
+    },
+    {
+      "case": "60a7c6635b5d0ccfb82b425c1e02cb1a1370d0e435dd221fd2cef5ee7213251f",
+      "originalRow": 210,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 3264,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 1.5725
+    },
+    {
+      "case": "0dbad24a716f55f1be6086f5902434f8befff5010983c762e2e74b8c30d1fe47",
+      "originalRow": 212,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 3492,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "8c7b4cbb1689c5ce589072a224f08f26e570e7c5ecd147ca7cf65203e907cc70",
+      "originalRow": 301,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 26268,
+      "base": "proceed",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.2793
+    },
+    {
+      "case": "2875794acea32737b044bfb577a63d7e00170b755dd552781688dd03564f99eb",
+      "originalRow": 308,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 31692,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "base_already_progressing",
+      "observedBaseRouteProgressM": 17.88
+    },
+    {
+      "case": "23124c5c8b70438a461c8ac065f5bd123b90f45d966ec47c86cd95f2ec840cd5",
+      "originalRow": 350,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 42900,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.2896
+    },
+    {
+      "case": "d1c8973348099e3ba6967d1e32c475733ea0fc1bb27f28e8a9fd4d61673a92d4",
+      "originalRow": 395,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 59016,
+      "base": "approach_stop",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.0543
+    },
+    {
+      "case": "525022fa6cbd4521fbc974821fd1111e1da73af0163981b3078822137b95a6e5",
+      "originalRow": 404,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 61212,
+      "base": "proceed",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "no_clear_action_advantage",
+      "observedBaseRouteProgressM": 0.2217
+    },
+    {
+      "case": "391e6d265aa4680d7519c98165a99981bf021a1e649eaf769251ee8a79c8dc50",
+      "originalRow": 430,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 76680,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "3d499a590ba40a50dd53d151187be8c217ff303ec57df5e4e059aabe623159dd",
+      "originalRow": 431,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 77040,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "04ce5926ca10f51d2b04e0f1654a5648f232de0d9ec6df5458e4f8ebbdb9c6e7",
+      "originalRow": 432,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 77940,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "2a7f715044d4e6d3f002800278b83c5e2968e9e2fb7a391a7f2087c39e15b08d",
+      "originalRow": 433,
+      "episode": "8421/sections/from-04849m/episodes",
+      "startFrame": 79920,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "1a1dd745c55b89d760bcd038405fd1496c0b3b446219b0f82120f4e5e33f85dd",
+      "originalRow": 440,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 1224,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "0c59cf137eb941477404f58ef38f91d493baa8bc5779ec865a61a79707259b66",
+      "originalRow": 441,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 2664,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "1bc3b7e9a8b32b56e22964f76886c317e865efe7a8a2bd6d9a09a7a2fa8af385",
+      "originalRow": 442,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 3024,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "1ae6440cacef5f421c874d42e86a20ea34f6a3c651a34b3f67da55b7eb9fbede",
+      "originalRow": 443,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 3204,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "0fd5d5c8b2aff16cec47ff4709cb9c7e2a49f19270a61add4dd87e4eaa9f5b78",
+      "originalRow": 446,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 4176,
+      "base": "yield",
+      "target": "creep",
+      "decision": "retain",
+      "reason": "matched_restart",
+      "observedBaseRouteProgressM": 0.0,
+      "comparison": {
+        "caseSHA256": "0fd5d5c8b2aff16cec47ff4709cb9c7e2a49f19270a61add4dd87e4eaa9f5b78",
+        "startFrame": 4176,
+        "feasible": [
+          "yield",
+          "creep"
+        ],
+        "trials": [
+          {
+            "action": "yield",
+            "authority": "model",
+            "sourceSHA256": "8381e42403cb8ea5fb40c6e6502c561fc81c9fc8e6dd7dfd31274a7debf558ee",
+            "outcome": {
+              "sequence": 65,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 4176,
+              "endFrame": 4356,
+              "controls": 15,
+              "slowSeconds": 3.0000000000000004,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.0,
+              "routeProgressM": 0.0,
+              "remainingMAtEnd": 5000.900585121294,
+              "disabled": false,
+              "peakAbsAccelerationMps2": 0
+            }
+          },
+          {
+            "action": "creep",
+            "authority": "experiment",
+            "sourceSHA256": "7835f03f451dec3feb29d377c073f25d6acc5dd68dc495664220f87b3ae1f7a9",
+            "outcome": {
+              "sequence": 65,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 4176,
+              "endFrame": 4356,
+              "controls": 15,
+              "slowSeconds": 0.2,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 3.4730058222192177,
+              "routeProgressM": 3.4729700700618196,
+              "remainingMAtEnd": 4997.427615051232,
+              "disabled": false,
+              "peakAbsAccelerationMps2": 1.79
+            }
+          }
+        ],
+        "path": "8421/sections/from-09426m/matched/creep-at-4176.pair.json",
+        "fileSHA256": "14d1ca98d0409c6289cc5c98d03fd4a134cca8651e3ff31cb2da8769fda89bdf"
+      }
+    },
+    {
+      "case": "21db63836b437cdbe376f641551cffa767051224e6df5fc93513ebebcc2bd608",
+      "originalRow": 447,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 6156,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "070663311e8c4f77066f4a5454f1a5b3c4a014b3a6016728abf11f118e12dbac",
+      "originalRow": 448,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 8136,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "1afcd5b016d441f5a523976537250875de40407bbf9669a4bd0d6a33824ae68e",
+      "originalRow": 449,
+      "episode": "8421/sections/from-09426m/episodes",
+      "startFrame": 8496,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "15429081d1e059fa4ed3e075818b1d3c15e246c5fdee0716ba950c3f10c8b6a8",
+      "originalRow": 453,
+      "episode": "8421/sections/from-09536m/episodes",
+      "startFrame": 1020,
+      "base": "yield",
+      "target": "creep",
+      "decision": "retain",
+      "reason": "matched_restart",
+      "observedBaseRouteProgressM": 0.0,
+      "comparison": {
+        "caseSHA256": "15429081d1e059fa4ed3e075818b1d3c15e246c5fdee0716ba950c3f10c8b6a8",
+        "startFrame": 1020,
+        "feasible": [
+          "yield",
+          "creep"
+        ],
+        "trials": [
+          {
+            "action": "yield",
+            "authority": "model",
+            "sourceSHA256": "a0c366ef5192207894afb47770ce7a6096ba9a87515e875d5f59c4bb99126024",
+            "outcome": {
+              "sequence": 28,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 1020,
+              "endFrame": 1200,
+              "controls": 15,
+              "slowSeconds": 3.0000000000000004,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.0,
+              "routeProgressM": 0.0,
+              "remainingMAtEnd": 4901.352975040893,
+              "disabled": false,
+              "peakAbsAccelerationMps2": 0
+            }
+          },
+          {
+            "action": "creep",
+            "authority": "experiment",
+            "sourceSHA256": "9f293b1b0e1eeb4f43c50c4a8bc0d560540dcfc12e83ee451d2c53614938ff38",
+            "outcome": {
+              "sequence": 28,
+              "window": "next_3s",
+              "complete": true,
+              "startFrame": 1020,
+              "endFrame": 1200,
+              "controls": 15,
+              "slowSeconds": 2.1999999999999997,
+              "redCrossings": 0,
+              "collisions": 0,
+              "contacts": 0,
+              "peopleHit": 0,
+              "offRoadSeconds": 0.0,
+              "distanceM": 0.648670194140859,
+              "routeProgressM": 0.6486674536936334,
+              "remainingMAtEnd": 4900.7043075872,
+              "disabled": false,
+              "peakAbsAccelerationMps2": 3.19,
+              "minimumObservedGapM": 3.06
+            }
+          }
+        ],
+        "path": "8421/sections/from-09536m/matched/creep-at-1020.pair.json",
+        "fileSHA256": "7db4ca5d32edb10e6e5675389a7e198e775b00f7300c231ed5b3aec27439d5dc"
+      }
+    },
+    {
+      "case": "3ab26c5bc6a63292963841e4b747aea41d17a98cf7f2b5c9644772a1e787ec56",
+      "originalRow": 454,
+      "episode": "8421/sections/from-09536m/episodes",
+      "startFrame": 1740,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "14ce190892451451a8754fc477f1f43fba44dd40acdd953d8cba6b8c70a45a4b",
+      "originalRow": 455,
+      "episode": "8421/sections/from-09536m/episodes",
+      "startFrame": 2268,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "3bdd1f7482cecccd31540385d2ffe71f3cca9c9470e7d6924d30b0d3356984fb",
+      "originalRow": 456,
+      "episode": "8421/sections/from-09536m/episodes",
+      "startFrame": 4548,
+      "base": "yield",
+      "target": "creep",
+      "decision": "exclude",
+      "reason": "repeat_stall",
+      "observedBaseRouteProgressM": 0.0
+    },
+    {
+      "case": "785a63afe8908cb12f104d5dc36555bab5da76dc611b216dabd03e9de55a8078",
+      "originalRow": 492,
+      "episode": "8421/sections/from-09775m/episodes",
+      "startFrame": 8364,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "ambiguous_traffic",
+      "observedBaseRouteProgressM": 4.4947
+    },
+    {
+      "case": "b1a8bd28e50407cf00497f571ddf6c7fa673d26855721ae1d5521f3ae5a00233",
+      "originalRow": 526,
+      "episode": "8421/sections/from-09775m/episodes",
+      "startFrame": 20520,
+      "base": "yield",
+      "target": "proceed",
+      "decision": "exclude",
+      "reason": "base_already_progressing",
+      "observedBaseRouteProgressM": 21.2856
+    },
+    {
+      "case": "0a13bb85d7cefc7db878fb52f565cad03bf6c22cf623620bd51a92ee3ca90dcb",
+      "originalRow": 570,
+      "episode": "8421/sections/from-09775m/episodes",
+      "startFrame": 35820,
+      "base": "proceed",
+      "target": "yield",
+      "decision": "exclude",
+      "reason": "restore_mismatch",
+      "observedBaseRouteProgressM": 4.8147,
+      "restoreMismatchFrame": 16860
+    }
+  ]
+}
