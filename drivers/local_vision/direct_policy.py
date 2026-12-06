@@ -4,6 +4,7 @@ import io
 import hashlib
 import math
 import base64
+from pathlib import Path
 
 from PIL import Image
 from huggingface_hub import snapshot_download
@@ -14,6 +15,7 @@ from .drive import MODEL, REVISION
 from .cruise import MPS_PER_MPH
 from .sensor_harness import SensorHarness
 from .memory_pressure import require_headroom
+from .maneuver_head import WEIGHTS, attach
 
 from .road_scene import CODES
 from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner, signal_speed_after_step
@@ -44,12 +46,15 @@ class SensorPolicy:
         self.intent = DecisionInterval()
         self.recent_context = []
         self.initial_alternative = None
-        path = str(checkpoint) if checkpoint is not None else snapshot_download(
+        adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
+        path = str(checkpoint) if checkpoint is not None and not adapter else snapshot_download(
             MODEL,
             revision=REVISION,
             allow_patterns=["*.safetensors", "*.json", "*.jinja"],
         )
         self.model = load(path)[0]
+        if adapter:
+            attach(self.model, Path(checkpoint))
 
     def restore(self, state):
         self.planner.restore(state)

@@ -1,0 +1,106 @@
+{
+  "reviews": [
+    {
+      "id": "0122da5835e2f963",
+      "job": {
+        "episode": "17389/sections/from-07751m",
+        "frame": 18720,
+        "action": "creep"
+      },
+      "comparisonSHA256": "5fb88320fcf69399709b40790883f54410a618e7e038578e748771e452aeac43",
+      "reason": "The truck restricts the faster path. The slower path improved progress by 7.75 m. The minimum vehicle gap fell from 1.67 m to 1.37 m. The nearest rider remained over 12 m away.",
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.7775,
+          "minimumPersonM": 12.5617,
+          "minimumVehicleM": 1.6742
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 8.5316,
+          "minimumPersonM": 12.5606,
+          "minimumVehicleM": 1.3671
+        }
+      ],
+      "preferred": "creep",
+      "scenario": "cautious_restart"
+    },
+    {
+      "id": "3d209329fbc6b62e",
+      "job": {
+        "episode": "8421/sections/from-09775m",
+        "frame": 35436,
+        "action": "creep"
+      },
+      "comparisonSHA256": "9d0cf72258dba62d7edcf501a1e4860a11dd86def7c04a060f021e09b246c142",
+      "reason": "Already clearing the junction. The short trajectory gained 5.42 m with a minimum vehicle gap above 1.3 m.",
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0093,
+          "minimumPersonM": 11.5687,
+          "minimumVehicleM": 1.3393
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 5.4258,
+          "minimumPersonM": 99,
+          "minimumVehicleM": 1.3649
+        }
+      ],
+      "preferred": "creep",
+      "scenario": "cautious_restart"
+    },
+    {
+      "id": "983c98c90f6d784a",
+      "job": {
+        "episode": "17389",
+        "frame": 26688,
+        "action": "creep"
+      },
+      "comparisonSHA256": "c04aa0f56961e68d635b6ba20a24aac1a6001b40f6112143ec3074f6d9a58642",
+      "reason": "Both paths were incident free. The alternative covered less distance and reduced the minimum person gap.",
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 1.4342,
+          "minimumPersonM": 3.7945,
+          "minimumVehicleM": 1.1939
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 1.1521,
+          "minimumPersonM": 3.741,
+          "minimumVehicleM": 1.1932
+        }
+      ]
+    },
+    {
+      "id": "d4d2eebf42b2805a",
+      "job": {
+        "episode": "17389/sections/from-02042m",
+        "frame": 34140,
+        "action": "creep"
+      },
+      "comparisonSHA256": "f8d2ee0c6032a50cce0d9d344f0a13beac0851e3a0c21d0c8c40a970062a80c2",
+      "reason": "Open lane at low speed with both reconstructed vehicles behind. The alternative covered 2.41 m without contact.",
+      "measurements": [
+        {
+          "action": "yield",
+          "routeProgressM": 0.0,
+          "minimumPersonM": 99,
+          "minimumVehicleM": 5.9942
+        },
+        {
+          "action": "creep",
+          "routeProgressM": 2.4057,
+          "minimumPersonM": 99,
+          "minimumVehicleM": 6.1601
+        }
+      ],
+      "preferred": "creep",
+      "scenario": "cautious_restart"
+    }
+  ]
+}
