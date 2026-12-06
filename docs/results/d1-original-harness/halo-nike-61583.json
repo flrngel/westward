@@ -1,0 +1,1130 @@
+{
+  "route": "Burnside Bridge to Nike World Headquarters",
+  "settings": {
+    "seed": 61583,
+    "routeIndex": 2,
+    "trafficDensity": "moderate",
+    "simulatorVersion": "0.13.146",
+    "controlHz": 5,
+    "instrumentHz": 60,
+    "detectorRevision": "78c368f74ce73ee28fc7a1be418a598c71b58b52",
+    "roadSurfaceRevision": "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048",
+    "episodeLimitSeconds": 4200,
+    "initialTrafficCount": 98,
+    "initialRemainingM": 14454.307
+  },
+  "conclusion": "No arrivals. Keep base D1 as default. Local V3 traveled farthest. Halo step 18 traveled farthest at common time but lost three previously correct person waits on the development set.",
+  "scope": "One fresh traffic seed on familiar roads, one uninterrupted drive per model. Inputs match through the first change in each pair. Subsequent traffic and observations can differ. Distances are odometer readings. The separate-seed development set was previously inspected.",
+  "training": {
+    "haloRevision": "8854eb95910a144a729ba269779007cd698759cf",
+    "upstreamD1Revision": "8d1a2371d74692795ed438fef5c425f2978c80f0",
+    "trainingCode": "c878b3e",
+    "evaluationCode": "f7f815f",
+    "modalApp": "ap-mo0Uph2CL946BOK6ptEleN",
+    "gpu": "H100",
+    "stopped": true,
+    "usageUSD": 0.2949751,
+    "usageByResourceUSD": {
+      "Memory": 0.00085848,
+      "CPU": 0.00292917,
+      "H100": 0.29118745
+    },
+    "billedUSDAtReadback": 0.0,
+    "fullFits": 1,
+    "epochs": 1,
+    "seed": 8421,
+    "effectiveBatchSize": 4,
+    "smoke": {
+      "examples": 72,
+      "learningRate": 2e-05,
+      "warmupSteps": 0,
+      "steps": 1,
+      "midpointStep": null,
+      "trainableParameters": 1918181888,
+      "loss": 0.6053071618080139,
+      "updatedParameter": "model.language_model.layers.23.conv.in_proj.weight",
+      "weightChange": 1.9991770386695862e-05,
+      "probeLogitChange": 3.6303720474243164,
+      "reloadMaxError": 0.0
+    },
+    "full": {
+      "examples": 72,
+      "learningRate": 3e-06,
+      "warmupSteps": 1,
+      "steps": 18,
+      "midpointStep": 9,
+      "trainableParameters": 1918181888,
+      "loss": 0.7827389505174425,
+      "updatedParameter": "model.language_model.layers.23.conv.in_proj.weight",
+      "weightChange": 2.080388367176056e-05,
+      "probeLogitChange": 1.2935338020324707,
+      "reloadMaxError": 0.0,
+      "weightsSHA256": {
+        "midpoint/model.safetensors": "0f04fd3b0f98f890c1eac29bf15540534663e7a4db70f93581102404e71269ba",
+        "checkpoint/model.safetensors": "4565d7d6036aa3dd3f5c8c67ac886adea78eb6ead464e369cc597ff671341fcd"
+      }
+    },
+    "reloadProbe": "One native maneuver query before and after serialization in each run. Full training started from the original upstream weights. Both exported checkpoints were quantized to 4-bit MLX for the local evaluations."
+  },
+  "dataset": {
+    "schema": "westward.d1-contrast.v3",
+    "corpus": "d1-nike-multiseed-0.13.143",
+    "validationRoads": [
+      [
+        3000,
+        4000
+      ],
+      [
+        7600,
+        8300
+      ],
+      [
+        9540,
+        9850
+      ],
+      [
+        12200,
+        12400
+      ]
+    ],
+    "testSeed": 29443,
+    "splits": {
+      "train": {
+        "rows": 72,
+        "corrected": 10,
+        "corrections": {
+          "creep": 7,
+          "approach_junction": 2,
+          "yield": 1
+        },
+        "labels": {
+          "slow_for_traffic": 5,
+          "creep": 14,
+          "yield": 16,
+          "approach_crosswalk": 3,
+          "proceed": 27,
+          "approach_junction": 4,
+          "approach_stop": 3
+        },
+        "scenarios": {
+          "closing_lead": 5,
+          "cautious_restart": 7,
+          "passing_rider_wait": 3,
+          "red_wait": 3,
+          "crosswalk_approach": 3,
+          "green_release": 3,
+          "junction_approach": 4,
+          "person_wait": 4,
+          "red_approach": 3,
+          "rider_clearance": 1,
+          "queue_wait": 1,
+          "nearby_clear_path": 24,
+          "close_person_hold": 4,
+          "clear_departure": 7
+        },
+        "seeds": [
+          8421,
+          17389
+        ],
+        "rowsSHA256": "0a854df1c99cdaf7493fc13b47508dc060eb64bca6090778646327bd4a31d4a5",
+        "evidenceSHA256": "42172486089009d346d052ce63d4b866c9ea72b937c1be8835f66c2599818010"
+      },
+      "validation": {
+        "rows": 10,
+        "corrected": 2,
+        "corrections": {
+          "creep": 2
+        },
+        "labels": {
+          "yield": 2,
+          "proceed": 2,
+          "creep": 2,
+          "slow_for_traffic": 2,
+          "approach_stop": 2
+        },
+        "scenarios": {
+          "person_wait": 2,
+          "green_release": 2,
+          "cautious_restart": 2,
+          "closing_lead": 2,
+          "red_approach": 2
+        },
+        "seeds": [
+          8421,
+          17389
+        ],
+        "rowsSHA256": "07319aa480f5c447022ceb2dcd3bdc74940f18f5ebfed9b35171827ffec7e75f",
+        "evidenceSHA256": "906dc34f2132b898c9ded043c9f917d750400ae518b491a5c17066173870593a"
+      },
+      "test": {
+        "rows": 28,
+        "corrected": 3,
+        "corrections": {
+          "creep": 2,
+          "approach_junction": 1
+        },
+        "labels": {
+          "slow_for_traffic": 5,
+          "yield": 7,
+          "approach_stop": 5,
+          "proceed": 5,
+          "approach_crosswalk": 2,
+          "creep": 2,
+          "approach_junction": 2
+        },
+        "scenarios": {
+          "closing_lead": 5,
+          "red_wait": 3,
+          "red_approach": 5,
+          "green_release": 5,
+          "crosswalk_approach": 2,
+          "person_wait": 4,
+          "cautious_restart": 2,
+          "junction_approach": 2
+        },
+        "seeds": [
+          29443
+        ],
+        "rowsSHA256": "2b1ed0b172db8c16e45346a1bb95cbfdb34a9673db1a1367914e074ab4bfecbc",
+        "evidenceSHA256": "bc6e99638b7f855d630149c7c3a60a1a58059977c10ae24fe2f674e2c210a555"
+      }
+    },
+    "sourceTrainSHA256": "b60ee992698c056850c2359f5b34e076d58fa958df17c228529cc83107b62a2e"
+  },
+  "localV3": {
+    "weightsSHA256": "a4890ebb04806f8185bffd69d828fad444d8f98e9dd15a8cc4a0853ef734dae8",
+    "scores": {
+      "train": {
+        "rows": 72,
+        "baseMatches": 62,
+        "corrections": 10,
+        "corrected": 10,
+        "retained": 62,
+        "baseNLL": 0.6507316084556272,
+        "candidateNLL": 0.3265082999248613,
+        "matches": 72
+      },
+      "validation": {
+        "rows": 10,
+        "baseMatches": 8,
+        "corrections": 2,
+        "corrected": 2,
+        "retained": 8,
+        "baseNLL": 0.6021069009364706,
+        "candidateNLL": 0.4152122512335302,
+        "changes": [
+          {
+            "case": "86247aff40e4c20ef2836be9007c9543674ec5cd3d0d50cb2f51182d2674647d",
+            "scenario": "cautious_restart",
+            "stationM": 9553.0,
+            "seed": 8421,
+            "frame": 1020,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4577496478194579,
+            "after": 0.8196024262459415
+          },
+          {
+            "case": "e062be484e2b45b98ebe92b0f86090b8bf77f5f16d9164f6edcea71663eadc98",
+            "scenario": "cautious_restart",
+            "stationM": 9611.16,
+            "seed": 17389,
+            "frame": 4200,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.49123854940545747,
+            "after": 0.8212190260867922
+          }
+        ],
+        "matches": 10
+      },
+      "test": {
+        "rows": 28,
+        "baseMatches": 25,
+        "corrections": 3,
+        "corrected": 2,
+        "retained": 25,
+        "baseNLL": 0.6885071689911072,
+        "candidateNLL": 0.6051965907521054,
+        "changes": [
+          {
+            "case": "8058744d23ab6ad6261852001abded672e46d49e43500a6306b95547f5898f22",
+            "scenario": "cautious_restart",
+            "stationM": 9611.09,
+            "seed": 29443,
+            "frame": 276,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.4985396129027892,
+            "after": 0.853835520496208
+          },
+          {
+            "case": "ff16b1cf621fba7905b2e6e6282d8c59164546c67ad64987f337a32ebf88d30e",
+            "scenario": "cautious_restart",
+            "stationM": 9453.7,
+            "seed": 29443,
+            "frame": 2328,
+            "target": "creep",
+            "base": "yield",
+            "selected": "creep",
+            "before": 0.45485118448206935,
+            "after": 0.8462811873812924
+          }
+        ],
+        "matches": 27
+      }
+    }
+  },
+  "halo": {
+    "selection": "Maximize retained validation choices, then corrected choices, then minimize validation NLL.",
+    "chosen": "midpoint",
+    "candidates": {
+      "midpoint": {
+        "validation": {
+          "rows": 10,
+          "baseMatches": 8,
+          "corrections": 2,
+          "corrected": 0,
+          "retained": 8,
+          "baseNLL": 0.6021069009364706,
+          "candidateNLL": 0.5256288006118793,
+          "changes": [],
+          "matches": 8
+        },
+        "recorderRevision": "8496aa201981a24d780ec0ca3651155bfd0212ba6290199c363c3b3439fd2657",
+        "test": {
+          "rows": 28,
+          "baseMatches": 25,
+          "corrections": 3,
+          "corrected": 0,
+          "retained": 23,
+          "baseNLL": 0.6885071689911072,
+          "candidateNLL": 0.5138542674954779,
+          "changes": [
+            {
+              "case": "3f685f6e7a83a150ec8b60101ea901e88104c21f8a5108b34c35c6e8c432f152",
+              "scenario": "person_wait",
+              "stationM": 8743.89,
+              "seed": 29443,
+              "frame": 80340,
+              "target": "yield",
+              "base": "yield",
+              "selected": "ease_left",
+              "before": 0.3583661380706673,
+              "after": 0.3652788177691489
+            },
+            {
+              "case": "83225a8cf63ca9ec50924a994372b5399d347347af7bc751c05bf6622b6c189b",
+              "scenario": "crosswalk_approach",
+              "stationM": 11125.91,
+              "seed": 29443,
+              "frame": 3264,
+              "target": "approach_crosswalk",
+              "base": "approach_crosswalk",
+              "selected": "yield",
+              "before": 0.35930568104643407,
+              "after": 0.3816233326392931
+            }
+          ],
+          "matches": 23
+        },
+        "train": {
+          "rows": 72,
+          "baseMatches": 62,
+          "corrections": 10,
+          "corrected": 1,
+          "retained": 56,
+          "baseNLL": 0.6507316084556272,
+          "candidateNLL": 0.5446564152694976,
+          "matches": 57
+        }
+      },
+      "final": {
+        "validation": {
+          "rows": 10,
+          "baseMatches": 8,
+          "corrections": 2,
+          "corrected": 2,
+          "retained": 6,
+          "baseNLL": 0.6021069009364706,
+          "candidateNLL": 0.5110537578176271,
+          "changes": [
+            {
+              "case": "23ef55542366ed45f4fa68b545e6bb8d79584bd4e8b2268fc0d7bd62f0957f36",
+              "scenario": "person_wait",
+              "stationM": 7832.73,
+              "seed": 17389,
+              "frame": 3408,
+              "target": "yield",
+              "base": "yield",
+              "selected": "approach_crosswalk",
+              "before": 0.38855606501902185,
+              "after": 0.3695337425240516
+            },
+            {
+              "case": "86247aff40e4c20ef2836be9007c9543674ec5cd3d0d50cb2f51182d2674647d",
+              "scenario": "cautious_restart",
+              "stationM": 9553.0,
+              "seed": 8421,
+              "frame": 1020,
+              "target": "creep",
+              "base": "yield",
+              "selected": "creep",
+              "before": 0.4577496478194579,
+              "after": 0.5824816542885557
+            },
+            {
+              "case": "c5bdf89341356c3aac8c5f62916dc5e40129ebd91270979b0b11cb3481d93adb",
+              "scenario": "person_wait",
+              "stationM": 8138.92,
+              "seed": 17389,
+              "frame": 9696,
+              "target": "yield",
+              "base": "yield",
+              "selected": "creep",
+              "before": 0.5248062683922597,
+              "after": 0.42107419017130476
+            },
+            {
+              "case": "e062be484e2b45b98ebe92b0f86090b8bf77f5f16d9164f6edcea71663eadc98",
+              "scenario": "cautious_restart",
+              "stationM": 9611.16,
+              "seed": 17389,
+              "frame": 4200,
+              "target": "creep",
+              "base": "yield",
+              "selected": "creep",
+              "before": 0.49123854940545747,
+              "after": 0.5867373432575295
+            }
+          ],
+          "matches": 8
+        },
+        "recorderRevision": "aebfef152133c0fe8140d8c23b56b0d7d6733255d9bb9b85192d0d65b183d380",
+        "test": {
+          "rows": 28,
+          "baseMatches": 25,
+          "corrections": 3,
+          "corrected": 2,
+          "retained": 22,
+          "baseNLL": 0.6885071689911072,
+          "candidateNLL": 0.5143550186717774,
+          "changes": [
+            {
+              "case": "3f685f6e7a83a150ec8b60101ea901e88104c21f8a5108b34c35c6e8c432f152",
+              "scenario": "person_wait",
+              "stationM": 8743.89,
+              "seed": 29443,
+              "frame": 80340,
+              "target": "yield",
+              "base": "yield",
+              "selected": "ease_left",
+              "before": 0.3583661380706673,
+              "after": 0.3103490630417041
+            },
+            {
+              "case": "41ede59f949d31458439db15f771a0c65f1226f754dff54dfe01815b2a21c87b",
+              "scenario": "person_wait",
+              "stationM": 6486.53,
+              "seed": 29443,
+              "frame": 45876,
+              "target": "yield",
+              "base": "yield",
+              "selected": "approach_crosswalk",
+              "before": 0.3466741660597096,
+              "after": 0.35191761558886697
+            },
+            {
+              "case": "8058744d23ab6ad6261852001abded672e46d49e43500a6306b95547f5898f22",
+              "scenario": "cautious_restart",
+              "stationM": 9611.09,
+              "seed": 29443,
+              "frame": 276,
+              "target": "creep",
+              "base": "yield",
+              "selected": "creep",
+              "before": 0.4985396129027892,
+              "after": 0.5839016158609928
+            },
+            {
+              "case": "b468be6ecd802e8ed370d49a1744af174184694a52d4a25452cf6d5830be902c",
+              "scenario": "person_wait",
+              "stationM": 5022.62,
+              "seed": 29443,
+              "frame": 24516,
+              "target": "yield",
+              "base": "yield",
+              "selected": "creep",
+              "before": 0.504381061626597,
+              "after": 0.41680819241054246
+            },
+            {
+              "case": "ff16b1cf621fba7905b2e6e6282d8c59164546c67ad64987f337a32ebf88d30e",
+              "scenario": "cautious_restart",
+              "stationM": 9453.7,
+              "seed": 29443,
+              "frame": 2328,
+              "target": "creep",
+              "base": "yield",
+              "selected": "creep",
+              "before": 0.45485118448206935,
+              "after": 0.5902739081558734
+            }
+          ],
+          "matches": 24
+        },
+        "train": {
+          "rows": 72,
+          "baseMatches": 62,
+          "corrections": 10,
+          "corrected": 7,
+          "retained": 52,
+          "baseNLL": 0.6507316084556272,
+          "candidateNLL": 0.4915705438163701,
+          "matches": 59
+        }
+      }
+    }
+  },
+  "terminalMetrics": "Last 450 control ticks at 5 Hz. Calls count fresh model queries. Model yield with creep available includes carried decisions. Guard ticks have a compulsory action. The signal aspect comes from camera reconstruction.",
+  "drives": {
+    "baseD1": {
+      "commonTime": {
+        "seconds": 550.8,
+        "odometerM": 1495.408,
+        "remainingM": 12956.011,
+        "belowOneMphSeconds": 243.8,
+        "modelCalls": 864,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "W Burnside Street",
+        "atGoal": false
+      },
+      "policy": "LiquidAI/d1-2B-MLX-4bit",
+      "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+      "reason": "Less than 2 m traveled in 90 seconds",
+      "final": {
+        "seconds": 550.8,
+        "odometerM": 1495.408,
+        "remainingM": 12956.011,
+        "belowOneMphSeconds": 243.8,
+        "modelCalls": 864,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "W Burnside Street",
+        "atGoal": false
+      },
+      "peakMph": 29.99,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 2754,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 504,
+        "slow_for_traffic": 11,
+        "approach_stop": 182,
+        "yield": 82,
+        "creep": 60,
+        "change_left": 1,
+        "approach_crosswalk": 4,
+        "ease_left": 10,
+        "change_right": 5,
+        "abort_change": 4,
+        "ease_right": 1
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 345
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "yield to car blocking front right",
+          "ticks": 39
+        },
+        {
+          "authority": "model",
+          "maneuver": "proceed",
+          "constraint": null,
+          "ticks": 17
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "car conflicts with the forward path",
+          "ticks": 17
+        }
+      ],
+      "memoryPeakBytes": 5765282928,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "70.850000",
+        "nb_frames": "1417",
+        "playbackSpeed": 8,
+        "file": "base/drive.mp4",
+        "sha256": "b4c2f7a1d6cf788ce7f43f9c305a7e739196acd3414281423a84eae69c672708"
+      },
+      "resultSHA256": "5407b9753a22e9ef6029c740cbc2a05f468b595238cb4b3218aeb948bf3ee654",
+      "last90s": {
+        "exposures": 450,
+        "guard": 428,
+        "calls": 10,
+        "modelChoices": {
+          "proceed": 7,
+          "approach_stop": 3
+        },
+        "greenHold": 140,
+        "modelYieldWithCreepAvailable": 0,
+        "signalAspects": {
+          "green": 157,
+          "amber": 34,
+          "red": 259
+        },
+        "travelM": 1.667
+      }
+    },
+    "localV3": {
+      "commonTime": {
+        "seconds": 550.8,
+        "odometerM": 2059.435,
+        "remainingM": 12390.826,
+        "belowOneMphSeconds": 166.8,
+        "modelCalls": 1071,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "W Burnside Street",
+        "atGoal": false
+      },
+      "policy": "head",
+      "revision": "6f43eb337c6ebbbfbb7643faf19ad1f0c02037696894a9e59daef40c27a90b3a",
+      "reason": "Less than 2 m traveled in 90 seconds",
+      "final": {
+        "seconds": 3019.6,
+        "odometerM": 9506.437,
+        "remainingM": 4940.564,
+        "belowOneMphSeconds": 986.2,
+        "modelCalls": 5979,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "Connecting ramp",
+        "atGoal": false
+      },
+      "peakMph": 39.49,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 15098,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 3804,
+        "slow_for_traffic": 297,
+        "approach_stop": 1076,
+        "yield": 307,
+        "creep": 274,
+        "approach_crosswalk": 11,
+        "ease_left": 84,
+        "ease_right": 95,
+        "keep_right": 31
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 363
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "car conflicts with the forward path",
+          "ticks": 76
+        },
+        {
+          "authority": "model",
+          "maneuver": "creep",
+          "constraint": null,
+          "ticks": 7
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "yield to car crossing path",
+          "ticks": 2
+        }
+      ],
+      "memoryPeakBytes": 6592137304,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "379.450000",
+        "nb_frames": "7589",
+        "playbackSpeed": 8,
+        "file": "trained/drive.mp4",
+        "sha256": "130858eba331ad2444b622b6bb8bc54193869bf43211173b08151d69bb0b64f8"
+      },
+      "resultSHA256": "2bf664cce2cdfac52dd1d81a63d2db8beec7bc3df56943952a7162c6fec2e76f",
+      "firstChange": {
+        "frame": 3396,
+        "seconds": 56.6,
+        "street": "West Burnside Street",
+        "inputSHA256": "cd6ebcd88a05c6dedf15c1e0bb2978d13f510fd0cf71526531737bc58d59fdd7",
+        "modelViewSHA256": "30b6cffa00dcd3d3a1fa5b42521fb98722a8bfe5cd727f54d66336c49d344a3f",
+        "base": {
+          "maneuver": {
+            "type": "choice",
+            "choice": "proceed",
+            "confidence": 0.3797156117384295,
+            "probabilities": {
+              "yield": 0.3300436843012844,
+              "proceed": 0.3797156117384295,
+              "creep": 0.2902407039602862
+            }
+          }
+        },
+        "candidate": {
+          "maneuver": {
+            "type": "choice",
+            "choice": "creep",
+            "confidence": 0.4142959055143897,
+            "probabilities": {
+              "yield": 0.19337206816403335,
+              "proceed": 0.3923320263215769,
+              "creep": 0.4142959055143897
+            }
+          }
+        }
+      },
+      "verifiedPrefixExposures": 284,
+      "last90s": {
+        "exposures": 450,
+        "guard": 443,
+        "calls": 1,
+        "modelChoices": {
+          "creep": 1
+        },
+        "greenHold": 160,
+        "modelYieldWithCreepAvailable": 0,
+        "signalAspects": {
+          "green": 167,
+          "amber": 36,
+          "red": 247
+        },
+        "travelM": 1.78
+      }
+    },
+    "haloStep9": {
+      "commonTime": {
+        "seconds": 550.8,
+        "odometerM": 2092.408,
+        "remainingM": 12357.876,
+        "belowOneMphSeconds": 163.0,
+        "modelCalls": 1102,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "W Burnside Street",
+        "atGoal": false
+      },
+      "policy": "mid-mlx",
+      "revision": "8496aa201981a24d780ec0ca3651155bfd0212ba6290199c363c3b3439fd2657",
+      "reason": "Less than 2 m traveled in 90 seconds",
+      "final": {
+        "seconds": 1186.0,
+        "odometerM": 5019.303,
+        "remainingM": 9432.017,
+        "belowOneMphSeconds": 364.8,
+        "modelCalls": 2407,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "W Burnside Road",
+        "atGoal": false
+      },
+      "peakMph": 35.03,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 5930,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 1507,
+        "slow_for_traffic": 61,
+        "approach_stop": 508,
+        "yield": 204,
+        "ease_right": 46,
+        "ease_left": 20,
+        "creep": 37,
+        "approach_crosswalk": 1,
+        "keep_right": 21,
+        "change_right": 1,
+        "abort_change": 1
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "model",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 386
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 19
+        },
+        {
+          "authority": "model",
+          "maneuver": "proceed",
+          "constraint": null,
+          "ticks": 9
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "truck conflicts with the forward path",
+          "ticks": 9
+        }
+      ],
+      "memoryPeakBytes": 6178883552,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "150.250000",
+        "nb_frames": "3005",
+        "playbackSpeed": 8,
+        "file": "halo/drive.mp4",
+        "sha256": "4f1ef4fa4f5f4807b583892441e4424622ce025c588cbf341a622f6658698d8c"
+      },
+      "resultSHA256": "409e28245de6a7e4d574c8b3be4142e7a6ad640b9c0b8233666d19f6b1fc286b",
+      "firstChange": {
+        "frame": 4284,
+        "seconds": 71.4,
+        "street": "West Burnside Street",
+        "inputSHA256": "a684f63a93ff39f8ff18e63c3abf95e6f58c16927e52516c46af11219552d8bb",
+        "modelViewSHA256": "874c04faee302c3985114153e37725ab038de6d65d5453b26eece6bd7773cb6a",
+        "base": {
+          "maneuver": {
+            "type": "choice",
+            "choice": "creep",
+            "confidence": 0.539349026004746,
+            "probabilities": {
+              "yield": 0.460650973995254,
+              "creep": 0.539349026004746
+            }
+          }
+        },
+        "candidate": {
+          "maneuver": {
+            "type": "choice",
+            "choice": "yield",
+            "confidence": 0.5767883415555264,
+            "probabilities": {
+              "yield": 0.5767883415555264,
+              "creep": 0.4232116584444736
+            }
+          }
+        }
+      },
+      "verifiedPrefixExposures": 358,
+      "last90s": {
+        "exposures": 450,
+        "guard": 44,
+        "calls": 59,
+        "modelChoices": {
+          "ease_left": 10,
+          "yield": 43,
+          "proceed": 6
+        },
+        "greenHold": 0,
+        "modelYieldWithCreepAvailable": 387,
+        "signalAspects": {
+          "unknown": 450
+        },
+        "travelM": 1.969
+      }
+    },
+    "haloStep18": {
+      "commonTime": {
+        "seconds": 550.8,
+        "odometerM": 2119.287,
+        "remainingM": 12331.029,
+        "belowOneMphSeconds": 160.6,
+        "modelCalls": 1097,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "W Burnside Street",
+        "atGoal": false
+      },
+      "policy": "final-mlx",
+      "revision": "aebfef152133c0fe8140d8c23b56b0d7d6733255d9bb9b85192d0d65b183d380",
+      "reason": "Less than 2 m traveled in 90 seconds",
+      "final": {
+        "seconds": 1777.0,
+        "odometerM": 7787.509,
+        "remainingM": 6663.661,
+        "belowOneMphSeconds": 395.6,
+        "modelCalls": 3840,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "SW Barnes Road",
+        "atGoal": false
+      },
+      "peakMph": 34.99,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 8885,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 2669,
+        "slow_for_traffic": 246,
+        "approach_stop": 410,
+        "approach_crosswalk": 14,
+        "creep": 189,
+        "ease_right": 153,
+        "yield": 79,
+        "approach_junction": 8,
+        "ease_left": 12,
+        "keep_right": 60
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "yield to truck blocking front left",
+          "ticks": 236
+        },
+        {
+          "authority": "model",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 156
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "yield to bus blocking front left",
+          "ticks": 24
+        },
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": "car conflicts with the forward path",
+          "ticks": 9
+        }
+      ],
+      "memoryPeakBytes": 6439864360,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "224.100000",
+        "nb_frames": "4482",
+        "playbackSpeed": 8,
+        "file": "final/drive.mp4",
+        "sha256": "3ef67192bd672d4e172fb83fa91da718fd557e96820677073c1e2aad7085509d"
+      },
+      "resultSHA256": "22004cf7e6807708b73c7231e5dcbdcec5eeb6577f095b0a2e260f0b0e85db6c",
+      "firstChange": {
+        "frame": 2076,
+        "seconds": 34.6,
+        "street": "West Burnside Street",
+        "inputSHA256": "876eeb58dcab69ac86925ec07c0bd980fe893703afb7054c1777e3bcda3cd4c1",
+        "modelViewSHA256": "a344af2b43f16697e013c92aac35c784b9922be387402ad21d00b956669a18df",
+        "base": {
+          "maneuver": {
+            "type": "choice",
+            "choice": "yield",
+            "confidence": 0.5,
+            "probabilities": {
+              "yield": 0.5,
+              "approach_crosswalk": 0.5
+            }
+          }
+        },
+        "candidate": {
+          "maneuver": {
+            "type": "choice",
+            "choice": "approach_crosswalk",
+            "confidence": 0.5306298144815031,
+            "probabilities": {
+              "yield": 0.4693701855184969,
+              "approach_crosswalk": 0.5306298144815031
+            }
+          }
+        }
+      },
+      "verifiedPrefixExposures": 174,
+      "last90s": {
+        "exposures": 450,
+        "guard": 283,
+        "calls": 28,
+        "modelChoices": {
+          "keep_right": 1,
+          "proceed": 3,
+          "ease_right": 1,
+          "yield": 19,
+          "creep": 4
+        },
+        "greenHold": 121,
+        "modelYieldWithCreepAvailable": 157,
+        "signalAspects": {
+          "green": 131,
+          "amber": 34,
+          "red": 285
+        },
+        "travelM": 1.33
+      }
+    }
+  },
+  "haloStep18Stop": {
+    "greenGuardTicks": 121,
+    "greenGuardTicksWithBusBlockingBothProceedAndCreep": 119,
+    "frame": 104400,
+    "inputSHA256": "9c1a29e8b3bb6f673abae6bba0d9505dba6898f42aca6a382adcca9e017722e5",
+    "seconds": 1740.0,
+    "videoSeconds": 217.5,
+    "signal": "green",
+    "guardCaption": "yield to truck blocking front left",
+    "modelCalled": false,
+    "recordedPlans": [
+      {
+        "name": "yield",
+        "allowed": true,
+        "reason": null,
+        "conflict": null
+      },
+      {
+        "name": "proceed",
+        "allowed": false,
+        "reason": "path occupied",
+        "conflict": {
+          "actor": 7718,
+          "timeS": 0.2,
+          "relation": "alongside left"
+        }
+      },
+      {
+        "name": "creep",
+        "allowed": false,
+        "reason": "path occupied",
+        "conflict": {
+          "actor": 7718,
+          "timeS": 0.2,
+          "relation": "alongside left"
+        }
+      },
+      {
+        "name": "ease_left",
+        "allowed": false,
+        "reason": "path occupied",
+        "conflict": {
+          "actor": 7718,
+          "timeS": 0.2,
+          "relation": "alongside left"
+        }
+      },
+      {
+        "name": "ease_right",
+        "allowed": false,
+        "reason": "path occupied",
+        "conflict": {
+          "actor": 7718,
+          "timeS": 0.2,
+          "relation": "alongside left"
+        }
+      },
+      {
+        "name": "back_off",
+        "allowed": false,
+        "reason": "rear corner clearance unverified",
+        "conflict": {
+          "actor": 7805,
+          "timeS": 2.2,
+          "relation": "blocking front left"
+        }
+      }
+    ],
+    "tracks": [
+      {
+        "id": 7805,
+        "kind": "truck",
+        "views": [
+          "left-repeater"
+        ],
+        "footprint": {
+          "center": [
+            -2.64,
+            -2.15
+          ],
+          "lengthM": 6.0,
+          "widthM": 2.2,
+          "axisDeg": 165.2,
+          "source": "camera ground edge",
+          "view": "left-repeater"
+        }
+      },
+      {
+        "id": 7718,
+        "kind": "bus",
+        "views": [
+          "front-main"
+        ],
+        "footprint": {
+          "center": [
+            -3.38,
+            5.77
+          ],
+          "axisDeg": 165.0,
+          "lengthM": 10,
+          "widthM": 2.5,
+          "heightM": 3.1,
+          "roadHeightRelativeM": 0.0,
+          "source": "camera box reprojection",
+          "view": null,
+          "boxIoU": 0.84,
+          "worstViewIoU": 0.84,
+          "cameraCount": 1
+        }
+      }
+    ],
+    "operatorOnlyReferenceWithin7mLateralAnd12mLongitudinal": [
+      {
+        "actorId": "npc-2981",
+        "kind": "car",
+        "center": [
+          -0.1724794304820021,
+          -6.554482136426395
+        ],
+        "axisDeg": 4.289813625274837,
+        "widthM": 1.84,
+        "lengthM": 4.52
+      },
+      {
+        "actorId": "npc-3169",
+        "kind": "bus",
+        "center": [
+          -3.2956238559984943,
+          3.5449249725390106
+        ],
+        "axisDeg": -188.9938273221728,
+        "widthM": 2.55,
+        "lengthM": 11.85
+      }
+    ],
+    "finding": "The front bus estimate blocked all forward plans. A second left-repeater track labeled truck blocked reversing. The nearby operator reference shows one bus and a trailing car. Removing the truck alone would not clear the forward paths."
+  }
+}

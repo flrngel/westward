@@ -45,7 +45,31 @@ In a separate three-second replay of the earlier cyclist regression at 6,486.53 
 
 An earlier 51047 experiment on 0.13.145 recorded one candidate collision and mismatched initial images. It is excluded from the comparison. The paired evaluator now starts each arm in a fresh page. Two archived collision traces also exposed insufficient separation between Southwest Park Way and OR 217. The shared simulator now uses an estimated bridge profile. Replaying both traces through the previous impacts gave zero collisions. The precise cause of the excluded run's impact is unconfirmed.
 
-These short runs establish a local restart improvement. They leave end-to-end arrival, STOP-sign handling, performance on other roads and overall safety unresolved. No paid training ran.
+These short runs establish a local restart improvement. They leave end-to-end arrival, STOP-sign handling, performance on other roads and overall safety unresolved. This local phase used no paid training.
+
+## One Halo fit and four Nike departures
+
+**None reached Nike.** The local V3 head traveled farthest, with 4.94 km remaining. The final Halo checkpoint covered the most distance in the first 550.8 seconds, the longest interval shared by all four drives. It also lost three previously correct pedestrian waits in the separate-seed examples. Base D1 remains the default. [Training receipts, scores, video hashes and stop analysis](../../docs/results/d1-original-harness/halo-nike-61583.json)
+
+| Driver | Separate-seed matches | Distance in 550.8 s | Below 1 mph in 550.8 s | Calls in 550.8 s | Distance at stop | Road at stop |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Base D1 | 25/28 | 1.495 km | 243.8 s | 864 | 1.495 km | W Burnside Street |
+| Local V3 head | 27/28 | 2.059 km | 166.8 s | 1,071 | 9.506 km | Connecting ramp |
+| Halo step 9 | 23/28 | 2.092 km | 163.0 s | 1,102 | 5.019 km | W Burnside Road |
+| Halo step 18 | 24/28 | 2.119 km | 160.6 s | 1,097 | 7.788 km | SW Barnes Road |
+
+The H100 job used $0.295 in Modal credits. After a one-update save and reload check, Halo started from upstream D1 and trained all 1.918 billion parameters for one epoch on the same 72 V3 examples. Both native reload probes reproduced the maneuver logits exactly for the single query checked. Both saved checkpoints were downloaded, verified by hash and converted to 4-bit MLX. Step 9 preserved all eight originally correct validation choices. Step 18 preserved six and corrected two. The validation rule favored preservation and selected step 9 before scoring the other splits. Step 18 was also driven for diagnosis. Seed 29443 supplied the 28 previously inspected development examples.
+
+Each driver started at Burnside Bridge with 14.45 km remaining on route 2, using fresh traffic seed 61583 and moderate density. The audit checked the camera and model inputs through each pair's first different control. Each run continued independently without a reset or a branch until the vehicle traveled less than two metres over 90 seconds. All four recorded zero collisions, contacts, people hit, red crossings and off-road time. A single seed on familiar roads cannot establish general safety.
+
+The last 90 seconds show two different limits. At step 9, D1 chose yield on 43 of 59 queries. The car held a model-selected yield while creep was available for 387 of 450 control ticks. At step 18, the planner forced a hold on 121 green-light ticks. Its estimated bus footprint blocked both proceed and creep on 119 of them. At 29:00 of simulated time, a second track labeled truck blocked reverse. The operator reference showed one nearby bus and a car behind. The reference is available only for evaluation. D1 received no query at that instant because only yield was allowed.
+
+To score already exported weights and audit a pair of recordings, run from the repository root with the recorder Python environment. Use a new path for the selection report. Keep each MP4 beside its original JSONL, result JSON and input ZIP.
+
+```sh
+PYTHONPATH=. python training/d1/select_checkpoint.py "$V3" "$MID_MLX" "$FINAL_MLX" "$REPORT"
+python training/d1/compare_commute.py "$BASE_MP4" "$CANDIDATE_MP4"
+```
 
 ## Focused maneuver dataset
 
