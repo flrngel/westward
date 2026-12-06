@@ -13,13 +13,15 @@ from scipy.special import log_softmax, softmax
 
 from check_focus import check_files, frozen_model, readout
 from decision_dataset import dump, rows
-from drivers.local_vision.maneuver_head import WEIGHTS, activations, attach, representation, save_head
+from drivers.local_vision.maneuver_head import (
+    RESTART, WEIGHTS, activations, attach, representation, restart_representation, save_head,
+)
 from drivers.local_vision.memory_pressure import require_headroom
 from local_fit import MODEL, REVISION, infer
 
 
-def fit_menu(records, names):
-    centers = np.stack([representation(x[0], row["state"]) for row, x in records])
+def fit_menu(records, names, encode=representation):
+    centers = np.stack([encode(x[0], row["state"]) for row, x in records])
     gram = np.stack([activations(x, centers) for x in centers])
     base = np.log([[r["teacherDistribution"][k] for k in names] for r, _ in records])
     target = np.array([[r["targetDistribution"][k] for k in names] for r, _ in records])
@@ -42,7 +44,7 @@ def fit_menu(records, names):
     return (centers, result.x.reshape(base.shape)), stats
 
 
-def fit(model, dataset, records):
+def fit(model, dataset, records, *, restart=False):
     observed = readout(model, dataset / "train", records)
     groups = {}
     for row, (example, _) in zip(records, observed, strict=True):
@@ -55,7 +57,11 @@ def fit(model, dataset, records):
             stats.append(result)
     if not heads:
         raise ValueError("Missing measured corrections")
-    return heads, stats
+    specialist = None
+    if restart:
+        specialist, result = fit_menu(groups[RESTART], RESTART, restart_representation)
+        stats.append(dict(result, context="restricted side visibility at low speed"))
+    return heads, stats, specialist
 
 
 def evaluate(model, folder, records):
@@ -79,7 +85,7 @@ def evaluate(model, folder, records):
                 changes=[e for e in decisions if e["base"] != e["selected"]])
 
 
-def train(dataset, output):
+def train(dataset, output, *, restart=False):
     if output.exists():
         raise FileExistsError(output)
     groups, distance = check_files(dataset)
@@ -87,12 +93,12 @@ def train(dataset, output):
     if manifest["schema"] != "westward.d1-contrast.v3":
         raise ValueError("Expected the V3 training split")
     model = frozen_model()
-    heads, stats = fit(model, dataset, groups["train"])
+    heads, stats, specialist = fit(model, dataset, groups["train"], restart=restart)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "checkpoint"
         stage.mkdir()
-        save_head(stage, heads)
+        save_head(stage, heads, specialist)
         digest = hashlib.sha256((stage / WEIGHTS).read_bytes()).hexdigest()
         report = dict(model=MODEL, revision=REVISION, checkpointSHA256=digest, menus=stats,
                       dataset=manifest, separationM=distance, scores={})
@@ -112,5 +118,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--restart", action="store_true", help="Fit the low-speed side-visibility readout")
     args = parser.parse_args()
-    train(args.dataset, args.output)
+    train(args.dataset, args.output, restart=args.restart)

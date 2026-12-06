@@ -13,6 +13,7 @@ from .drive import MODEL, REVISION
 
 WEIGHTS = "maneuver-head.safetensors"
 SCHEMA = "westward.d1-maneuver-head.v1"
+RESTART = ("yield", "creep")
 
 
 def representation(hidden, state):
@@ -34,15 +35,36 @@ def representation(hidden, state):
                  2 * float(state["road"]["visibleCrosswalk"])]
 
 
+def restart_representation(hidden, state):
+    """Compare the swept strip separately from the appearance of a clipped side view."""
+    road = state["road"]
+    strip = road["forwardStripSurface"][0]
+    proposal = state["feasiblePaths"]["creep"]
+    stop = road["plannedStopLineAheadM"]
+    gap = state["temporal"]["frontGapM"]
+    # A longer visual length scale transfers short, clear restart examples
+    # across changes of background. Keep traffic and crossing cues local.
+    x = representation(hidden, state)
+    x[:-4] *= 0.065 / 0.18
+    return np.r_[x, 3 * strip["occludedFraction"], 2 * (1 - strip["livePavementFraction"]),
+                 2 * (1 - strip["evidenceWeight"]), proposal["inThreeSecondsM"][1] / 3,
+                 3 * max(0, 1 - gap / 10) if gap is not None else 0,
+                 3 * max(0, 1 - stop / 15) if stop is not None else 0,
+                 3 * float(road["signalForOurApproach"] in ("amber", "red"))]
+
+
 def activations(x, centers):
     return np.exp(-0.5 * np.sum((centers - x) ** 2, axis=1))
 
 
-def save_head(path, heads):
+def save_head(path, heads, restart=None):
     arrays = {}
     for i, (centers, weights) in enumerate(heads.values()):
         arrays[f"centers.{i}"] = mx.array(centers, dtype=mx.float32)
         arrays[f"weights.{i}"] = mx.array(weights, dtype=mx.float32)
+    if restart is not None:
+        arrays["restart.centers"] = mx.array(restart[0], dtype=mx.float32)
+        arrays["restart.weights"] = mx.array(restart[1], dtype=mx.float32)
     mx.save_safetensors(str(path / WEIGHTS), arrays, metadata={
         "schema": SCHEMA, "model": MODEL, "revision": REVISION, "choices": json.dumps(list(heads))
     })
@@ -56,6 +78,13 @@ class ManeuverEngine(SystemOne):
         if (meta["schema"], meta["model"], meta["revision"]) != (SCHEMA, MODEL, REVISION):
             raise ValueError("Incompatible maneuver head or base revision")
         self.heads = {}
+        self.restart = None
+        if "restart.centers" in tensors:
+            centers, weights = (np.array(tensors["restart." + key]) for key in ("centers", "weights"))
+            if (centers.ndim != 2 or weights.shape != (len(centers), len(RESTART))
+                    or not np.isfinite(centers).all() or not np.isfinite(weights).all()):
+                raise ValueError("Invalid restart classifier")
+            self.restart = centers, weights
         for i, names in enumerate(json.loads(meta["choices"])):
             centers = np.array(tensors[f"centers.{i}"])
             weights = np.array(tensors[f"weights.{i}"])
@@ -79,7 +108,14 @@ class ManeuverEngine(SystemOne):
                 continue
             centers, weights = head
             (slot,) = slots
-            x = representation(np.array(hidden[slot]), self.driving_state)
+            state = self.driving_state
+            encode = representation
+            if (self.restart is not None and tuple(question.criteria) == RESTART
+                    and state["road"]["occludedSides"] and state["road"]["forwardStripSurface"]
+                    and abs(state["vehicle"]["speedMph"]) < 1.5):
+                centers, weights = self.restart
+                encode = restart_representation
+            x = encode(np.array(hidden[slot]), state)
             residual = activations(x, centers) @ weights
             # Reuse the native calibrated readout as the prior for this softmax.
             scores = np.asarray(probabilities[i]) * np.exp(residual - residual.max())
