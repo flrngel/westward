@@ -64,11 +64,11 @@ def replay_prefix(source, frame):
     raise ValueError("Missing decision frame")
 
 
-def rollout(page, policy, first, previous, frame, action):
+def rollout(page, policy, first, previous, frame, action, *, controls=15):
     policy.initial_alternative = action
     totals = outcome(frame, previous)
     evidence = []
-    for i in range(15):
+    for i in range(controls):
         check_memory()
         if i:
             packet = page.evaluate("rec.observe()")
@@ -78,7 +78,7 @@ def rollout(page, policy, first, previous, frame, action):
         cmd, _, _, detail = policy.decide(jpeg, samples)
         selected = detail["decisionInterval"]["maneuver"]
         if not i:
-            if not detail["answers"]:
+            if frame and not detail["answers"]:
                 raise ValueError("No new native choice at onset")
             initial = detail
         shot = page.evaluate("c => rec.trialStep(c)", cmd)
@@ -92,10 +92,14 @@ def rollout(page, policy, first, previous, frame, action):
                              progressM=round(totals["routeProgressM"], 4),
                              gapM=min(99, round(ref.gap, 3)), personM=min(99, round(ref.person, 3)),
                              speedMph=round(state["speedMph"], 3), signal=ref.phase))
+        if not frame:
+            evidence[-1].update(modelCalled=detail["decisionInterval"]["modelCalled"],
+                                inputSHA256=digest([detail["modelViewSHA256"], detail["modelInput"],
+                                                    detail["modelQuery"]]))
         previous = state
         if state["disabled"] or state["atGoal"]:
             break
-    totals["complete"] = totals["endFrame"] - frame == 180
+    totals["complete"] = totals["endFrame"] - frame == controls * 12
     return initial, dict(action=evidence[0]["choice"], outcome=totals, steps=evidence)
 
 
