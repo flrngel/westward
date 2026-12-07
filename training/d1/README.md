@@ -2,6 +2,27 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## Local V5 on 0.13.150
+
+The 72-row V4 training set had no measured correction from yield to proceed in the two-choice menu. Its slowest successful example of proceeding in that menu was at 4.81 mph. We added 24 observed releases, four close-obstacle holds and one measured release. Of five planned action comparisons, two could not reproduce an available intervention. The other three had clean three-second outcomes and improved progress. One fell on training roads and two fell on validation roads. Evaluation data never entered the fit.
+
+We trained six heads locally. Training the original visual representation with three different imitation weights kept both validation errors. A wider image kernel with lateral proximity, front clearance, pavement and visibility features corrected both. The selected model, `context-60`, uses 60% demonstrated action and 40% native D1 probability for the new retained releases. There are 225 learned scalar coefficients in the full head. The backbone, candidate generator, mandatory holds and vehicle controller are unchanged.
+
+| Measurement | Halo V4 | Local V5 |
+| --- | ---: | ---: |
+| Validation choices | 23/25 | 25/25 |
+| Previously inspected seed 29443 | 41/42 | 41/42 |
+| SW Barnes Road distance in 12 s | 56.00 m | 64.07 m |
+| Time below 1 mph | 1.8 s | 0.2 s |
+| Time with positive brake input | 2.6 s | 2.2 s |
+| Model yield selections | 2 | 3 |
+
+Both checkpoint runs used the same simulator, traffic seed 61583, route 2, moderate traffic and frame 94380 of the archived trip. Camera hashes, instruments, rendered model views, state and query matched through the first different action at frame 94440. V4 assigned 49.73% to proceeding and V5 assigned 78.84%. Both runs recorded zero contacts, pedestrian hits, collisions, red crossings and off-road time. V5 still selected yield on three other menus and ended at 19.62 mph versus 22.40 mph. This one comparison cannot establish commute-wide gains or an arrival. The missed junction approach on seed 29443 also remains.
+
+The local replay of the V4 training recipe matched the original H100 tensors within 1.5e-8. For V5, the initial Torch reproduction agreed on choices but differed in probability by up to 0.000142. Tighter convergence for the lane kernel reduced that difference to 0.00000215. The staged Torch model and optimizer converged in 386 CPU steps with the same 168 choices as the final local checkpoint. No paid job, full Halo trainer run, publication or replacement of the V4 submission took place.
+
+[Data and fitting commands](LANE_DECISIONS.md) · [Selection, CPU parity and driving evidence](../../docs/results/d1-original-harness/local-v5.json) · [Reviewed forks](../../docs/results/d1-original-harness/lane-forks.json)
+
 ## Clear-road braking in 0.13.149
 
 Two 12-second branches of the recorded Halo V4 commute compare 0.13.148 with 0.13.149. We replayed earlier controls to restore the physics, warmed the camera tracks for three seconds and let the same Halo V4 checkpoint drive independently. Both arms used route 2, moderate traffic and seed 61583. Camera bytes and instrument samples matched through the first control change in each pair. Distances are odometer changes during the window.

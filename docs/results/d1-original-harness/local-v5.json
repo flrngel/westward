@@ -1,0 +1,317 @@
+{
+  "experiment": "Frozen D1 lane choices on 0.13.150",
+  "simulatorCommit": "745e949",
+  "trainingCreditsUsed": 0,
+  "data": {
+    "rows": {
+      "train": 101,
+      "validation": 25,
+      "test": 42
+    },
+    "seeds": {
+      "train": [
+        8421,
+        17389
+      ],
+      "validation": [
+        8421,
+        17389
+      ],
+      "test": [
+        29443
+      ]
+    },
+    "duplicatePixels": 0,
+    "maxProbabilityError": 0.0,
+    "minTrainTestThumbnailRGBMeanAbsoluteError255": 3.0341434478759766
+  },
+  "fit": {
+    "referenceMaxAbsError": 1.4901161193847656e-08,
+    "referenceSHA256": "f3f37ea4b4da51bbde5657516139ca13edad274e210a7e432cd5cc9a0eae5756",
+    "candidates": {
+      "lane-20": {
+        "validation": {
+          "rows": 25,
+          "correct": 23,
+          "misses": [
+            10,
+            11
+          ],
+          "originalCorrect": 10,
+          "extraHolds": 1,
+          "extraReleases": 14,
+          "balancedNLL": 0.42391560653979743
+        },
+        "train": {
+          "rows": 101,
+          "correct": 101,
+          "misses": [],
+          "originalCorrect": 72,
+          "extraHolds": 4,
+          "extraReleases": 25,
+          "balancedNLL": 0.3149900120696043
+        },
+        "sha256": "6cb78aea5a682c22701fa1a3bcab1139a46b23a3597517fda8266394350781cc"
+      },
+      "lane-40": {
+        "validation": {
+          "rows": 25,
+          "correct": 23,
+          "misses": [
+            10,
+            11
+          ],
+          "originalCorrect": 10,
+          "extraHolds": 1,
+          "extraReleases": 14,
+          "balancedNLL": 0.39991625766374783
+        },
+        "train": {
+          "rows": 101,
+          "correct": 101,
+          "misses": [],
+          "originalCorrect": 72,
+          "extraHolds": 4,
+          "extraReleases": 25,
+          "balancedNLL": 0.2631777411728278
+        },
+        "sha256": "5a07cb6eba09ad73a84594a33c6aadf9018104d42dca41db996021dcbbe5da80"
+      },
+      "lane-60": {
+        "validation": {
+          "rows": 25,
+          "correct": 23,
+          "misses": [
+            10,
+            11
+          ],
+          "originalCorrect": 10,
+          "extraHolds": 1,
+          "extraReleases": 14,
+          "balancedNLL": 0.376015638114061
+        },
+        "train": {
+          "rows": 101,
+          "correct": 101,
+          "misses": [],
+          "originalCorrect": 72,
+          "extraHolds": 4,
+          "extraReleases": 25,
+          "balancedNLL": 0.2169177582677499
+        },
+        "sha256": "c7dac7b08281d33a5c203c3b1b658946915c15b27df0d3e284f676da1dd9c555"
+      },
+      "context-20": {
+        "validation": {
+          "rows": 25,
+          "correct": 25,
+          "misses": [],
+          "originalCorrect": 10,
+          "extraHolds": 1,
+          "extraReleases": 14,
+          "balancedNLL": 0.34095657709917393
+        },
+        "train": {
+          "rows": 101,
+          "correct": 101,
+          "misses": [],
+          "originalCorrect": 72,
+          "extraHolds": 4,
+          "extraReleases": 25,
+          "balancedNLL": 0.31130315758239097
+        },
+        "sha256": "43b335445e69923c7770ca0d43e64eda91d7294507565b763e9a7c60ebab8be2"
+      },
+      "context-40": {
+        "validation": {
+          "rows": 25,
+          "correct": 25,
+          "misses": [],
+          "originalCorrect": 10,
+          "extraHolds": 1,
+          "extraReleases": 14,
+          "balancedNLL": 0.2998013222999528
+        },
+        "train": {
+          "rows": 101,
+          "correct": 101,
+          "misses": [],
+          "originalCorrect": 72,
+          "extraHolds": 4,
+          "extraReleases": 25,
+          "balancedNLL": 0.25844381892086926
+        },
+        "sha256": "c2e6903bf0ce0bd48cff0486decaea72e332438fb71c7eef6fb9730814e439af"
+      },
+      "context-60": {
+        "validation": {
+          "rows": 25,
+          "correct": 25,
+          "misses": [],
+          "originalCorrect": 10,
+          "extraHolds": 1,
+          "extraReleases": 14,
+          "balancedNLL": 0.2608943515418017
+        },
+        "train": {
+          "rows": 101,
+          "correct": 101,
+          "misses": [],
+          "originalCorrect": 72,
+          "extraHolds": 4,
+          "extraReleases": 25,
+          "balancedNLL": 0.2109234358903163
+        },
+        "sha256": "76892cad5ed7faf57dd9a87414a64c4428463f1584478bd881f1fbb87e3c527a"
+      }
+    },
+    "referenceValidation": {
+      "rows": 25,
+      "correct": 23,
+      "misses": [
+        10,
+        11
+      ],
+      "originalCorrect": 10,
+      "extraHolds": 1,
+      "extraReleases": 14,
+      "balancedNLL": 0.5285410440241689
+    },
+    "selected": "context-60",
+    "diagnostic": {
+      "v4": {
+        "rows": 42,
+        "correct": 41,
+        "misses": [
+          26
+        ],
+        "originalCorrect": 27,
+        "extraHolds": 2,
+        "extraReleases": 12,
+        "balancedNLL": 0.5788626399230197
+      },
+      "context-60": {
+        "rows": 42,
+        "correct": 41,
+        "misses": [
+          26
+        ],
+        "originalCorrect": 27,
+        "extraHolds": 2,
+        "extraReleases": 12,
+        "balancedNLL": 0.32573421534062535
+      }
+    }
+  },
+  "torchParity": {
+    "runtime": "CPU Torch model and optimizer only",
+    "torch": "2.13.0",
+    "trainableParameters": 225,
+    "steps": 386,
+    "maxTensorError": 3.526359796524048e-05,
+    "splits": {
+      "train": {
+        "sameChoices": 101,
+        "maxProbabilityError": 2.1482319719490217e-06
+      },
+      "validation": {
+        "sameChoices": 25,
+        "maxProbabilityError": 1.2503112017392404e-06
+      },
+      "test": {
+        "sameChoices": 42,
+        "maxProbabilityError": 8.65437088992671e-07
+      }
+    },
+    "filesSHA256": "961c51ee2b3d855c6a4fa7fa7091420dcb1d494fb7f54949b25826b57209f7c4"
+  },
+  "window": {
+    "simulatorVersion": "0.13.150",
+    "detectorRevision": "78c368f74ce73ee28fc7a1be418a598c71b58b52",
+    "roadSurfaceRevision": "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048",
+    "seed": 61583,
+    "trafficDensity": "moderate",
+    "routeIndex": 2,
+    "controlHz": 5,
+    "instrumentHz": 60,
+    "startFrame": 94380,
+    "matchedTicks": 6,
+    "firstChange": {
+      "frame": 94440,
+      "camera": "d3573e43e64370c55fead10e0b9ecdf93f2c1ca90285c8c7b3fccb1df639d21b",
+      "v4": {
+        "maneuver": {
+          "type": "choice",
+          "choice": "yield",
+          "confidence": 0.5027039745382248,
+          "probabilities": {
+            "yield": 0.5027039745382248,
+            "proceed": 0.4972960254617752
+          }
+        }
+      },
+      "local": {
+        "maneuver": {
+          "type": "choice",
+          "choice": "proceed",
+          "confidence": 0.7883578978431811,
+          "probabilities": {
+            "yield": 0.21164210215681892,
+            "proceed": 0.7883578978431811
+          }
+        }
+      }
+    },
+    "v4": {
+      "startFrame": 94380,
+      "endFrame": 95100,
+      "controls": 60,
+      "slowSeconds": 1.8,
+      "redCrossings": 0,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "offRoadSeconds": 0.0,
+      "distanceM": 56.0013,
+      "routeProgressM": 55.9558,
+      "remainingMAtEnd": 7301.188,
+      "disabled": false,
+      "peakAbsAccelerationMps2": 8.76,
+      "brakingS": 2.6,
+      "peakMph": 24.0347,
+      "endMph": 22.398,
+      "modelYields": 2,
+      "guardHolds": 6,
+      "policyRevision": "ee2b9a37b38242736af923e40dbf8efd235bda5c34dfac0ba1766fe961a78bee"
+    },
+    "local": {
+      "startFrame": 94380,
+      "endFrame": 95100,
+      "controls": 60,
+      "slowSeconds": 0.2,
+      "redCrossings": 0,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "offRoadSeconds": 0.0,
+      "distanceM": 64.0693,
+      "routeProgressM": 64.065,
+      "remainingMAtEnd": 7293.0788,
+      "disabled": false,
+      "peakAbsAccelerationMps2": 8.79,
+      "minimumObservedGapM": 21.53,
+      "minimumObservedTtcS": 2.7,
+      "brakingS": 2.2,
+      "peakMph": 23.9032,
+      "endMph": 19.6196,
+      "modelYields": 3,
+      "guardHolds": 4,
+      "policyRevision": "8579fe0ddcdbbc4e278e37c7f6cecd61bfab2ff7eab1b7a12ed843e9606f8c24"
+    }
+  },
+  "limits": [
+    "Selected 12-second branch with camera tracker warm-up. No V5 full-route result.",
+    "The validation split was used to select the model. The diagnostic seed has been inspected before.",
+    "The local Torch run used the staged model and optimizer without Halo ClassificationTrainer or a GPU."
+  ]
+}
