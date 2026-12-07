@@ -2,6 +2,34 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## Halo V4 on the matched harness
+
+This comparison changes only the adapter. Both recordings start from frame zero of simulator commit `9ed7ed7`, version 0.13.148, on route 2 with traffic seed 61583. Navigation, guard, planner, perception and vehicle controller were shared. The earlier local V4 completion was excluded from the comparison.
+
+| Metric | Unmodified D1 | D1 + Halo V4 |
+| --- | ---: | ---: |
+| Validation agreement | 8/10 | 10/10 |
+| Previously inspected traffic seed 29443 | 25/28 | 27/28 |
+| Distance at 2,381 simulated seconds | 9,352.425 m | 9,503.167 m |
+| Terminal distance | 9,352.425 m | 14,427.712 m |
+| End of drive | Stalled on SW Barnes Road | Reached Nike entrance |
+| Fresh D1 choices | 5,084 | 6,895 |
+| Guard holds | 3,259 | 4,432 |
+| Contacts / people hit / red crossings / off-road seconds | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+Halo ClassificationTrainer fit 167 coefficients on the 72 V3 training observations, starting at zero. The backbone stayed frozen. Fresh feature extraction from 110 RGB images matched the native calibrated probabilities. Three scoring passes changed only the order. The adapted readout improved two cautious restarts and still yielded too early on a junction approach. The single H100 job used $0.04093162 of Modal credits.
+
+The first different maneuver occurred after 56.6 seconds. All 284 observations through that decision matched. Stock D1 chose to proceed and the adapter chose to creep. Later scenes diverged. On 445 of the final 450 baseline ticks only a hold was allowed. This result measures the downstream effect of the adapter on a development seed. It does not show that the adapter directly overruled a stop.
+
+[Paired audit](../../docs/results/d1-original-harness/halo-v4-61583.json) · [Competition implementation](https://github.com/flrngel/halo-private/tree/03c914c510fe8656e93fbb1936d0e1b4064bab9c/competition/westward) (private). The local package is `artifacts/westward-halo-v4.zip`. Its model directory contains the adapter, whose SHA-256 is `f3f37ea4b4da51bbde5657516139ca13edad274e210a7e432cd5cc9a0eae5756`. Extract it under `artifacts/westward-halo-v4` and use a new recording directory for each replay.
+
+```sh
+RUN=$(mktemp -d)
+node scripts/nike-commute/record.mjs "$RUN/base/drive.mp4" --seed 61583
+node scripts/nike-commute/record.mjs "$RUN/trained/drive.mp4" --seed 61583 --checkpoint "$PWD/artifacts/westward-halo-v4/model"
+python3 training/d1/compare_commute.py "$RUN/base/drive.mp4" "$RUN/trained/drive.mp4"
+```
+
 ## V4 recovery on traffic seed 61583
 
 **The second V4 departure reached the Nike entrance.** The car traveled 14,427.71 m from Burnside Bridge on route 2 in 3,414.78 simulated seconds. The trip started with 98 traffic participants at moderate density. It stayed in a single episode from frame zero through physics tick 204,887. The goal requires the correct road segment and less than 10 m to the entrance. The car entered at 14.2 mph. Parking was outside the task.

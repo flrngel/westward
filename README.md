@@ -34,7 +34,11 @@ For external training, a browser worker advances only when its trainer submits a
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
 
-### Locally trained D1 on traffic seed 61583
+### Halo V4 and stock D1 on the same simulator
+
+On **0.13.148** with the same route, traffic seed 61583 and 98 initial participants, stock D1 stalled at **9.352 km**. A new Halo-trained maneuver adapter reached the Nike entrance at **14.428 km** in 56 min 54.8 s. Neither drive recorded a contact, a red-light crossing or off-road time. The guard constrained the baseline at its final stop. This single development route does not establish performance on unseen traffic. [Paired results](docs/results/d1-original-harness/halo-v4-61583.json) · [Training and replay](training/d1/README.md#halo-v4-on-the-matched-harness)
+
+### Earlier locally trained D1 on traffic seed 61583
 
 On version **0.13.148**, D1 with a locally trained maneuver head reached the Nike entrance in one continuous **14.43 km** drive. It took **56 min 54.8 s** in simulation with 98 traffic participants at departure, zero recorded ego contacts, zero red-light crossings and zero off-road time. The car entered the 10 m goal radius at 14.2 mph. The run ended there.
 
