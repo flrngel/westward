@@ -33,6 +33,56 @@ def queue_hold(previous, gap, speed, lead_speed):
     return previous
 
 
+def open_lane_range(inputs, scene, vision, corner):
+    """Extent of live pavement supporting the checked lane, in metres. Zero means inconclusive."""
+    road, paths = inputs["road"], inputs["feasiblePaths"]
+    turn = inputs["navigation"]["nextTurn"]
+    if (set(paths) != {"yield", "proceed"} or road["location"] != "road segment"
+            or road["constraint"] or road["visibleCrosswalk"] or road["occludedSides"]
+            or road["plannedStopLineAheadM"] is not None or road["signalForOurApproach"] in ("red", "amber")
+            or road["governingHeads"] or road.get("merging") or corner or scene["conflicts"]
+            or vision["frontGapM"] is not None or vision["timeToContactS"] is not None
+            or (turn and turn["distanceM"] < 40)
+            or (road["stopLineAheadM"] is not None and road["stopLineAheadM"] < 45)):
+        return 0
+    speed = abs(inputs["vehicle"]["wheelSpeedMps"])
+    x, z = paths["proceed"]["inThreeSecondsM"]
+    if abs(x) > 1.5 or z < 4:
+        return 0
+    required = max(18, z + 2.33, speed * .5 + speed**2 / (2 * SERVICE_DECEL) + 3)
+    visible = 0
+    for band in road["forwardStripSurface"]:
+        if (band["livePavementFraction"] < .93 or band["occludedFraction"] > .02
+                or band["liveSidewalkFraction"] > .02 or band["evidenceWeight"] < .55):
+            return 0
+        visible = band["forwardRangeM"][1]
+        if visible >= required:
+            break
+    if visible < required:
+        return 0
+    # Use every camera track here, including ones outside the short language summary.
+    for actor in scene["actors"]:
+        lateral, ahead = actor["at"]
+        if -2 <= ahead <= visible + 3 and (
+            actor["relation"] in ("ahead in lane", "in crosswalk", "crossing path")
+            or actor["relation"].startswith("blocking")
+            or abs(lateral) < (4 if actor["kind"] in ("pedestrian", "bicycle", "motorcycle") else 2)
+        ):
+            return 0
+    return visible
+
+
+def describe_open_lane(inputs, query, visible):
+    inputs["road"]["forwardCorridor"] = dict(visiblePavementM=visible, predictedConflicts=0, stopRequired=False)
+    query["maneuver"].update(
+        instructions="Which action maintains progress in our travel lane? The cameras see continuous pavement "
+                     "ahead. The checked path has no predicted conflict. Keep moving past traffic outside "
+                     "the lane. Brake if you see someone entering the path.",
+        criteria={"yield": "Stop here for an immediate obstruction in our lane.",
+                  "proceed": "Continue in our open lane, accelerating smoothly from a stop."},
+    )
+
+
 class SensorPolicy:
     def __init__(self, itinerary, *, harness=None, checkpoint=None):
         require_headroom()
@@ -44,6 +94,7 @@ class SensorPolicy:
         self.planner = TrajectoryPlanner()
         self.road_users = RoadUserHistory()
         self.intent = DecisionInterval()
+        self.clear_since = None
         self.recent_context = []
         self.initial_alternative = None
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
@@ -60,6 +111,7 @@ class SensorPolicy:
         self.planner.restore(state)
         self.road_users.restore(state.get("roadUserHistory", {}))
         self.intent.active = state.get("activeIntent", {})
+        self.clear_since = state.get("clearSince")
         self.recent_context = state.get("recentContext", [])
 
     def decide(self, jpeg, samples):
@@ -375,6 +427,15 @@ class SensorPolicy:
                     f" Your lane tapers out ahead. Merge {side} when the checked gap is open. "
                     "If the gap is occupied, stay on the approach and wait before the road narrows."
                 )
+        # Three consecutive camera exposures before asserting clearance. Withdraw
+        # immediately on conflicting evidence. D1 still chooses between both paths.
+        visible = open_lane_range(inputs, scene, vision, corner)
+        if not visible:
+            self.clear_since = None
+        elif self.clear_since is None:
+            self.clear_since = now
+        elif now - self.clear_since >= .4 - 1e-6:
+            describe_open_lane(inputs, query, visible)
         forced, context, trigger = self.intent.event(now, inputs, urgent, vision["frontGapM"], vision["timeToContactS"])
         previous = self.intent.active
         inputs["temporal"] = dict(previousManeuver=previous.get("choice"),
@@ -484,7 +545,8 @@ class SensorPolicy:
             roadScene=scene,
             decisionInterval=interval,
             plannerState={**self.planner.state(), "roadUserHistory": self.road_users.tracks.copy(),
-                          "activeIntent": self.intent.active, "recentContext": self.recent_context},
+                          "activeIntent": self.intent.active, "recentContext": self.recent_context,
+                          "clearSince": self.clear_since},
             guard=scene["rule"] if len(allowed) == 1 else None,
             targetMph=target / MPS_PER_MPH,
         )

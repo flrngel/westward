@@ -9,7 +9,7 @@ from huggingface_hub import hf_hub_download
 
 from .surround_scene import RIG, ground_point, refine_passing_cars, refine_wide_roofs, remove_background_roofs
 from .lane_paint import camera_markings
-from .vehicle_masks import refine_vehicles, visible_lower_corners
+from .vehicle_masks import phantom_windshield, refine_vehicles, visible_lower_corners
 
 SURFACE_MODEL = "Xenova/segformer-b0-finetuned-cityscapes-1024-1024"
 SURFACE_REVISION = "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048"
@@ -334,6 +334,13 @@ class RoadSurface:
             name: cv2.resize(ids.astype(np.uint8), (320, 180), interpolation=cv2.INTER_NEAREST)
             for name, (_, ids, _) in segments.items()
         }
+        # Reject a contradictory detection before it can seed both the object
+        # tracker and the two-second near-lead memory in the speed controller.
+        if "front-main" in boxes:
+            boxes = {**boxes, "front-main": [
+                detection for detection in boxes["front-main"]
+                if not phantom_windshield(*detection, segments, boxes)
+            ]}
         self.boxes = {
             name: refine_vehicles(boxes[name], labels, name, camera=cameras[name], all_boxes=boxes)
             for name, labels in self.semantic.items()

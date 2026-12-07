@@ -23,6 +23,7 @@ class DecisionInterval:
             close=gap is not None and gap < 4,
             imminent=ttc is not None and 0 < ttc <= 2,
             paths=list(paths),
+            openLane=bool(road.get("forwardCorridor")),
         )
         bands = road.get("forwardStripSurface")
         if bands:
@@ -37,7 +38,7 @@ class DecisionInterval:
         elif now < prior["start"]:
             reason = "clock reset"
         else:
-            reason = next((k + " changed" for k in context if context[k] != prior["context"][k]), None)
+            reason = next((k + " changed" for k in context if context[k] != prior["context"].get(k)), None)
             if not reason and not sole:
                 offered = paths[prior["choice"]]["targetMph"]
                 # Refresh target speed and steering at every control tick regardless of model cadence.

@@ -16,6 +16,39 @@ from drivers.local_vision.decision_interval import DecisionInterval
 from drivers.local_vision.temporal_scene import RoadUserHistory, axis_delta
 from drivers.local_vision.local_map import camera_surface_bands
 from drivers.local_vision.road_scene import XX, ROAD, OCCLUDED
+from drivers.local_vision.vehicle_masks import phantom_windshield
+
+
+def clearance_regression():
+    # A ramp and bridge formed one windshield-sized low-score car detection.
+    box = ([-.44, 41.76, 635.52, 324.14], 2, .322)
+    views = ("front-main", "front-wide", "front-narrow")
+    boxes = {name: [] for name in views}
+    boxes["front-main"].append(box)
+    segments = {name: (None, np.zeros((48, 80), np.uint8), np.ones((48, 80))) for name in views}
+    assert phantom_windshield(*box, segments, boxes)
+    segments["front-narrow"][1][28:36, 34:44] = 13
+    assert not phantom_windshield(*box, segments, boxes)
+    segments["front-narrow"][1][:] = 0
+    boxes["front-wide"].append(([210, 120, 210, 175], 2, .7))
+    assert not phantom_windshield(*box, segments, boxes)
+
+    # A confirmed opening should end a stale hold, and a newly blocked
+    # corridor must invalidate that decision without waiting for a timeout.
+    state = dict(vehicle=dict(speedMph=0), navigation=dict(street="A", nextTurn=None),
+                 road=dict(signalForOurApproach="unknown", visibleCrosswalk=False,
+                           clearingIntersection=True, continueOnAmber=False, constraint=None, occludedSides=[]),
+                 feasiblePaths={"yield": {"targetMph": 0}, "proceed": {"targetMph": 30}},
+                 temporal=dict(frontGapM=None))
+    schedule = DecisionInterval()
+    forced, context, reason = schedule.event(0, state, set(), None, None)
+    schedule.commit(0, "yield", reason, context, forced, state)
+    state["road"]["forwardCorridor"] = {"visiblePavementM": 18}
+    forced, context, reason = schedule.event(.4, state, set(), None, None)
+    assert reason == "openLane changed"
+    schedule.commit(.4, "proceed", reason, context, forced, state)
+    del state["road"]["forwardCorridor"]
+    assert schedule.event(.6, state, set(), None, None)[2] == "openLane changed"
 
 
 def regression():
@@ -159,5 +192,6 @@ if __name__ == "__main__":
     p.add_argument("log", type=Path, nargs="?")
     args = p.parse_args()
     regression()
+    clearance_regression()
     if args.log:
         print(json.dumps(audit(args.log), indent=2))

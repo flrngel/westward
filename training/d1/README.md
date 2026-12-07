@@ -2,6 +2,21 @@
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## Clear-road braking in 0.13.149
+
+Two 12-second branches of the recorded Halo V4 commute compare 0.13.148 with 0.13.149. We replayed earlier controls to restore the physics, warmed the camera tracks for three seconds and let the same Halo V4 checkpoint drive independently. Both arms used route 2, moderate traffic and seed 61583. Camera bytes and instrument samples matched through the first control change in each pair. Distances are odometer changes during the window.
+
+| Start frame and road | Distance before → after | Time below 1 mph before → after |
+| --- | ---: | ---: |
+| 94380 · SW Barnes Road | 3.59 → 56.00 m | 9.0 → 1.8 s |
+| 146040 · Connecting ramp | 1.52 → 10.51 m | 10.4 → 2.2 s |
+
+On Barnes Road the model repeatedly selected yield with open pavement ahead. After 0.4 seconds of consistent camera and swept-path evidence, the new query describes the visible distance and distinguishes adjacent traffic from a blockage. D1 retains both choices. Losing the evidence immediately prompts a fresh decision or a mandatory hold.
+
+On the ramp a weak, windshield-sized car detection repeatedly seeded an estimated gap of 3.07 m. The new filter checks for strong pavement evidence across all three forward lenses before rejecting such a box. A real close vehicle or ambiguous segmentation prevents this rejection when the central masks or additional boxes support the obstacle. The ramp still has ambiguous side clearance. The updated car reached only 2.57 mph there.
+
+No contacts, people hit, collisions, red crossings or off-road time were recorded in these branches. These selected windows do not establish a route-wide improvement. The continuous Halo V4 completion and the competition package remain pinned to 0.13.148. [Window measurements](../../docs/results/d1-original-harness/clear-road-61583.json) · Local film `artifacts/d1-clear-road-61583.mp4`.
+
 ## Halo V4 on the matched harness
 
 This comparison changes only the adapter. Both recordings start from frame zero of simulator commit `9ed7ed7`, version 0.13.148, on route 2 with traffic seed 61583. Navigation, guard, planner, perception and vehicle controller were shared. The earlier local V4 completion was excluded from the comparison.

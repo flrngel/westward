@@ -6,6 +6,30 @@ import cv2
 import numpy as np
 
 
+def phantom_windshield(box, label, score, segments, boxes):
+    """Reject a single weak car box spanning the windshield when three lenses see road through it."""
+    x, y, w, h = box  # front-main detector uses a 640 x 360 image
+    if (label != 2 or score >= 0.55 or x > 32 or x + w < 608 or y > 108 or y + h < 306):
+        return False
+    for view in ("front-main", "front-wide", "front-narrow"):
+        if view not in segments:
+            return False
+        if view != "front-main":
+            width = 640 if view == "front-wide" else 320
+            if any(kind in (2, 5, 7) and left < width * .55 and left + span > width * .45
+                   and span > width * .18 for (left, _, span, _), kind, _ in boxes[view]):
+                return False
+        _, ids, confidence = segments[view]
+        rows, cols = ids.shape
+        center = np.s_[int(.55 * rows):int(.85 * rows), int(.39 * cols):int(.61 * cols)]
+        # Positive pavement evidence is required. An uncertain mask or a
+        # visible road user in the central patch keeps the original detection.
+        if ((ids[center] >= 11).any() or ((ids[center] == 0) & (confidence[center] >= .8)).mean() < .93
+                or np.isin(ids, (13, 14, 15, 16)).mean() > .025):
+            return False
+    return True
+
+
 def vegetation_in_other_lenses(group, semantic, rig):
     """Verify an oversized single-person detection against the other forward focal lengths."""
     if group["kind"] != "pedestrian" or len(group["boxes"]) != 1 or not semantic:

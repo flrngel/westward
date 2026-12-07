@@ -1,0 +1,90 @@
+{
+  "seed": 61583,
+  "density": "moderate",
+  "policy": "westward-d1-halo-v4",
+  "description": "Matched 12-second simulator branches with a three-second tracker warm-up. Both versions start from replayed physics. The original continuous trip is excluded from both scores.",
+  "windows": [
+    {
+      "road": "SW Barnes Road",
+      "matchedExposures": 15,
+      "firstCameraSHA256": "4a0a53ef6ebdaf2d9858601a82741f7753056700a9bc3d63e3f56e24ba1e2fb9",
+      "before": {
+        "startFrame": 94380,
+        "version": "0.13.148",
+        "revision": "ee2b9a37b38242736af923e40dbf8efd235bda5c34dfac0ba1766fe961a78bee",
+        "seconds": 12.0,
+        "travelM": 3.587,
+        "below1mphS": 9.0,
+        "brakingS": 9.0,
+        "peakMph": 3.99,
+        "endMph": 0,
+        "guardHolds": 4,
+        "openCorridorTicks": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "collisions": 0,
+        "redCrossings": 0,
+        "offRoadS": 0.0
+      },
+      "after": {
+        "startFrame": 94380,
+        "version": "0.13.149",
+        "revision": "ee2b9a37b38242736af923e40dbf8efd235bda5c34dfac0ba1766fe961a78bee",
+        "seconds": 12.0,
+        "travelM": 56.001,
+        "below1mphS": 1.8,
+        "brakingS": 2.2,
+        "peakMph": 24.03,
+        "endMph": 22.4,
+        "guardHolds": 6,
+        "openCorridorTicks": 10,
+        "contacts": 0,
+        "peopleHit": 0,
+        "collisions": 0,
+        "redCrossings": 0,
+        "offRoadS": 0.0
+      }
+    },
+    {
+      "road": "Connecting ramp",
+      "matchedExposures": 4,
+      "firstCameraSHA256": "899e4924d257377d3d37a77854091a758532cfd63b553af30ae56552d5589953",
+      "before": {
+        "startFrame": 146040,
+        "version": "0.13.148",
+        "revision": "ee2b9a37b38242736af923e40dbf8efd235bda5c34dfac0ba1766fe961a78bee",
+        "seconds": 12.0,
+        "travelM": 1.523,
+        "below1mphS": 10.4,
+        "brakingS": 10.4,
+        "peakMph": 2.55,
+        "endMph": 0,
+        "guardHolds": 52,
+        "openCorridorTicks": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "collisions": 0,
+        "redCrossings": 0,
+        "offRoadS": 0.0
+      },
+      "after": {
+        "startFrame": 146040,
+        "version": "0.13.149",
+        "revision": "ee2b9a37b38242736af923e40dbf8efd235bda5c34dfac0ba1766fe961a78bee",
+        "seconds": 12.0,
+        "travelM": 10.509,
+        "below1mphS": 2.2,
+        "brakingS": 1.6,
+        "peakMph": 2.57,
+        "endMph": 2.57,
+        "guardHolds": 8,
+        "openCorridorTicks": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "collisions": 0,
+        "redCrossings": 0,
+        "offRoadS": 0.0
+      }
+    }
+  ]
+}
