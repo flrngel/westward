@@ -1,0 +1,38 @@
+[
+  {
+    "id": "17cc1be74d5cc76b",
+    "comparisonSHA256": "dd55e74c38f141d688281148b044eb2f396cf6146cb9bc89e86852266ed9dd38",
+    "job": {
+      "episode": "17389/sections/from-05556m",
+      "frame": 32292,
+      "action": "proceed"
+    },
+    "preferred": "proceed",
+    "scenario": "measured_lane_release",
+    "reason": "Both continuations remained clear and proceeding improved three-second progress."
+  },
+  {
+    "id": "5bcee5d69239b7c7",
+    "comparisonSHA256": "52daf7d882818b3516aec1ce697f35d56744d8f77b880bf474c482cadec85f40",
+    "job": {
+      "episode": "8421/sections/from-04849m",
+      "frame": 45876,
+      "action": "proceed"
+    },
+    "preferred": "proceed",
+    "scenario": "measured_lane_release",
+    "reason": "Both continuations remained clear and proceeding improved three-second progress."
+  },
+  {
+    "id": "ec7d625863f15e45",
+    "comparisonSHA256": "14a7d9f25604aa2ea0eab7e7edf05a52e82b4263d9f0bc65ce5abb9052f84340",
+    "job": {
+      "episode": "17389/sections/from-02042m",
+      "frame": 23064,
+      "action": "proceed"
+    },
+    "preferred": "proceed",
+    "scenario": "measured_lane_release",
+    "reason": "Both continuations remained clear and proceeding improved three-second progress."
+  }
+]
