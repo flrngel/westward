@@ -20,7 +20,7 @@ from drivers.local_vision.memory_pressure import require_headroom
 from local_fit import MODEL, REVISION, infer
 
 
-def fit_menu(records, names, encode=representation):
+def fit_menu(records, names, encode=representation, *, options=None):
     centers = np.stack([encode(x[0], row["state"]) for row, x in records])
     gram = np.stack([activations(x, centers) for x in centers])
     base = np.log([[r["teacherDistribution"][k] for k in names] for r, _ in records])
@@ -36,7 +36,7 @@ def fit_menu(records, names, encode=representation):
         return loss, grad.ravel()
 
     initial = np.zeros(base.size)
-    result = minimize(objective, initial, method="L-BFGS-B", jac=True)
+    result = minimize(objective, initial, method="L-BFGS-B", jac=True, options=options)
     if not result.success or not np.isfinite(result.fun) or result.fun >= objective(initial)[0]:
         raise ValueError(f"Optimization failed for {names}: {result.message}")
     stats = dict(actions=names, count=len(records), corrections=sum(r["teacher"] != r["label"] for r, _ in records),
