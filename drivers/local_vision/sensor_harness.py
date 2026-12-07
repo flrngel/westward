@@ -9,6 +9,7 @@ import numpy as np
 
 from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
 from .rear_panel import confirmed_rear_panel
+from .range_quality import provisional
 from .camera_box import forward_clearance
 from .camera_signal import SignalReconstruction
 from .surround_scene import RIG, SurroundScene
@@ -243,6 +244,8 @@ class SensorHarness:
         self.time = 0.0
         self.started = False
         self.last_near = None
+        self.recent_ranges = []
+        self.provisional_range = False
         self.rear_face = RearFaceTracker()
 
     def observe(self, jpeg, samples):
@@ -378,6 +381,20 @@ class SensorHarness:
             if v is not None
         }
         raw = min(sources.values(), default=None)
+        # A lone monocular range still constrains the current command. If
+        # it vanishes on the next exposure, avoid coasting a fictitious
+        # stopped vehicle through the newly observed pavement.
+        if self.provisional_range and raw is None:
+            self.lead.samples.clear()
+            self.last_near = None
+        self.provisional_range = False
+        if raw is not None and all(g > raw + 2 for k, g in sources.items() if k not in ("frontMain", "frontWide")):
+            is_wide = wide_lead is not None and wide_lead["gapM"] == raw
+            obj, other = (wide_lead, lead) if is_wide else (lead, wide_lead)
+            if not other or abs(other["gapM"] - raw) > 2:
+                self.provisional_range = provisional(obj, other, surround["tracks"], is_wide,
+                    self.vectors["cameraSurfaceBands"], bus["wheelSpeedMps"], self.recent_ranges)
+        self.recent_ranges = [*self.recent_ranges[-3:], raw]
         if raw is not None and raw < 10:
             tracks = {key: obj.get("trackId") for key, obj in (("frontMain", lead), ("frontWide", wide_lead))
                       if obj is not None}
@@ -412,6 +429,7 @@ class SensorHarness:
                 laneHeadingDeg=rounded(vision["laneHeadingDeg"]),
                 laneInlierFraction=rounded(vision["laneInlierFraction"]),
                 rangeObserved=raw is not None,
+                provisionalRange=self.provisional_range,
                 rangeSources=sources,
                 rearBrakeFaces=brake_faces,
                 rearLampHousings=rear_panel,

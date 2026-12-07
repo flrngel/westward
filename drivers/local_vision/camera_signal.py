@@ -36,11 +36,14 @@ def lamp_heads(image, name):
             if index == 0 and y == 0 and w >= 6 and w * 0.25 <= h < w:
                 diameter = w
                 v = h - 0.5 - diameter / 2
-            if area < 2 or diameter > height * 0.17 or not 0.54 <= w / diameter <= 1.8 or area < 0.42 * w * h:
+            # A post can mask most of a previously tracked disc. Only accept
+            # the visible vertical arc with corroborating socket geometry.
+            partial = name == "front-main" and 5 <= h <= 22 and w < .54 * h and area >= 5
+            if area < 2 or diameter > height * 0.17 or (not partial and not 0.54 <= w / diameter <= 1.8) or area < 0.42 * w * h:
                 continue
             # Fit a vertical three-aspect housing around this lit socket.
             # Small lamps bloom or shrink by a pixel in the JPEG mosaic.
-            for ratio in (1.3, 1.55, 1.12, 1.85):
+            for ratio in ((2.35, 1.95, 1.6) if partial else (1.3, 1.55, 1.12, 1.85)):
                 step = max(1.8, diameter * ratio)
                 mid = v + (1 - index) * step
                 top, bottom = round(mid - 1.53 * step), round(mid + 1.53 * step)
@@ -57,7 +60,7 @@ def lamp_heads(image, name):
                 if not sockets or not all(dark[q, round(u)] for q in sockets):
                     continue
                 panel = dark[top : bottom + 1, left : right + 1]
-                if panel.mean() < 0.61:
+                if panel.mean() < (.76 if partial else .61):
                     continue
                 # Use angular elevation above the road and a nominal overhead
                 # housing height. Disc size independently rejects implausible ranges.
@@ -81,7 +84,8 @@ def lamp_heads(image, name):
                         at=[round(float(right_m), 2), round(float(forward_m), 2)],
                         boxes={name: [int(left), int(top), int(right - left + 1), int(bottom - top + 1)]},
                         discPx=int(diameter),
-                        **({"clipped": True} if clipped else {}),
+                        **({"clipped": True} if clipped or partial else {}),
+                        **({"partial": True, "tracked": True} if partial else {}),
                     )
                 )
                 break
@@ -181,6 +185,36 @@ def read_wide_housing(image, position):
     )
 
 
+def confirm_narrow_green(image, position):
+    """Reacquire the lower, green socket at the top edge of the telephoto image."""
+    spec = RIG["front-narrow"]
+    x, z = position
+    depth = z - spec["position"][2]
+    if not 14 < depth < 32:
+        return None
+    height, width = image.shape[:2]
+    focal = width / (2 * math.tan(math.radians(spec["hfov"] / 2)))
+    u = width/2 + focal * (x + spec["position"][0]) / depth
+    v = height/2 - focal * (5.6 - .42 - spec["position"][1]) / depth
+    diameter = .32 * focal / depth
+    if not -diameter <= v <= diameter * 1.5:
+        return None
+    hue, sat, val = cv2.split(cv2.cvtColor(image[:round(3*diameter)], cv2.COLOR_BGR2HSV))
+    active = (hue >= 42) & (hue <= 94) & (sat > 65) & (val > 105)
+    _, _, stats, centers = cv2.connectedComponentsWithStats(active.astype(np.uint8))
+    for (x0, y0, w, h, area), (cx, cy) in zip(stats[1:], centers[1:]):
+        if (y0 > 1 or area < 2 or abs(u-cx) > diameter * 1.7 or abs(v-cy) > diameter * 1.5
+                or not .23 * diameter < h < 1.55 * diameter or w > 1.4 * diameter):
+            continue
+        region = val[:h+3, max(0, x0-3):x0+w+3]
+        if (region < 105).mean() >= .55:
+            return dict(aspect="green", at=np.asarray(position).round(2).tolist(),
+                        bearingDeg=round(math.degrees(math.atan2(x,z)), 2),
+                        boxes={"front-narrow": [int(x0), int(y0), int(w), int(h)]},
+                        discPx=round(diameter), onApproach=True, tracked=True, partial=True)
+    return None
+
+
 def stop_bar_offset(markings, line, tangent):
     """Locate transverse stop paint spanning both wheel tracks near the mapped bar."""
     normal = np.array([tangent[1], -tangent[0]])
@@ -250,6 +284,7 @@ class SignalReconstruction:
         self.housing_positions = []
         self.entry_sample = None
         self.wide_phase = None
+        self.green_onset = -math.inf
         self.paint_offsets = deque(maxlen=5)
         self.paint_offset = None
 
@@ -266,6 +301,7 @@ class SignalReconstruction:
             self.housing_positions = []
             self.entry_sample = None
             self.wide_phase = None
+            self.green_onset = -math.inf
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
                 None,
@@ -328,12 +364,12 @@ class SignalReconstruction:
             # A partial single-camera housing must coincide with a head that
             # was previously seen whole at this approach. Store its position
             # relative to the stop line so ego motion cannot move the anchor.
-            if aligned and head.get("clipped") and len(head["boxes"]) == 1:
+            if aligned and (head.get("partial") or head.get("clipped") and len(head["boxes"]) == 1):
                 aligned = any(abs(side - sx) < 1.4 and abs(ahead - sz) < 3.5 for sx, sz in self.housing_positions)
             head["onApproach"] = bool(aligned)
             if aligned:
                 matching.append(head)
-                if not head.get("clipped") and head["aspect"] != "unknown":
+                if not head.get("clipped") and not head.get("partial") and head["aspect"] != "unknown":
                     nearest = next(
                         (i for i, (sx, sz) in enumerate(self.housing_positions)
                          if abs(side - sx) < 2 and abs(ahead - sz) < 5),
@@ -350,6 +386,8 @@ class SignalReconstruction:
                 if alternatives and over_adjacent_approach(ego + rotation.T @ position, side, alternatives):
                     continue
                 head = read_wide_housing(cameras["front-wide"], position)
+                if not head and self.last_aspect == "green" and now - self.seen_at <= .45:
+                    head = confirm_narrow_green(cameras["front-narrow"], position)
                 if head:
                     heads.append(head)
                     matching.append(head)
@@ -360,17 +398,30 @@ class SignalReconstruction:
         confirming_green = wide_phase == "green" and self.wide_phase != "green" and not previous_green
         self.wide_phase = wide_phase
         if confirming_green:
-            scene["source"] = "confirming tracked wide-camera green"
+            scene["source"] = "confirming tracked green"
         elif len(colors) == 1 and "unknown" not in colors:
             phase = next(iter(colors))
-            source = "tracked wide-camera housing" if tracked else "visible housing"
+            source = ("partly occluded tracked housing" if tracked and any(h.get("partial") for h in matching)
+                      else "tracked wide-camera housing" if tracked else "visible housing")
             scene.update(observed=phase, aspect=phase, associated=True, source=source)
+            if phase == "green" and self.last_aspect == "red" and now - self.seen_at < .65:
+                self.green_onset = now
+            elif phase != "green":
+                self.green_onset = -math.inf
             self.last_aspect, self.seen_at = phase, now
         elif matching:
             self.last_aspect = None
             scene["source"] = "conflicting housings"
         elif self.last_aspect in ("red", "amber") and now - self.seen_at <= 1.0:
             scene.update(aspect=self.last_aspect, associated=True, source="recent stop indication")
+        elif (self.last_aspect == "green" and now - self.green_onset < 4 and now - self.seen_at < 3
+              and self.seen_at - self.green_onset > .35 and -1.0 < scene["stopLineM"] - 2.33 < 1.5
+              and self.housing_positions and not self.committed):
+            # Bridge a brief camera dropout during the first movement from
+            # a witnessed red-to-green change. Never refresh the exposure time
+            # from predicted color or override a measured conflict.
+            scene.update(aspect="green", associated=True, source="recent red-to-green transition",
+                         observationAgeS=round(now-self.seen_at, 2), transitionAgeS=round(now-self.green_onset, 2))
         bumper_gap = scene["stopLineM"] - 2.33
         if scene["observed"] != "amber" or speed <= 0.4:
             self.late_amber = False
@@ -379,12 +430,13 @@ class SignalReconstruction:
             # time to reach the bar on amber even if the first reading was late.
             self.late_amber = bool(bumper_gap < min(1.6 * speed, 0.2 * speed + speed**2 / (2 * 3.2)))
         scene["continueOnAmber"] = self.late_amber
-        permitted = scene["observed"] == "green" or self.late_amber
+        permitted = scene["aspect"] == "green" or self.late_amber
         prior = self.entry_sample
         self.entry_sample = None
         far_side = None
         if permitted:
-            far_side = min(np.dot(np.asarray(h["at"]) - line, tangent) for h in matching)
+            far_side = (min(np.dot(np.asarray(h["at"]) - line, tangent) for h in matching)
+                        if matching else min(ahead for _, ahead in self.housing_positions))
             if bumper_gap > 0:
                 self.entry_sample = (now, bumper_gap, far_side)
         elif (prior and 0 < now - prior[0] <= 0.25 and scene["source"] == "no matching housing"
