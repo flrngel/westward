@@ -14,7 +14,7 @@ from .bus_face import measure_bus_face
 from .camera_box import body_line_directions, fit_body, lamp_components, road_heading
 from .vehicle_masks import paint_color, vegetation_in_other_lenses
 from .wheel_geometry import axle_body, bus_hubs, follow_bus_axles, sedan_flank_box, wheel_hubs, CAR
-from .side_clearance import measure_side_wall
+from .side_clearance import continuous_shoulder, measure_side_wall
 from .roadside_depth import measure_roadside
 from .windshield_motion import WINDSHIELDS, approaching_velocity, grade_registration
 from .traffic_trails import TrafficTrails
@@ -640,6 +640,9 @@ class SurroundScene:
             self.covered_side[side] = min(4, self.covered_side[side] + 1) if evidence else 0
             if self.covered_side[side] >= 2:
                 nearest = min(evidence, key=lambda h: clearance(h["p"]))
+                if continuous_shoulder(side, markings, cameras, nearest["color"], hits):
+                    # Keep the measured surface points in the swept-body checks.
+                    continue
                 side_visibility[side] = dict(
                     view=view,
                     source="upright surface clips the lower camera edge",

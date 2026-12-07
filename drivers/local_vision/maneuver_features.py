@@ -4,7 +4,8 @@ import math
 
 import numpy as np
 
-SCHEMA = "westward.d1-maneuver-head.v2"
+SCHEMA = "westward.d1-maneuver-head.v3"
+LANE_SCHEMA = "westward.d1-maneuver-head.v2"
 WEIGHTS = "maneuver-head.safetensors"
 LEGACY_SCHEMA = "westward.d1-maneuver-head.v1"
 RESTART = ("yield", "creep")
@@ -51,7 +52,7 @@ def activations(x, centers):
     return np.exp(-0.5 * np.sum((centers - x) ** 2, axis=1))
 
 
-def representation(hidden, state):
+def lane_representation(hidden, state):
     """Compare open lanes across different backgrounds while separating close hazards."""
     if set(state["feasiblePaths"]) != {"yield", "proceed"}:
         return legacy_representation(hidden, state)
@@ -78,3 +79,27 @@ def representation(hidden, state):
                  3 * max(0, 1 - stop / 25) if stop is not None else 0,
                  3 * float(road["signalForOurApproach"] in ("amber", "red")),
                  3 * (1 - pavement), 3 * bool(road["occludedSides"]), 3 * conflict]
+
+
+def representation(hidden, state):
+    """Generalize a measured approach to a waiting point across different junction backgrounds."""
+    paths = state["feasiblePaths"]
+    if "approach_junction" not in paths:
+        return lane_representation(hidden, state)
+    road, history = state["road"], state["temporal"]
+    stop, gap = road["plannedStopLineAheadM"], history["frontGapM"]
+    reach = paths["approach_junction"]["inThreeSecondsM"][1]
+    # A crossing or queue beyond the proposed endpoint calls for a different
+    # decision from a road user inside the short approach itself.
+    intruder = 0.
+    for actor in state["nearbyRoadUsers"]:
+        x, z = actor["rightForwardM"]
+        if actor["kind"] in ("pedestrian", "bicycle", "motorcycle", "rider (bicycle or motorcycle)"):
+            distance = max(0., -z, z - reach - 2.33)
+            intruder = max(intruder, math.exp(-.5 * ((x/2)**2 + (distance/3)**2)))
+    vector = np.asarray(hidden, dtype=np.float64)
+    return np.r_[vector / (np.linalg.norm(vector) * .22), state["vehicle"]["speedMph"] / 7,
+                 5*intruder, 3*max(0., 1 - gap/7) if gap is not None else 0.,
+                 3*max(0., 1 - reach/3), 3*max(0., 1 - stop/6) if stop is not None else 0.,
+                 3*float(road["signalForOurApproach"] in ("red", "amber")),
+                 2*bool(road["occludedSides"])]

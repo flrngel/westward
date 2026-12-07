@@ -106,3 +106,36 @@ def measure_side_wall(side, markings, color, cameras, semantic, rig):
     if max(measurements) - face > 0.18 or not offset + 0.06 < face < offset + 0.85:
         return None
     return dict(faceM=round(face, 3), paintM=round(offset, 3), slope=round(slope, 4), endM=round(min(end, 12), 2))
+
+
+def continuous_shoulder(side, markings, cameras, color, hits):
+    """Distinguish terrain filling a pillar view from an unclassified vehicle flank."""
+    if any(h.get("box") and h["camera"] in (side+"-pillar", side+"-repeater")
+           and -6 < h["p"][1] < 8 and abs(h["p"][0]) < 5 for h in hits):
+        return False
+    # Require the camera-facing shoulder material on both sides and out
+    # beyond the stripe in the forward view. Never clear a discrete object.
+    def fraction(image):
+        sample = cv2.resize(image, (80, 45), interpolation=cv2.INTER_AREA)
+        return np.mean(np.max(np.abs(sample.astype(np.float32) - color), axis=2) < 20)
+    flank = cameras[side+"-pillar"]
+    other = cameras[("right" if side == "left" else "left")+"-pillar"]
+    if fraction(flank) < .38 or fraction(other) < .25:
+        return False
+    wide = cameras["front-wide"]
+    edge = wide[95:157, :70] if side == "left" else wide[95:157, -70:]
+    if not edge.size or fraction(edge) < .35:
+        return False
+    front, back = [], []
+    sign = 1 if side == "right" else -1
+    for mark in markings:
+        if mark["kind"] != "white":
+            continue
+        (x, z), (xx, zz) = sorted(mark["points"], key=lambda p:p[1])
+        if zz-z < 2.4 or abs(xx-x) > .18*(zz-z):
+            continue
+        if mark["view"] in ("front-main", "front-wide") and 0 < z < 7 and zz > 5:
+            front.append(sign*x)
+        if mark["view"] in (side+"-repeater", "rear") and z < -3 and -5 < zz < .8:
+            back.append(sign*xx)
+    return any(1.65 < a < 3 and 1.65 < b < 3 and abs(a-b) < .60 for a in front for b in back)

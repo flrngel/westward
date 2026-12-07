@@ -10,8 +10,8 @@ from mlx_vlm.models.d1_lfm3_vl.prompt import Choice
 
 from .drive import MODEL, REVISION
 from .maneuver_features import (
-    LEGACY_SCHEMA, RESTART, SCHEMA, WEIGHTS, activations, legacy_representation,
-    representation as lane_representation, restart_representation,
+    LANE_SCHEMA, LEGACY_SCHEMA, RESTART, SCHEMA, WEIGHTS, activations, legacy_representation,
+    lane_representation as v5_representation, representation as lane_representation, restart_representation,
 )
 
 # Existing training recipes continue to produce V1 checkpoints.
@@ -36,9 +36,10 @@ class ManeuverAdapter:
 
     def __init__(self, path):
         tensors, meta = mx.load(str(path / WEIGHTS), return_metadata=True)
-        if meta["schema"] not in (LEGACY_SCHEMA, SCHEMA) or (meta["model"], meta["revision"]) != (MODEL, REVISION):
+        if meta["schema"] not in (LEGACY_SCHEMA, LANE_SCHEMA, SCHEMA) or (meta["model"], meta["revision"]) != (MODEL, REVISION):
             raise ValueError("Incompatible maneuver head or base revision")
-        self.encode = lane_representation if meta["schema"] == SCHEMA else legacy_representation
+        self.encode = {SCHEMA: lane_representation, LANE_SCHEMA: v5_representation,
+                       LEGACY_SCHEMA: legacy_representation}[meta["schema"]]
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:

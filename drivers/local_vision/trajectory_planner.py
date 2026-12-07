@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
+from .lane_motion import predict_tracks
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -24,7 +25,7 @@ from .road_scene import (
 
 SIGNAL_DECEL_MPS2 = 2.2
 SERVICE_DECEL = 3.2
-DRIVE_ACCEL = 1.8
+DRIVE_ACCEL = 2.65
 STOP_CENTER_M = 3.0
 
 DESCRIPTIONS = {
@@ -528,6 +529,7 @@ class TrajectoryPlanner:
         )
         corridor = opposing_divider(travel_lane, vectors["boundaries"], require_paint=False) if divider else ()
         actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider, corridor)
+        predict_tracks(actors, travel_lane, bool(crossing or (junction and abs(junction["distanceM"]) < 23)))
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
