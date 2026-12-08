@@ -667,6 +667,34 @@ class TrajectoryPlanner:
                         and any("pillar" in v or "repeater" in v for v in track["views"])):
                     self.passing_limit = (now + 2.2, speed - 3.)
                     break
+        # A fast road user can cross more than one lane from a parallel
+        # ramp. Its first forward-camera box may arrive after overlap.
+        # Start making room when the rear/side views agree it is rapidly
+        # catching us and also moving inwards. Do not slow in front of a
+        # close follower in our own lane.
+        if (speed > 8 and nav["limitMph"] >= 40 and not crossing and self.change_from is None
+                and not any(-13 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9 for a in actors)):
+            for track in surround["tracks"]:
+                x, z = track["rightM"], track["forwardM"]
+                rate = track["relativeForwardMps"]
+                vx = track["relativeRightMps"]
+                if (track["kind"] not in ("car", "bus", "truck") or track["ageS"] > .05
+                        or track.get("cycleAmbiguous") or not rate or rate <= 7 or vx is None
+                        or not (3.5 < abs(x) < 8. and -2.*rate < z < -.2*rate)
+                        or not any("repeater" in v for v in track["views"])):
+                    continue
+                inward = -vx*math.copysign(1., x)
+                converging = False
+                if junction and 0 < junction["distanceM"] < 38:
+                    for arm in junction["arms"]:
+                        dx, dz = (b - a for a, b in zip(arm["start"], arm["end"]))
+                        if arm["inLanes"] and dz < -8 and dx*x > 0 and .20 < abs(dx/dz) < .85:
+                            time = junction["distanceM"] / speed
+                            other = (junction["distanceM"] - z) / (speed + rate)
+                            converging |= abs(other - time) < 1.15
+                if (converging and inward > .45) or ("rear" in track["views"] and inward > .95):
+                    self.passing_limit = (now + 1.4, max(6., speed - 3.5))
+                    break
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
