@@ -18,7 +18,7 @@ from .memory_pressure import require_headroom
 from .maneuver_head import WEIGHTS, attach
 
 from .road_scene import CODES
-from .trajectory_planner import DESCRIPTIONS, DRIVE_ACCEL, SERVICE_DECEL, TrajectoryPlanner, signal_speed_after_step
+from .trajectory_planner import DESCRIPTIONS, SERVICE_DECEL, TrajectoryPlanner, pedal_acceleration, signal_speed_after_step
 from .trajectory_tracking import STEERING_LOCK_DEG, requested_rack
 from .scene_view import draw_scene
 from .temporal_scene import RoadUserHistory
@@ -516,7 +516,7 @@ class SensorPolicy:
         else:
             steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
         uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
-        acceleration = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.20 * (abs(target) - abs(speed))))
+        acceleration = pedal_acceleration(abs(speed), abs(target))
         if choice == "yield":
             ttc = vision["timeToContactS"]
             imminent = (ttc is not None and 0 <= ttc < 1.25) or any(

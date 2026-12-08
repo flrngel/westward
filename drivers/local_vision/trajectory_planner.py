@@ -50,6 +50,12 @@ DESCRIPTIONS = {
 }
 
 
+def pedal_acceleration(speed, target):
+    """Track available cruising speed promptly, with gentler low-speed control."""
+    gain = 2.4 if target >= 5. and speed < target else 1.2
+    return max(-SERVICE_DECEL, min(DRIVE_ACCEL, gain * (target - speed)))
+
+
 def stop_speed(line_distance, speed):
     # Leave 0.67 m between the front bumper and the bar, plus one control interval of travel.
     return math.sqrt(2 * SIGNAL_DECEL_MPS2 * max(0.0, line_distance - STOP_CENTER_M - 0.2 * max(0.0, speed)))
@@ -938,7 +944,7 @@ class TrajectoryPlanner:
                 if name == "slow_for_traffic":
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
-                    accel = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.2 * (step_target - v)))
+                    accel = pedal_acceleration(v, step_target)
                     vnew = v + dt * accel
                     # Check a complete stop from the next observation when
                     # the half-second reserve does not fit. The executed
