@@ -56,7 +56,14 @@ def following_target(cruise, ego, lead, gap):
     # away calls for a slowing approach, not an immediate stationary queue.
     # The previous high-speed gain reversed the response to lead motion:
     # a faster leader actually commanded a lower speed at the same distance.
-    follow = lead + .55*(usable - headway*lead)
+    surplus = usable - headway*lead
+    follow = lead + .55*surplus
+    # Close surplus space in a moving queue with an acceleration-limited
+    # approach. As the desired gap is reached, the extra term vanishes.
+    # A stationary leader, a shrinking gap or an undersized headway never
+    # gets a higher speed request. Keep the stopping envelope independent.
+    if surplus > 0 and lead >= ego and lead > 1.5:
+        follow += min(1.75, .35*surplus, .45*(lead-1.5), 1.5*(lead-ego))
     # Anticipate an opening gap without reducing braking distance or the
     # equilibrium headway. A stationary or slowing lead cannot get a boost.
     if lead > ego and gap > 3.4:
