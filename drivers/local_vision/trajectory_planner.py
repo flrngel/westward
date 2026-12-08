@@ -655,6 +655,16 @@ class TrajectoryPlanner:
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
+        # A first exposure has no range rate. Start slowing while the
+        # second view arrives if a complete stop behind a *stationary*
+        # obstacle is still feasible after two sensor updates. Keep the
+        # original range and continue collision checking the whole path.
+        approach = (vision.get("rangeAcquired") and speed > 4. and not block
+                    and stop_line is None and not occluded_sides and not crossing and not junction_zone
+                    and gap > 2.7 + .5*speed + speed**2 / (2*5.2)
+                    and not vision.get("rearBrakeFaces") and not vision.get("trackedRearPanel"))
+        if approach:
+            safe = min(cap, max(safe, speed - .75))
         rule = None
         if stop_line is not None:
             signal_cap = stop_speed(stop_line, speed)
@@ -805,7 +815,7 @@ class TrajectoryPlanner:
         proposals = []
         reduced_speed_found = False
         for name, target, offset in choices:
-            reserve = name == "brake_reserve"
+            reserve = {"brake_reserve": .5, "brake_next": .25}.get(name)
             if reserve:
                 name = "slow_for_traffic"
             if name == "slow_for_traffic" and reduced_speed_found:
@@ -900,7 +910,7 @@ class TrajectoryPlanner:
                 dt = 0.25
                 t = step * dt
                 step_target = abs(target)
-                if gap is not None and not reverse and not shifting_lane and not arc:
+                if gap is not None and not reverse and not shifting_lane and not arc and not (approach and step == 1):
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
                 if path_stop is not None and not reverse:
@@ -911,10 +921,10 @@ class TrajectoryPlanner:
                     # approaches the requested speed. Include this travel.
                     accel = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.2 * (step_target - v)))
                     vnew = v + dt * accel
-                    # Check coasting for two sensor updates followed by a
-                    # complete brake application. Only the first 200 ms are
-                    # executed. D1 must still choose this alternative.
-                    if reserve and t > .5:
+                    # Check a complete stop from the next observation when
+                    # the half-second reserve does not fit. The executed
+                    # command lasts 200 ms, shorter than either prefix.
+                    if reserve and t > reserve:
                         vnew = max(0., v - 6.4 * dt)
                 distance = (v + vnew) * dt / 2
                 d += distance
@@ -1096,6 +1106,8 @@ class TrajectoryPlanner:
                 # Both must reach zero within the same swept horizon.
                 choices.append(("brake_reserve", min(target, speed + 1.8), 0.0))
                 choices.append(("brake_reserve", min(max(1.35, speed), target), 0.0))
+                if speed > 2. and collision["timeS"] >= 1.5:
+                    choices.append(("brake_next", min(target, speed - .55), 0.0))
             if (name == "proceed" and collision and collision["timeS"] > 1 and target > 3.0
                     and not (block or crossing or controlled or shifting_lane or occluded_sides)):
                 # A conflict at cruising speed need not require a full stop.
@@ -1134,7 +1146,7 @@ class TrajectoryPlanner:
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
-                    **({"brakeReserveAfterS": .5} if reserve else {}),
+                    **({"brakeReserveAfterS": reserve} if reserve else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )

@@ -439,6 +439,7 @@ class SensorHarness:
             if not other or abs(other["gapM"] - raw) > 2:
                 self.provisional_range = provisional(obj, other, surround["tracks"], is_wide,
                     self.vectors["cameraSurfaceBands"], bus["wheelSpeedMps"], self.recent_ranges)
+        acquired = raw is not None and all(d is None for d in self.recent_ranges[-2:])
         self.recent_ranges = [*self.recent_ranges[-3:], raw]
         if raw is not None and raw < 10:
             tracks = {key: obj.get("trackId") for key, obj in (("frontMain", lead), ("frontWide", wide_lead))
@@ -480,6 +481,7 @@ class SensorHarness:
                 laneHeadingDeg=rounded(vision["laneHeadingDeg"]),
                 laneInlierFraction=rounded(vision["laneInlierFraction"]),
                 rangeObserved=raw is not None,
+                rangeAcquired=acquired,
                 provisionalRange=self.provisional_range,
                 rangeSources=sources,
                 rearBrakeFaces=brake_faces,
