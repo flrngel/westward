@@ -125,7 +125,9 @@ def stage(westward, source, output, targets, lane):
 def experiment(westward, reference, v4, data, output):
     output.mkdir(parents=True)
     error = compare_reference(reference, v4, output / "reproduced-v4")
-    meta = json.loads((data / "manifest.json").read_text())["splits"]
+    manifest = json.loads((data / "manifest.json").read_text())
+    meta = manifest["splits"]
+    flow = manifest["schema"] == "westward.d1-flow.v6"
     root = data / "features"
     folder = root / "train"
     original = meta["train"]["originalRows"]
@@ -148,10 +150,11 @@ def experiment(westward, reference, v4, data, output):
         targets = []
         for i, (x, y) in enumerate(zip(inputs, labels, strict=True)):
             names, _, _, p, _ = x
-            # Vary only the imitation weight of *new*, demonstrated releases.
-            # Paired corrections, holds and the entire V4 prefix are fixed.
-            if i >= original and y["label"] == "proceed" and names[p.argmax()] == "proceed":
-                y = dict(label="proceed", target=((1-strength)*p + strength*(np.arange(len(p)) == p.argmax())).tolist())
+            # On the expanded moving-lead split also balance confirmed near
+            # holds. Preserve paired corrections and the full V4 prefix.
+            demonstrated = y["label"] == "proceed" or (flow and names == LANE and y["label"] == "yield")
+            if i >= original and demonstrated and names[p.argmax()] == y["label"]:
+                y = dict(label=y["label"], target=((1-strength)*p + strength*(np.arange(len(p)) == p.argmax())).tolist())
             targets.append(y)
         variants[name] = targets, lane
         path = output / name

@@ -447,6 +447,7 @@ class TrajectoryPlanner:
         self.last_retreat_station = None
         self.last_rear_corner = -1000.0
         self.tight_flank = {}
+        self.meeting_offset = 0.
         self.passage_since = None
         self.last_passage = -1000.0
         self.paint_anchor = None
@@ -464,6 +465,7 @@ class TrajectoryPlanner:
             lastRetreatStation=self.last_retreat_station,
             lastRearCorner=self.last_rear_corner,
             tightFlank=dict(self.tight_flank),
+            meetingOffsetM=self.meeting_offset,
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
             **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
@@ -481,6 +483,7 @@ class TrajectoryPlanner:
         self.last_retreat_station = data.get("lastRetreatStation")
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
         self.tight_flank = data.get("tightFlank", {})
+        self.meeting_offset = data.get("meetingOffsetM", 0.)
         self.left_yield = data.get("leftYield")
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
@@ -558,6 +561,31 @@ class TrajectoryPlanner:
         predict_tracks(actors, travel_lane, junction_zone)
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
+
+        # Centre tracking leaves little space to meet an approaching truck
+        # on a two-way road. Settle slightly right inside a verified lane.
+        # Keep the perception frame and both physical lane edges unchanged.
+        two_way = any(start + 4 < route.station < end - 16 for start, end, _ in route.median_runs)
+        meeting_room = bool(two_way and speed > 3. and not junction_zone and not hazard
+                            and not occluded_sides and not turn_lane and not self.lane_side
+                            and self.change_from is None and not self.tight_flank)
+        if meeting_room:
+            for actor in actors:
+                ax, az = actor["footprint"]["center"]
+                if -5 < az < 35 and .9 < ax - path_axes(travel_lane, az)[0] < 4.5:
+                    meeting_room = False
+                    break
+        room = 0.
+        if meeting_room:
+            for z in (3, 6, 9, 12):
+                x, left, right = path_axes(travel_lane, z)
+                if right - x < 1.38 or cell_at(grid, x + 1.1, z) not in GROUND:
+                    break
+            else:
+                room = min(.30, min(r - x - 1.18 for x, z, _, r, *_ in travel_lane if z < 16))
+        self.meeting_offset = round(max(0., self.meeting_offset + max(-.055, min(.035, room-self.meeting_offset))), 3)
+        if hazard or occluded_sides or self.tight_flank or turn_lane or self.change_from is not None:
+            self.meeting_offset = 0.
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
@@ -821,7 +849,10 @@ class TrajectoryPlanner:
                     return round(aim_x * min(1., max(0., z / 3.7)), 2)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
                     return approach_x(travel_lane, z, offset + merge_adjustment, speed)
-                return xy(path_axes(travel_lane, z)[0], offset, z)[0]
+                center, left, right = path_axes(travel_lane, z)
+                if not offset and self.meeting_offset and not reverse:
+                    center += min(self.meeting_offset, max(0., right - 1.18 - center))
+                return xy(center, offset, z)[0]
 
             path = []
             d = 0.0
@@ -1157,6 +1188,7 @@ class TrajectoryPlanner:
             lane=travel_lane,
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
+            meetingOffsetM=self.meeting_offset,
             junction=junction,
             crosswalk=crossing,
             signal=light,
