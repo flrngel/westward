@@ -11,14 +11,16 @@ from decision_dataset import dump, rows
 from sklearn.ensemble import HistGradientBoostingRegressor
 
 from drivers.local_vision.oncoming import estimate, reference
-from drivers.local_vision.traffic_pose import correction, predictors, wrap
+from drivers.local_vision.traffic_pose import correction, wrap
+from drivers.local_vision.lane_history import LaneHistory
 
 
-def observations(root, seed):
+def observations(root, seed, temporal=False):
     manifest = json.loads((root / str(seed) / "sections.json").read_text())
     for seg in manifest["segments"]:
         folder = root / seg["directory"]
         history = deque(maxlen=6)
+        sensor = LaneHistory()
         for step, truth in zip(
             rows(folder / "drive.jsonl"), rows(folder / "episodes/evaluator-traffic.jsonl"), strict=True
         ):
@@ -40,17 +42,12 @@ def observations(root, seed):
                     dx += math.sin(heading) * measurement["wheelSpeedMps"] / 60
                     dz += math.cos(heading) * measurement["wheelSpeedMps"] / 60
             motors = [a for a in ref["actors"] if a["kind"] in ("truck", "car", "bus", "van")]
+            windows = sensor.observe(scene["actors"], scene["lane"], bool(near or scene["crosswalk"]), speed, tracks)
             for actor in scene["actors"]:
-                t = tracks[actor["id"]]
                 if actor["kind"] not in ("car", "truck", "bus") or "observedFootprint" not in actor:
                     continue
                 shape = actor["observedFootprint"]
-                vel = (
-                    None
-                    if t["relativeRightMps"] is None or t["relativeForwardMps"] is None
-                    else (t["relativeRightMps"], t["relativeForwardMps"] + speed)
-                )
-                features = predictors(actor, shape, scene["lane"], bool(near or scene["crosswalk"]), speed, vel)
+                features = windows.get(actor["id"])
                 if not features:
                     continue
                 x, z = shape["center"]
@@ -75,40 +72,48 @@ def observations(root, seed):
                 _center, slope = reference(scene["lane"], z)
                 lane_yaw = math.degrees(math.atan(slope))
                 yaw = wrap(actor_ref["axisDeg"] - lane_yaw)
+                # The trajectory roll-out already follows the road. Remove
+                # lane curvature from the learned residual to avoid counting
+                # the same turn twice in the temporal model.
+                end = reference(scene["lane"], z + mz) if temporal else None
+                curvature = (end[0] - _center - slope * mz) if end and 1 < z + mz < 30 else 0.
                 yield [
-                    *features,
+                    *(features if temporal else features[:30]),
                     ax - x,
                     az - z,
                     yaw,
-                    mx - slope * mz,
+                    mx - slope * mz - curvature,
                     mz,
                     actor_ref["lengthM"],
                     actor_ref["widthM"],
                 ]
 
 
-def samples(root, out, seed):
-    path = out / f"tracks-{seed}.npy"
+def samples(root, out, seed, temporal=False):
+    prefix = "history" if temporal else "tracks"
+    path = out / f"{prefix}-{seed}.npy"
     if not path.exists():
-        np.save(path, np.asarray(list(observations(root, seed)), dtype=np.float32))
+        np.save(path, np.asarray(list(observations(root, seed, temporal)), dtype=np.float32))
     print(seed, np.load(path, mmap_mode="r").shape, flush=True)
 
 
-def fit(out):
-    train = np.concatenate([np.load(out / f"tracks-{seed}.npy") for seed in (8421, 17389)])
-    valid = np.load(out / "tracks-29443.npy")
+def fit(out, temporal=False):
+    prefix = "history" if temporal else "tracks"
+    count = 50 if temporal else 30
+    train = np.concatenate([np.load(out / f"{prefix}-{seed}.npy") for seed in (8421, 17389)])
+    valid = np.load(out / f"{prefix}-29443.npy")
     models = {}
     for i, key in ((0, "x"), (2, "yaw"), (3, "drift"), (5, "intrusion")):
 
         def target(rows, i=i, key=key):
             if key == "intrusion":
-                length, width = rows[:, 35], rows[:, 36]
-                yaw = np.radians(rows[:, 32])
+                length, width = rows[:, -2], rows[:, -1]
+                yaw = np.radians(rows[:, -5])
                 edge = 0.5 * (abs(np.cos(yaw)) * width + abs(np.sin(yaw)) * length)
-                current = rows[:, 2] + rows[:, 30]
-                lateral = np.sign(current) * (current + rows[:, 33])
+                current = rows[:, 2] + rows[:, -7]
+                lateral = np.sign(current) * (current + rows[:, -4])
                 return (np.minimum(abs(current), lateral) - edge < 1.25).astype(float)
-            y = rows[:, 30 + i].copy()
+            y = rows[:, count + i].copy()
             if key == "yaw":
                 y = (y - rows[:, 3] + 90.0) % 180.0 - 90.0
             return y
@@ -116,12 +121,12 @@ def fit(out):
         model = HistGradientBoostingRegressor(
             loss="squared_error" if key == "intrusion" else "absolute_error",
             learning_rate=0.12,
-            max_iter=72,
+            max_iter=96 if temporal else 72,
             min_samples_leaf=24,
-            max_leaf_nodes=16,
+            max_leaf_nodes=20 if temporal else 16,
             early_stopping=False,
             random_state=53,
-        ).fit(train[:, :30], target(train))
+        ).fit(train[:, :count], target(train))
         forest = {"bias": float(model._baseline_prediction[0, 0]), "trees": []}
         for (tree,) in model._predictors:
             forest["trees"].append(
@@ -132,7 +137,7 @@ def fit(out):
                     for k in tree.nodes
                 ]
             )
-        x = valid[:, :30]
+        x = valid[:, :count]
         predicted = model.predict(x)
         ref = target(valid)
         print(key, len(ref), np.mean(abs(predicted - ref)), flush=True)
@@ -147,32 +152,39 @@ def fit(out):
     # Lateral intrusion proxy. The motion label measures one second of travel in
     # the fixed camera frame. It does not certify a collision-free trajectory.
     kept = valid[(abs(valid[:, 2]) > 1.95) & (valid[:, 1] > -4) & (valid[:, 1] < 38)].astype(float)
-    adjustments = [correction(models, f) for f in kept.tolist()]
+    adjustments = [correction(models, f) for f in kept[:, :count].tolist()]
 
     def occupancy(dx, yaw, drift, width, length):
         extent = 0.5 * (abs(np.cos(np.radians(yaw))) * width + abs(np.sin(np.radians(yaw))) * length)
         return abs(kept[:, 2] + dx + drift) - extent
 
-    truth = occupancy(kept[:, 30], kept[:, 32], kept[:, 33], kept[:, 36], kept[:, 35])
+    truth = occupancy(kept[:, -7], kept[:, -5], kept[:, -4], kept[:, -1], kept[:, -2])
     raw = occupancy(0.0, kept[:, 3], kept[:, 6], kept[:, 9], kept[:, 8])
     x, angle, drift, allowance = np.array([c or (0.0, 0.0, f[6], 0.0) for c, f in zip(adjustments, kept)]).T
     corrected = occupancy(x, kept[:, 3] + angle, drift, kept[:, 9], kept[:, 8]) - allowance
-    for name, edge in (("measured", raw), ("estimated", corrected)):
+    estimates = {"measured": raw, "estimated": corrected}
+    if temporal:
+        single = json.loads((Path(__file__).resolve().parents[2] / "drivers/local_vision/traffic_pose.json").read_text())
+        prior = [correction(single, f[:30]) for f in kept.tolist()]
+        x, angle, drift, allowance = np.array([c or (0., 0., f[6], 0.) for c, f in zip(prior, kept)]).T
+        estimates["single"] = occupancy(x, kept[:, 3] + angle, drift, kept[:, 9], kept[:, 8]) - allowance
+    for name, edge in estimates.items():
         report[name] = {
             "falseIntrusions": int(((edge < 1.1) & (truth > 1.4)).sum()),
             "missedIntrusions": int(((edge > 1.4) & (truth < 1.1)).sum()),
         }
     dump(out / "validation.json", report)
     print(report)
-    (out / "traffic_pose.json").write_text(json.dumps(models, separators=(",", ":")) + "\n")
+    (out / ("lane_history.json" if temporal else "traffic_pose.json")).write_text(json.dumps(models, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("corpus", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--temporal", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for seed in (8421, 17389, 29443):
-        samples(args.corpus, args.output, seed)
-    fit(args.output)
+        samples(args.corpus, args.output, seed, args.temporal)
+    fit(args.output, args.temporal)

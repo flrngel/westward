@@ -8,6 +8,7 @@ from .cruise import MPS_PER_MPH, following_target
 from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
+from .lane_history import LaneHistory
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -448,6 +449,7 @@ class TrajectoryPlanner:
         self.lane_change_time = -1000.0
         self.lane_changes = {}
         self.clear_passes = {}
+        self.lane_history = LaneHistory()
         self.blocked_since = None
         self.retreat_station = None
         self.last_retreat = -1000.0
@@ -466,6 +468,7 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
+            laneHistory=self.lane_history.rows,
             slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
@@ -486,6 +489,7 @@ class TrajectoryPlanner:
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
+        self.lane_history.rows = {int(k): v for k, v in data.get("laneHistory", {}).items()}
         self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
@@ -568,7 +572,9 @@ class TrajectoryPlanner:
         corridor = opposing_divider(travel_lane, vectors["boundaries"], require_paint=False) if divider else ()
         actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider, corridor)
         junction_zone = bool(crossing or (junction and abs(junction["distanceM"]) < 23))
-        forecast_traffic(actors, travel_lane, junction_zone, speed)
+        windows = self.lane_history.observe(actors, travel_lane, junction_zone, speed,
+                                            {a["id"]: a for a in surround["tracks"]})
+        forecast_traffic(actors, travel_lane, junction_zone, speed, windows)
         predict_oncoming(actors, travel_lane, junction_zone)
         predict_tracks(actors, travel_lane, junction_zone)
         if junction and abs(junction["distanceM"]) < 23:

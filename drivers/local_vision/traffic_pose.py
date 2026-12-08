@@ -7,6 +7,7 @@ from pathlib import Path
 from drivers.local_vision.oncoming import estimate, reference
 
 MODELS = None
+TEMPORAL = None
 
 
 def wrap(deg):
@@ -82,23 +83,33 @@ def correction(models, features):
     if abs(wrap(yaw + angle)) >= 18 or abs(rate) >= 0.95:
         return None
     lateral = estimate(models["x"], features)
-    return (max(-0.7, min(0.7, lateral)), max(-45.0, min(45.0, angle)), rate, 0.22 if risk <= 0.025 else 0.49)
+    margin = 0.22 if risk <= 0.025 else 0.49
+    if len(features) == 50 and risk > .03:
+        margin += .03
+    return (max(-0.7, min(0.7, lateral)), max(-45.0, min(45.0, angle)), rate, margin)
 
 
-def forecast_traffic(actors, lane, junction, speed):
+def forecast_traffic(actors, lane, junction, speed, windows=None):
     """Calibrate apparent lateral drift and yaw, keeping the measured longitudinal range."""
-    global MODELS
+    global MODELS, TEMPORAL
     for a in actors:
         if a.get("motionQuarterSeconds") or a.get("unimpededForecast") or a.get("cycleAmbiguous"):
             continue
         shape = a["footprint"]
         velocity = [v - q for v, q in zip(a["forecast"][0], a["at"])] if a["forecast"] else None
-        features = predictors(a, shape, lane, junction, speed, velocity)
+        if windows is None:
+            features = predictors(a, shape, lane, junction, speed, velocity)
+            if MODELS is None:
+                MODELS = json.loads(Path(__file__).with_suffix(".json").read_text())
+            models = MODELS
+        else:
+            features = windows.get(a["id"])
+            if TEMPORAL is None:
+                TEMPORAL = json.loads(Path(__file__).with_name("lane_history.json").read_text())
+            models = TEMPORAL
         if not features:
             continue
-        if MODELS is None:
-            MODELS = json.loads(Path(__file__).with_suffix(".json").read_text())
-        adjust = correction(MODELS, features)
+        adjust = correction(models, features)
         if not adjust:
             continue
         offset, angle, rate, margin = adjust
