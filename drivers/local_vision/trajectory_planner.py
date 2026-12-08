@@ -812,7 +812,7 @@ class TrajectoryPlanner:
                     # complete brake application. Only the first 200 ms are
                     # executed. D1 must still choose this alternative.
                     if reserve and t > .5:
-                        vnew = max(0., v - 4.6 * dt)
+                        vnew = max(0., v - 6.0 * dt)
                 distance = (v + vnew) * dt / 2
                 d += distance
                 if rolling_start or turning:
@@ -970,12 +970,14 @@ class TrajectoryPlanner:
                         for z in np.arange(-2.33, -2.33 - reverse_room - 0.16, -0.15)
                     ):
                         reason = "crosswalk behind car"
-            if (name == forward_name and collision and collision["timeS"] >= 1.4 and target > 2
-                    and not (block or turning or crossing or shifting_lane or occluded_sides or queue_hold)
-                    and 1 < speed < 10.8 and not approaching_taper
+            if (name == forward_name and collision and collision["timeS"] >= 1.25 and target > 1.25
+                    and not (block or turning or crossing_line is not None or shifting_lane or occluded_sides or queue_hold)
+                    and 0 <= speed <= 14.5 and not approaching_taper
                     and any(a["id"] == collision["actor"] and a["kind"] in ("car","truck","bus")
                             and not a.get("cycleAmbiguous") for a in actors)):
-                choices.append(("brake_reserve", min(speed, target), 0.0))
+                # At a standing start a short roll may fit even if cruising
+                # through the junction is unsafe. Never pass a required stop.
+                choices.append(("brake_reserve", min(max(1.35, speed), target), 0.0))
             if (name == "proceed" and collision and collision["timeS"] > 1 and target > 3.0
                     and not (block or crossing or controlled or shifting_lane or occluded_sides)):
                 # A conflict at cruising speed need not require a full stop.
@@ -990,7 +992,7 @@ class TrajectoryPlanner:
                 # curb. Check the center of the lane at a reduced meeting speed.
                 choices.append(("slow_for_traffic", min(3.4, target), 0.0))
             if name == "slow_for_traffic":
-                if reason or (block and not meeting):
+                if reason or (block and not meeting) or (reserve and v > .02):
                     continue
                 reduced_speed_found = True
             indicator = "off"

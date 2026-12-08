@@ -10,6 +10,7 @@ import numpy as np
 from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
 from .rear_panel import confirmed_rear_panel
 from .range_quality import provisional
+from .lead_velocity import predictors as lead_features, velocity as observed_velocity
 from .camera_box import forward_clearance
 from .camera_signal import SignalReconstruction
 from .surround_scene import RIG, SurroundScene
@@ -418,6 +419,9 @@ class SensorHarness:
         surface = max(0.0, surface - CAMERA_TO_BUMPER_M) if surface is not None else None
         speed = bus["wheelSpeedMps"]
         gap, lead_speed = self.lead.update(self.time, raw, speed)
+        estimate = lead_features(surround["tracks"], lead, wide_lead, gap, speed, lead_speed)
+        if estimate:
+            lead_speed = observed_velocity(estimate)
         if coast_gap is not None and (gap is None or coast_gap < gap):
             gap, lead_speed = coast_gap, 0.0
         closing = None if lead_speed is None else speed - lead_speed

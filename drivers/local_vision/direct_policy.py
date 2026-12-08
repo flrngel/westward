@@ -26,9 +26,9 @@ from .decision_interval import DecisionInterval
 
 
 def queue_hold(previous, gap, speed, lead_speed):
-    if gap is None or gap > 5.5 or lead_speed > 1.5:
+    if gap is None or gap > 4.7 or lead_speed > 1.25:
         return False
-    if gap < 3.8 and speed < 1.3 and lead_speed < 0.8:
+    if gap < 3.4 and speed < 1.3 and lead_speed < 0.8:
         return True
     return previous
 
@@ -253,6 +253,14 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        if "brakeReserveAfterS" in allowed.get("slow_for_traffic", {}):
+            candidate = inputs["feasiblePaths"]["slow_for_traffic"]
+            candidate["brakeReserveAfterS"] = allowed["slow_for_traffic"]["brakeReserveAfterS"]
+            criteria["slow_for_traffic"] = "Stay in lane briefly and recheck traffic, preserving a verified path to rest."
+            query["maneuver"]["instructions"] += (
+                " The cruising trajectory has a possible conflict farther ahead. A shorter path can stop "
+                "before it. Choose the short approach if it is clear or yield now for an immediate conflict."
+            )
         meeting = allowed.get("slow_for_traffic", {}).get("oncomingSideMarginM")
         forward = next((p for p in scene["plans"] if p["name"] == "proceed"), None)
         if (set(allowed) == {"yield", "creep"} and forward and scene["stopPositionM"] is None
