@@ -74,8 +74,19 @@ def close_brake_faces(image, spec):
             continue
         if min(left[4], right[4]) < .28 * max(left[4], right[4]):
             continue
-        if max(left[2], right[2], left[3], right[3]) > .27 * span:
+        # A pair of tiny, unrelated lamps in adjacent lanes can enclose
+        # another vehicle's high stop light. Check the size and orientation
+        # of both outer lenses relative to their separation.
+        if max(left[2], right[2], left[3], right[3]) > .37 * span:
             continue
+        if span > .15 * width:
+            if min(max(lamp[2], lamp[3]) for lamp in (left, right)) < .105 * span:
+                continue
+            if min(left[2], right[2]) < .4 * max(left[2], right[2]):
+                continue
+            if (left[2] > 1.4 * left[3] and right[3] > right[2]) or (
+                    right[2] > 1.4 * right[3] and left[3] > left[2]):
+                continue
         high = next((c for c in high_lights if abs(c[0]-mid) < .11*span and .10*span < row-c[1] < .68*span
                      and c[2] >= 1.5*c[3] and .06*span < c[2] < .38*span), None)
         if high is None:

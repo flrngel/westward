@@ -208,20 +208,25 @@ def left_turn_gap(junction, turn, street, actors, pitch, speed):
 
 
 def meeting_clearance(actor, path):
-    """Verify the passing margin beside a directly observed, oncoming vehicle."""
+    """Verify both side margins for directly observed traffic on a parallel course."""
     shape = actor["footprint"]
     x, z = actor["at"]
     if (
         actor["kind"] not in ("car", "truck", "bus") or actor["ageS"] > 0.21
         or actor["relation"] == "crossing path" or actor.get("cycleAmbiguous") or not actor["forecast"]
-        or x > -1.85 or not -1.6 < z < 7 or shape.get("cameraCount", 0) < 2
+        or abs(x) < 1.85 or not -1.6 < z < 7 or shape.get("cameraCount", 0) < 2
         or shape.get("boxIoU", 0) < 0.70
     ):
         return False
     vx, vz = np.subtract(actor["forecast"][0], actor["at"])
     if abs(vx) > 0.25 + 0.20 * abs(vz):
         return False
-    if vz >= -0.9 and (abs(vx) > .28 or abs((shape["axisDeg"] + 90) % 180 - 90) > 12):
+    if shape["axisDeg"] is None:
+        return False
+    yaw = abs((shape["axisDeg"] + 90) % 180 - 90)
+    if vz >= -0.9 and (abs(vx) > .28 or yaw > 12):
+        return False
+    if x > 0 and (yaw > 10 or abs(vx) > .35 or shape["center"][0] < 2.45):
         return False
     # Test the current pose and the interval between quarter-second forecasts.
     # Widen the moving ego on both sides, in addition to prediction uncertainty.
@@ -661,8 +666,8 @@ class TrajectoryPlanner:
         close_to_turn = upcoming is not None and upcoming["distanceM"] < 55
         # Compare queues before slowing to a stop. The leader must be
         # visible and slower than the current road's free-flow speed.
-        pace_limited = (gap is not None and 10 < gap < min(43., 13. + 2.4*speed)
-                        and speed > 3 and lead_speed < .72*cap and lead_speed < speed+1.
+        pace_limited = (gap is not None and 9 < gap < min(43., 16. + 2.6*speed)
+                        and speed > 2 and lead_speed < .83*cap and lead_speed < speed+1.
                         and vision["rangeObserved"] and not vision.get("provisionalRange")
                         and not (upcoming and upcoming["distanceM"] < 100))
         slow_lead = (pace_limited or (gap is not None and gap < 27 and lead_speed < 6 and speed < 10)) and any(
@@ -673,7 +678,8 @@ class TrajectoryPlanner:
             self.slow_lead_since = None
         elif self.slow_lead_since is None:
             self.slow_lead_since = now
-        need_gap = self.slow_lead_since is not None and now - self.slow_lead_since >= 1.0
+        need_gap = (self.slow_lead_since is not None
+                    and now - self.slow_lead_since >= (.6 if pace_limited else 1.) - 1e-6)
         room_to_change = (
             not crossing
             and (line is None or line > 18)
@@ -714,11 +720,15 @@ class TrajectoryPlanner:
                 shift = lane_offset(options, side, 22)
                 if shift is None or abs(path_axes(lane, 0)[0] + shift) < 1.1:
                     continue
-                if side and lane_offset(options, side, 55) is None:
+                # Only a short window of lane paint is in the local display.
+                # Look up the usable length on the pre-trip itinerary, while
+                # keeping the actual merge subject to live gap and paint checks.
+                if side and (lane_offset(options, side, 30) is None
+                             or (route.lane_end_ahead(side) or 0) < max(95., 15*speed)):
                     continue
                 name = "change_right" if side > self.lane_side else "change_left"
                 if side and pace_limited:
-                    if lane_offset(options, side, 85) is None or (line is not None and 0 < line < 40):
+                    if line is not None and 0 < line < 35:
                         continue
                     # Require a genuine longitudinal advantage, including
                     # bodies projecting into the receiving corridor on a bend.

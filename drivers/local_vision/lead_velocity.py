@@ -6,6 +6,7 @@ from pathlib import Path
 from .oncoming import estimate
 
 MODEL = None
+MOVING = None
 
 
 def predictors(tracks, main, wide, gap, ego, speed):
@@ -31,11 +32,18 @@ def predictors(tracks, main, wide, gap, ego, speed):
 
 
 def velocity(features):
-    global MODEL
+    global MODEL, MOVING
     if MODEL is None:
         MODEL = json.loads(Path(__file__).with_suffix(".json").read_text())
     speed, observed = features[:2]
     # A forward-velocity estimate cannot release a stationary obstacle.
     if observed < .6 or features[11] > .3 or features[6] > 1.6:
         return min(speed, max(0., observed))
-    return min(max(speed, observed), max(0., estimate(MODEL, features)))
+    baseline = min(max(speed, observed), max(0., estimate(MODEL, features)))
+    if baseline < 2.5 or observed < 2.5 or speed <= 2.:
+        return baseline
+    # Only apply the higher-resolution moving fit where optical range,
+    # body tracking and the conservative estimator all indicate motion.
+    if MOVING is None:
+        MOVING = json.loads(Path(__file__).with_name("moving_lead.json").read_text())
+    return min(baseline + 1.5, max(speed, observed), max(0., estimate(MOVING, features)))
