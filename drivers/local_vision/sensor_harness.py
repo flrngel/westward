@@ -224,6 +224,38 @@ class RouteEstimate:
         )
 
 
+def beyond_bend(track, lane, speed):
+    """Check whether the whole opposing body clears the actual curved lane."""
+    body = track["body"]
+    x, z = body["center"]
+    if (lane is None or not 9 < z < 42 or body.get("axisDeg") is None
+            or body.get("cameraCount", 0) < 2 or body.get("boxIoU", 0) < .72
+            or track.get("cycleAmbiguous") or track["relativeForwardMps"] is None):
+        return False
+    vz = speed + track["relativeForwardMps"]
+    if vz > -1.5 or not all(a[1] < b[1] for a,b in zip(lane,lane[1:])):
+        return False
+    zs = [p[1] for p in lane]
+    xs = [p[0] for p in lane]
+    slope = (np.interp(z+3, zs, xs)-np.interp(z-3, zs, xs))/6
+    yaw = math.radians(body["axisDeg"])
+    if abs(math.sin(yaw-math.atan(slope))) > .32 or abs(slope) > .45:
+        return False
+    vx = track["relativeRightMps"]
+    if vx is None or vx-slope*vz > .65:
+        return False
+    # Evaluate the front and rear axles as well as both corners. A
+    # detected cut-in remains a lead even if its centre clears the bend.
+    for fraction in (-.5, 0., .5):
+        along = fraction * body["lengthM"]
+        for side in (-.5*body["widthM"], .5*body["widthM"]):
+            px = x + math.sin(yaw)*along + math.cos(yaw)*side
+            pz = z + math.cos(yaw)*along - math.sin(yaw)*side
+            if not 0 < pz < zs[-1] or px > np.interp(pz, zs, xs) - 1.52:
+                return False
+    return True
+
+
 def camera_views(jpeg):
     sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     if sheet is None or sheet.shape[:2] != (540, 1280):
@@ -320,6 +352,7 @@ class SensorHarness:
             register_median(surround["tracks"], self.surface.markings,
                             self.vectors["cameraSurfaceBands"], bus["wheelSpeedMps"], self.ground)
         divider = None
+        bend_lane = None
         outside_path = set()
         for view, detections in (("front-main", objects), ("front-wide", wide)):
             for obj in detections:
@@ -358,7 +391,12 @@ class SensorHarness:
                                 lane_options=self.vectors.get("laneOptions", []),
                             )
                             divider = opposing_divider(lane, boundaries)
-                    if across_divider(matched, bus["wheelSpeedMps"], divider):
+                            if (divider and any(start < self.route.station < end-40
+                                                for start,end,_ in self.route.median_runs)):
+                                bend_lane = lane + lane_corridor(self.ground, self.route, bus["wheelSpeedMps"],
+                                    boundaries, stations=(35, 40, 45, 50))
+                    if (across_divider(matched, bus["wheelSpeedMps"], divider)
+                            or beyond_bend(matched, bend_lane, bus["wheelSpeedMps"])):
                         # The tangent shoots across the median on a bend. This
                         # car still participates in every swept-path check.
                         gap = None

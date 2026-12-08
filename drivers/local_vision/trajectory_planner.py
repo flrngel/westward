@@ -27,7 +27,7 @@ from .road_scene import (
 
 SIGNAL_DECEL_MPS2 = 2.7
 SERVICE_DECEL = 3.2
-DRIVE_ACCEL = 3.25
+DRIVE_ACCEL = 3.55
 STOP_CENTER_M = 3.0
 
 DESCRIPTIONS = {
@@ -891,7 +891,7 @@ class TrajectoryPlanner:
                     # complete brake application. Only the first 200 ms are
                     # executed. D1 must still choose this alternative.
                     if reserve and t > .5:
-                        vnew = max(0., v - 6.0 * dt)
+                        vnew = max(0., v - 6.4 * dt)
                 distance = (v + vnew) * dt / 2
                 d += distance
                 if rolling_start or turning:
@@ -1063,7 +1063,7 @@ class TrajectoryPlanner:
                         reason = "crosswalk behind car"
             if (name == forward_name and collision and collision["timeS"] >= 1.25 and target > 1.25
                     and not (block or turning or crossing_line is not None or shifting_lane or occluded_sides or queue_hold)
-                    and 0 <= speed <= 14.5 and not approaching_taper
+                    and 0 <= speed <= 16. and not approaching_taper
                     and any(a["id"] == collision["actor"] and a["kind"] in ("car","truck","bus")
                             and not a.get("cycleAmbiguous") for a in actors)):
                 # At a standing start a short roll may fit even if cruising

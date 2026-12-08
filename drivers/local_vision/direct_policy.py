@@ -537,6 +537,18 @@ class SensorPolicy:
                     if available > 0 and speed**2 / (2*available) < 4.5:
                         acceleration = -max(1.55, min(SERVICE_DECEL, speed**2 / (2*available)))
         line = plan.get("stopBeforeM", scene["stopPositionM"])
+        # A fluctuating distant range can otherwise turn a throttle command
+        # into full service braking on a single exposure. Ease into braking
+        # only when the available distance still covers a stationary lead
+        # after the next sample. Keep stop lines and the independent
+        # confirmed-lead reserve below as hard acceleration bounds.
+        gap = vision["frontGapM"]
+        if (choice in ("proceed", "follow", "slow_for_traffic") and target > 1.25 and speed > 2
+                and target < speed and not corner and not plan.get("brakeReserveAfterS")
+                and gap is not None and line is None and speed < nav["curveSpeedMph"] * MPS_PER_MPH
+                and gap > 2.7 + .65 * speed + speed**2 / (2*4.5)):
+            onset = min(-.85, vehicle["longitudinalAccelMps2"] - 1.1)
+            acceleration = max(acceleration, onset)
         if wanted == "D" and speed > 0 and line is not None:
             # Tracking a falling speed target with proportional feedback leaves
             # a speed error throughout braking. Apply the deceleration needed to
@@ -553,7 +565,7 @@ class SensorPolicy:
                 acceleration = min(acceleration, max(-8.5, (reserve-speed)/.2))
         force = acceleration + uphill + 0.92 + 0.0024 * speed**2
         throttle = (
-            min(0.78, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))
+            min(0.95, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))
             if abs(target) > 0.10
             else 0.0
         )
