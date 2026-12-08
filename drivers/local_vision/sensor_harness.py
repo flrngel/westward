@@ -18,6 +18,7 @@ from .cruise import MPS_PER_MPH, VisualLead
 from .road_perception import CAMERA_TO_BUMPER_M, RoadPerception
 from .road_scene import RoadSurface, across_divider, lane_corridor, mapped_junction, measure_lane_shift, opposing_divider, visible_through_body
 from .local_map import LocalRoadMap
+from .median_fit import register_median
 
 DT = 1 / 60
 SENSOR_KEYS = {
@@ -315,6 +316,9 @@ class SensorHarness:
             registered=self.surface.registered_cars,
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"], self.surface.markings)
+        if not self.crossing:
+            register_median(surround["tracks"], self.surface.markings,
+                            self.vectors["cameraSurfaceBands"], bus["wheelSpeedMps"], self.ground)
         divider = None
         outside_path = set()
         for view, detections in (("front-main", objects), ("front-wide", wide)):
@@ -341,7 +345,7 @@ class SensorHarness:
                 if body["boxIoU"] < 0.68 or body["cameraCount"] < 2:
                     continue
                 gap = forward_clearance(body)
-                if gap is None and body.get("wheelViews"):
+                if gap is None and (body.get("wheelViews") or body.get("unconstrainedCenter")):
                     outside_path.add(matched["id"])
                 if gap is not None and not self.crossing and matched["relativeForwardMps"] is not None:
                     if divider is None:
