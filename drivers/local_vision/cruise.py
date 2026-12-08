@@ -51,6 +51,10 @@ def following_target(cruise, ego, lead, gap):
     # The previous high-speed gain reversed the response to lead motion:
     # a faster leader actually commanded a lower speed at the same distance.
     follow = lead + .55*(usable - headway*lead)
+    # Anticipate an opening gap without reducing braking distance or the
+    # equilibrium headway. A stationary or slowing lead cannot get a boost.
+    if lead > ego and gap > 3.4:
+        follow += min(1.65, .45 * (lead - ego), .75 * (gap - 3.4))
     return min(cruise, max(0., follow), stopping_speed(gap, lead))
 
 

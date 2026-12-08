@@ -7,6 +7,7 @@ import numpy as np
 from .cruise import MPS_PER_MPH, following_target
 from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
+from .traffic_pose import forecast_traffic
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -333,7 +334,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
                 ax += vx * t
                 az += vz * t
             delta = np.array([ax - x, az - z])
-            uncertainty = min(0.48, 0.09 * t + 0.3 * a["ageS"])
+            uncertainty = min(0.48, 0.09 * t + 0.3 * a["ageS"]) + a.get("poseAllowanceM", 0.)
             right = np.array([math.cos(heading), -math.sin(heading)])
             forward = np.array([math.sin(heading), math.cos(heading)])
             if angle_deg is None:
@@ -536,6 +537,7 @@ class TrajectoryPlanner:
         corridor = opposing_divider(travel_lane, vectors["boundaries"], require_paint=False) if divider else ()
         actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider, corridor)
         junction_zone = bool(crossing or (junction and abs(junction["distanceM"]) < 23))
+        forecast_traffic(actors, travel_lane, junction_zone, speed)
         predict_oncoming(actors, travel_lane, junction_zone)
         predict_tracks(actors, travel_lane, junction_zone)
         if junction and abs(junction["distanceM"]) < 23:
@@ -994,6 +996,9 @@ class TrajectoryPlanner:
                             and not a.get("cycleAmbiguous") for a in actors)):
                 # At a standing start a short roll may fit even if cruising
                 # through the junction is unsafe. Never pass a required stop.
+                # Check an accelerating approach before the coasting backup.
+                # Both must reach zero within the same swept horizon.
+                choices.append(("brake_reserve", min(target, speed + 1.8), 0.0))
                 choices.append(("brake_reserve", min(max(1.35, speed), target), 0.0))
             if (name == "proceed" and collision and collision["timeS"] > 1 and target > 3.0
                     and not (block or crossing or controlled or shifting_lane or occluded_sides)):

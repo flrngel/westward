@@ -256,10 +256,12 @@ class SensorPolicy:
         if "brakeReserveAfterS" in allowed.get("slow_for_traffic", {}):
             candidate = inputs["feasiblePaths"]["slow_for_traffic"]
             candidate["brakeReserveAfterS"] = allowed["slow_for_traffic"]["brakeReserveAfterS"]
-            criteria["slow_for_traffic"] = "Stay in lane briefly and recheck traffic, preserving a verified path to rest."
+            criteria["slow_for_traffic"] = (
+                f"Continue at up to {candidate['targetMph']} mph. The checked path ends at rest before the conflict."
+            )
             query["maneuver"]["instructions"] += (
-                " The cruising trajectory has a possible conflict farther ahead. A shorter path can stop "
-                "before it. Choose the short approach if it is clear or yield now for an immediate conflict."
+                " The cruising trajectory conflicts farther ahead. Use slow_for_traffic to make progress "
+                "on the checked shorter path. Creep only for obscured road and yield for an immediate threat."
             )
         meeting = allowed.get("slow_for_traffic", {}).get("oncomingSideMarginM")
         forward = next((p for p in scene["plans"] if p["name"] == "proceed"), None)

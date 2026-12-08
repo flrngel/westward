@@ -90,7 +90,7 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
-def record(output, url, source, checkpoint=None, seed=None, route_start_m=None):
+def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -109,6 +109,10 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None):
         session["seed"] = seed
     if route_start_m is not None:
         session["routeStartM"] = route_start_m
+    if episode_limit_seconds is not None:
+        if episode_limit_seconds <= 0:
+            raise ValueError("Episode limit must be positive")
+        session["episodeLimitSeconds"] = episode_limit_seconds
     marker = work / "session.json"
     if work.exists():
         if not marker.is_file() or json.loads(marker.read_text()) != session:
@@ -154,6 +158,8 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None):
             "--pressure-flag",
             str(flag),
         ]
+        if episode_limit_seconds is not None:
+            cmd.extend(["--episode-limit-seconds", str(episode_limit_seconds)])
         if seed is not None:
             cmd.extend(["--seed", str(seed)])
         if route_start_m is not None:
@@ -210,5 +216,6 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--route-start-m", type=float)
+    parser.add_argument("--episode-limit-seconds", type=int, help="Simulation deadline from departure")
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds)

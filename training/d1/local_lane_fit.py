@@ -143,7 +143,7 @@ def experiment(westward, reference, v4, data, output):
     report["referenceValidation"] = baseline
     selected, score = None, (len(baseline["misses"]), baseline["balancedNLL"])
     variants = {}
-    for lane, strength in product((False, True), (.2, .4, .6)):
+    for lane, strength in product((False, True), (.2, .4, .6, .75, .9, 1.)):
         name = ("context" if lane else "lane") + f"-{round(strength * 100)}"
         targets = []
         for i, (x, y) in enumerate(zip(inputs, labels, strict=True)):
