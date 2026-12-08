@@ -156,7 +156,10 @@ def occupied_junction(junction, lane, actors, pitch):
         end = abs(math.cos(angle)) * shape["lengthM"] / 2 + abs(math.sin(angle)) * shape["widthM"] / 2
         # The exit needs room for our whole car. A queue still upstream of
         # the junction remains an ordinary following-distance constraint.
-        if z + end < center or z - end > center + setback + 4.65:
+        # A stopped broadside car can already cover the first half of
+        # the intersection. Waiting for it in the middle blocks cross traffic.
+        broadside = abs(math.sin(angle)) > .7 and actor.get("stationaryObservedS", 0) >= .8
+        if z + end < (entry if broadside else center) or z - end > center + setback + 4.65:
             continue
         if all(abs(x + vx * t - path_axes(lane, z + vz * t)[0]) < side + 0.99 for t in (0, 1)):
             return entry
@@ -654,7 +657,13 @@ class TrajectoryPlanner:
                 choices.append((name, pace, offset))
         upcoming = nav.get("nextTurn")
         close_to_turn = upcoming is not None and upcoming["distanceM"] < 55
-        slow_lead = gap is not None and gap < 27 and lead_speed < 6 and speed < 10 and any(
+        # Compare queues before slowing to a stop. The leader must be
+        # visible and slower than the current road's free-flow speed.
+        pace_limited = (gap is not None and 10 < gap < min(43., 13. + 2.4*speed)
+                        and speed > 3 and lead_speed < .72*cap and lead_speed < speed+1.
+                        and vision["rangeObserved"] and not vision.get("provisionalRange")
+                        and not (upcoming and upcoming["distanceM"] < 100))
+        slow_lead = (pace_limited or (gap is not None and gap < 27 and lead_speed < 6 and speed < 10)) and any(
             a["kind"] in ("car", "truck", "bus") and a["ageS"] <= 0.21 and a["relation"] == "ahead in lane"
             for a in actors
         )
@@ -706,8 +715,16 @@ class TrajectoryPlanner:
                 if side and lane_offset(options, side, 55) is None:
                     continue
                 name = "change_right" if side > self.lane_side else "change_left"
+                if side and pace_limited:
+                    if lane_offset(options, side, 85) is None or (line is not None and 0 < line < 40):
+                        continue
+                    # Require a genuine longitudinal advantage, including
+                    # bodies projecting into the receiving corridor on a bend.
+                    if any(0 < a["at"][1] < min(38., gap+6) and
+                           abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
+                        continue
                 self.lane_changes[name] = side
-                choices.append((name, min(1.25 if clearing_taper else 3.4, cap), 0.0))
+                choices.append((name, min(1.25 if clearing_taper else max(3.4, min(8.5, speed)), cap), 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
@@ -748,7 +765,7 @@ class TrajectoryPlanner:
                         merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
                         if merge_adjustment:
                             reason = None
-                target = min(target, 3.4)
+                target = min(target, max(3.4, min(8.5, speed)))
                 if stop_line is not None or returning:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
@@ -1017,6 +1034,7 @@ class TrajectoryPlanner:
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
                     **({"brakeReserveAfterS": .5} if reserve else {}),
+                    **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
             )

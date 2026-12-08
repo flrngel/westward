@@ -407,6 +407,16 @@ class SensorPolicy:
                     " A stopped vehicle occupies your path through the intersection. Keep the junction clear "
                     "until there is space for your whole vehicle beyond it."
                 )
+        for name, plan in allowed.items():
+            if "slowerLeadM" in plan:
+                side = plan["indicator"]
+                inputs["feasiblePaths"][name]["overtake"] = dict(
+                    slowerLeadM=plan["slowerLeadM"], continuingLane=side)
+                criteria[name] = f"Enter the clearer continuing lane on the {side} before catching the slower queue."
+                query["maneuver"]["instructions"] += (
+                    " There is a slower vehicle in your lane. Consider an offered overtake while the adjacent "
+                    "lane has more room. Defer if another road user conflicts with the maneuver."
+                )
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
             merge = "change_" + side
@@ -496,6 +506,19 @@ class SensorPolicy:
                 p["conflict"] and p["conflict"]["timeS"] <= 1 for p in scene["plans"] if p["name"] == "proceed"
             )
             acceleration = -8.5 if imminent else -SERVICE_DECEL
+            # For distant predicted vehicle conflicts, start braking now,
+            # with margin for a stronger stop after the next camera exposure.
+            primary = scene["plans"][1]
+            conflict = primary["conflict"]
+            if (not imminent and conflict and conflict["timeS"] >= 1.5 and not corner
+                    and not signal["continueOnAmber"] and scene["stopPositionM"] is None
+                    and (ttc is None or ttc > 3.) and speed > 3.5):
+                car = next(a for a in scene["actors"] if a["id"] == conflict["actor"])
+                if car["kind"] in ("car", "truck", "bus") and not car.get("cycleAmbiguous"):
+                    travel = next((z for t, _, z in primary["timed"] if t >= conflict["timeS"]), 0)
+                    available = travel - .4 * speed - 2.7
+                    if available > 0 and speed**2 / (2*available) < 4.5:
+                        acceleration = -max(1.55, min(SERVICE_DECEL, speed**2 / (2*available)))
         line = plan.get("stopBeforeM", scene["stopPositionM"])
         if wanted == "D" and speed > 0 and line is not None:
             # Tracking a falling speed target with proportional feedback leaves
