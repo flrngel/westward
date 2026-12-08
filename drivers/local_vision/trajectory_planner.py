@@ -448,6 +448,7 @@ class TrajectoryPlanner:
         self.last_rear_corner = -1000.0
         self.tight_flank = {}
         self.meeting_offset = 0.
+        self.passing_limit = None
         self.passage_since = None
         self.last_passage = -1000.0
         self.paint_anchor = None
@@ -466,6 +467,7 @@ class TrajectoryPlanner:
             lastRearCorner=self.last_rear_corner,
             tightFlank=dict(self.tight_flank),
             meetingOffsetM=self.meeting_offset,
+            passingLimit=self.passing_limit,
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
             **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
@@ -484,6 +486,7 @@ class TrajectoryPlanner:
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
         self.tight_flank = data.get("tightFlank", {})
         self.meeting_offset = data.get("meetingOffsetM", 0.)
+        self.passing_limit = data.get("passingLimit")
         self.left_yield = data.get("leftYield")
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
@@ -630,6 +633,27 @@ class TrajectoryPlanner:
         closing = vision["closingMps"]
         lead_speed = max(0, speed - closing) if closing is not None else 0.0
         cap = max(0, nav["curveSpeedMph"] * MPS_PER_MPH)
+        # A faster vehicle drawing level in a neighbouring freeway lane
+        # can turn into our stopping distance before its nose appears in
+        # the windshield. Give it room early using the side cameras.
+        if self.passing_limit and now >= self.passing_limit[0]:
+            self.passing_limit = None
+        if (not self.passing_limit and speed > 12 and nav["limitMph"] >= 40
+                and not junction_zone and self.change_from is None):
+            for track in surround["tracks"]:
+                if (track["kind"] not in ("car", "bus", "truck") or track["ageS"] > .05
+                        or track.get("cycleAmbiguous") or not track.get("body")
+                        or (track.get("relativeForwardMps") or 0) < 2.5):
+                    continue
+                body = track["body"]
+                x, z = body["center"]
+                if (2.6 < abs(x) < 5.25 and -7 < z < .8 and body.get("axisDeg") is not None
+                        and abs(math.sin(math.radians(body["axisDeg"]))) < .38
+                        and any("pillar" in v or "repeater" in v for v in track["views"])):
+                    self.passing_limit = (now + 2.2, speed - 3.)
+                    break
+        if self.passing_limit:
+            cap = min(cap, self.passing_limit[1])
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
         rule = None
         if stop_line is not None:
