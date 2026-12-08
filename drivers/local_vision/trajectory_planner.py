@@ -26,8 +26,8 @@ from .road_scene import (
     relate_tracks,
 )
 
-SIGNAL_DECEL_MPS2 = 2.7
 SERVICE_DECEL = 3.2
+SIGNAL_DECEL_MPS2 = SERVICE_DECEL
 DRIVE_ACCEL = 3.55
 STOP_CENTER_M = 3.0
 
@@ -58,8 +58,10 @@ def pedal_acceleration(speed, target):
 
 
 def stop_speed(line_distance, speed):
-    # Leave 0.67 m between the front bumper and the bar, plus one control interval of travel.
-    return math.sqrt(2 * SIGNAL_DECEL_MPS2 * max(0.0, line_distance - STOP_CENTER_M - 0.2 * max(0.0, speed)))
+    # The next pedal interval and the remaining braking distance must fit
+    # before the same stop point. Avoid paying the reaction distance twice
+    # when the pedal controller also enforces this end-speed bound.
+    return signal_speed_after_step(line_distance, max(0., speed), .2)
 
 
 def signal_speed_after_step(line_distance, speed, dt):
@@ -67,7 +69,9 @@ def signal_speed_after_step(line_distance, speed, dt):
     # Distance travelled this interval is dt*(v0+v1)/2. The stopping
     # distance still required at its end is v1**2/(2*a).
     half = SIGNAL_DECEL_MPS2 * dt / 2
-    available = line_distance - STOP_CENTER_M - dt * speed / 2
+    # Reserve the maximum trapezoid error when the car reaches zero
+    # partway through the final sample.
+    available = line_distance - STOP_CENTER_M - dt * speed / 2 - SIGNAL_DECEL_MPS2 * dt**2 / 8
     return max(0.0, math.sqrt(max(0.0, half**2 + 2 * SIGNAL_DECEL_MPS2 * available)) - half)
 
 
@@ -849,7 +853,7 @@ class TrajectoryPlanner:
                 # Look up the usable length on the pre-trip itinerary, while
                 # keeping the actual merge subject to live gap and paint checks.
                 if side and (lane_offset(options, side, 30) is None
-                             or (route.lane_end_ahead(side) or 0) < max(90., 11*speed)):
+                             or (route.lane_end_ahead(side) or 0) < max(200., 18*speed)):
                     continue
                 if side and speed > 2:
                     # The rear car needs reaction room if a merge slows
