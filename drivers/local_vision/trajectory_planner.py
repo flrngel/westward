@@ -441,6 +441,7 @@ class TrajectoryPlanner:
         self.slow_lead_since = None
         self.lane_change_time = -1000.0
         self.lane_changes = {}
+        self.clear_passes = {}
         self.blocked_since = None
         self.retreat_station = None
         self.last_retreat = -1000.0
@@ -458,6 +459,7 @@ class TrajectoryPlanner:
         return dict(
             laneSide=self.lane_side,
             changeFrom=self.change_from,
+            clearPasses=dict(self.clear_passes),
             slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
@@ -477,6 +479,7 @@ class TrajectoryPlanner:
     def restore(self, data):
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
+        self.clear_passes = data.get("clearPasses", {})
         self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
@@ -739,8 +742,8 @@ class TrajectoryPlanner:
         close_to_turn = upcoming is not None and upcoming["distanceM"] < 55
         # Compare queues before slowing to a stop. The leader must be
         # visible and slower than the current road's free-flow speed.
-        pace_limited = (gap is not None and 9 < gap < min(43., 16. + 2.6*speed)
-                        and speed > 2 and lead_speed < .83*cap and lead_speed < speed+1.
+        pace_limited = (gap is not None and 9 < gap < min(51., 20. + 3.*speed)
+                        and speed > 2 and lead_speed < .88*cap and lead_speed < speed+1.
                         and vision["rangeObserved"] and not vision.get("provisionalRange")
                         and not (upcoming and upcoming["distanceM"] < 100))
         slow_lead = (pace_limited or (gap is not None and gap < 27 and lead_speed < 6 and speed < 10)) and any(
@@ -752,7 +755,7 @@ class TrajectoryPlanner:
         elif self.slow_lead_since is None:
             self.slow_lead_since = now
         need_gap = (self.slow_lead_since is not None
-                    and now - self.slow_lead_since >= (.6 if pace_limited else 1.) - 1e-6)
+                    and now - self.slow_lead_since >= (.4 if pace_limited else 1.) - 1e-6)
         room_to_change = (
             not crossing
             and (line is None or line > 18)
@@ -774,6 +777,10 @@ class TrajectoryPlanner:
             and meeting_traffic(travel_lane, actors, vectors.get("markings", []), speed)
         ):
             choices.append(("keep_right", min(6.0 if block else 11.0, cap * 0.8), 0.45))
+        # Maintain pace through an open lane change instead of braking
+        # into the path of a vehicle approaching from behind. Preserve
+        # full receiving-lane and post-merge stopping-distance checks.
+        merge_speed = min(cap, max(3.4, min(12., speed)))
         if self.change_from is not None:
             original = lane_offset(options, self.change_from, 22)
             if original is not None and abs(route_center + original) < abs(route_center + bias):
@@ -781,6 +788,7 @@ class TrajectoryPlanner:
                 choices.append(("abort_change", min(2.4, cap), 0.0))
         elif (room_to_change or clearing_taper) and now - self.lane_change_time >= 6 and (
             not stop_required or (taper_line is not None and line > 35 and not crossing)
+            or (pace_limited and not crossing and line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
         ):
             if self.lane_side:
                 # A through lane remains a valid route after an overtake.
@@ -797,8 +805,15 @@ class TrajectoryPlanner:
                 # Look up the usable length on the pre-trip itinerary, while
                 # keeping the actual merge subject to live gap and paint checks.
                 if side and (lane_offset(options, side, 30) is None
-                             or (route.lane_end_ahead(side) or 0) < max(95., 15*speed)):
+                             or (route.lane_end_ahead(side) or 0) < max(90., 11*speed)):
                     continue
+                if side and speed > 2:
+                    # The rear car needs reaction room if a merge slows
+                    # us down. Use a speed-dependent gap before committing.
+                    target_x = route_center + shift
+                    if any(-max(8., 3. + speed) < a["at"][1] < 0.
+                           and abs(a["at"][0] - target_x) < 2.35 for a in actors):
+                        continue
                 name = "change_right" if side > self.lane_side else "change_left"
                 if side and pace_limited:
                     if line is not None and 0 < line < 35:
@@ -809,7 +824,7 @@ class TrajectoryPlanner:
                            abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
                         continue
                 self.lane_changes[name] = side
-                choices.append((name, min(1.25 if clearing_taper else max(3.4, min(8.5, speed)), cap), 0.0))
+                choices.append((name, min(1.25, cap) if clearing_taper else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
@@ -850,7 +865,7 @@ class TrajectoryPlanner:
                         merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
                         if merge_adjustment:
                             reason = None
-                target = min(target, max(3.4, min(8.5, speed)))
+                target = min(target, merge_speed)
                 if stop_line is not None or returning:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
@@ -1151,6 +1166,18 @@ class TrajectoryPlanner:
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
             )
+        # A transient hole in side-camera coverage is not an overtaking
+        # opportunity. Require three consecutive complete sweeps before
+        # proposing an optional pass. Never delay a necessary return.
+        clear = {}
+        for proposal in proposals:
+            if (proposal["allowed"] and proposal["name"].startswith("change_")
+                    and proposal["targetLaneSide"] and speed > 2.):
+                key = proposal["name"]
+                clear[key] = self.clear_passes.get(key, now)
+                if now - clear[key] < .4 - 1e-6:
+                    proposal.update(allowed=False, reason="confirming adjacent gap")
+        self.clear_passes = clear
         location = (
             junction["kind"]
             if junction and abs(junction["distanceM"]) < 13

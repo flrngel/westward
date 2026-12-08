@@ -19,6 +19,10 @@ def approach_x(lane, z, offset, speed):
     # remaining displacement as the vehicle moves laterally.
     center = path_axes(lane, z)[0] + offset
     reach = max(6.0, min(24.0, 7.0 + 1.0 * abs(speed)), 4.0 * abs(path_axes(lane, 0)[0] + offset))
+    # Bound the initial lateral acceleration of the cubic shift at
+    # traffic speed. Recompute from the remaining offset at each exposure.
+    delta = abs(path_axes(lane, 0)[0] + offset)
+    reach = max(reach, min(30., abs(speed) * math.sqrt(6 * delta / 3.0)))
     u = min(1.0, max(0.0, z / reach))
     return center * u * u * (3.0 - 2.0 * u)
 
