@@ -44,6 +44,12 @@ def following_target(cruise, ego, lead, gap):
     # Range is front-bumper clearance. Use a time gap for a pacing vehicle
     # and an independent stopping envelope for a stationary or braking one.
     headway = 1.4 if cruise <= 30*MPS_PER_MPH else 1.6
+    # Track an opening queue more closely at city speeds. The full braking
+    # envelope below still applies at every speed. Restore nominal headway
+    # continuously as the range starts closing or the leader slows.
+    opening = min(1., max(0., 1. - (ego-lead)/1.5))
+    moving = min(1., max(0., (lead-1.5)/3.))
+    headway -= .2 * opening * moving
     usable = max(0., gap - 2.7 - 0.2 * max(0., ego - lead))
     # The output is a target speed. At equilibrium the gap is standstill
     # clearance plus headway times the lead speed. A stopped vehicle 15 m
