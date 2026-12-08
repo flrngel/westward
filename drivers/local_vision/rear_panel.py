@@ -7,11 +7,16 @@ import cv2
 import numpy as np
 
 
-def rear_panels(image, spec):
+def rear_panels(image, spec, *, saturated=False):
     height, width = image.shape[:2]
     blue, green, red = cv2.split(image.astype(np.int16))
     excess = red - np.maximum(green, blue)
     lenses = (red > 22) & (red < 140) & (excess > 14)
+    # In shade a tan van can satisfy the absolute red threshold over its
+    # entire body. Separate saturated sockets from the warm paint before
+    # checking the full three-lamp pattern in two independent lenses.
+    if saturated:
+        lenses &= excess * 2 > red
     _, _, stats, centers = cv2.connectedComponentsWithStats(lenses.astype(np.uint8))
     vertical, horizontal = [], []
     for (_, _, w, h, area), (u, v) in zip(stats[1:], centers[1:]):
@@ -65,9 +70,9 @@ def rear_panels(image, spec):
     return panels
 
 
-def confirmed_rear_panel(cameras, rig):
+def confirmed_rear_panel(cameras, rig, *, saturated=False):
     # Use the wide lens near clipping distance and the longer lenses farther out.
-    candidates = {name: rear_panels(cameras[name], rig[name])
+    candidates = {name: rear_panels(cameras[name], rig[name], saturated=saturated)
                   for name in ("front-main", "front-narrow", "front-wide")}
     confirmed = []
     for first, second in combinations(candidates, 2):
@@ -77,7 +82,7 @@ def confirmed_rear_panel(cameras, rig):
                     continue
                 confirmed.append((a["gapM"], first, second, a, b))
     if not confirmed:
-        return None
+        return None if saturated else confirmed_rear_panel(cameras, rig, saturated=True)
     _, first, second, a, b = min(confirmed, key=lambda pair: pair[0])
     return dict(gapM=a["gapM"], rightM=a["rightM"], boxes={first: a["imageBox"], second: b["imageBox"]},
                 lamps={first: a["lamps"], second: b["lamps"]})
