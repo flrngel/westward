@@ -6,6 +6,7 @@ import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
 from .lane_motion import predict_tracks
+from .oncoming import predict_oncoming
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -23,9 +24,9 @@ from .road_scene import (
     relate_tracks,
 )
 
-SIGNAL_DECEL_MPS2 = 2.2
+SIGNAL_DECEL_MPS2 = 2.7
 SERVICE_DECEL = 3.2
-DRIVE_ACCEL = 2.65
+DRIVE_ACCEL = 3.25
 STOP_CENTER_M = 3.0
 
 DESCRIPTIONS = {
@@ -208,13 +209,15 @@ def meeting_clearance(actor, path):
     x, z = actor["at"]
     if (
         actor["kind"] not in ("car", "truck", "bus") or actor["ageS"] > 0.21
-        or actor["relation"] == "crossing path" or not actor["forecast"]
+        or actor["relation"] == "crossing path" or actor.get("cycleAmbiguous") or not actor["forecast"]
         or x > -1.85 or not -1.6 < z < 7 or shape.get("cameraCount", 0) < 2
         or shape.get("boxIoU", 0) < 0.70
     ):
         return False
     vx, vz = np.subtract(actor["forecast"][0], actor["at"])
-    if vz >= -0.9 or abs(vx) > 0.25 + 0.20 * abs(vz):
+    if abs(vx) > 0.25 + 0.20 * abs(vz):
+        return False
+    if vz >= -0.9 and (abs(vx) > .28 or abs((shape["axisDeg"] + 90) % 180 - 90) > 12):
         return False
     # Test the current pose and the interval between quarter-second forecasts.
     # Widen the moving ego on both sides, in addition to prediction uncertainty.
@@ -529,7 +532,9 @@ class TrajectoryPlanner:
         )
         corridor = opposing_divider(travel_lane, vectors["boundaries"], require_paint=False) if divider else ()
         actors = relate_tracks(surround["tracks"], travel_lane, crossing, vehicle, hazard, edges, divider, corridor)
-        predict_tracks(actors, travel_lane, bool(crossing or (junction and abs(junction["distanceM"]) < 23)))
+        junction_zone = bool(crossing or (junction and abs(junction["distanceM"]) < 23))
+        predict_oncoming(actors, travel_lane, junction_zone)
+        predict_tracks(actors, travel_lane, junction_zone)
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
@@ -708,6 +713,9 @@ class TrajectoryPlanner:
         proposals = []
         reduced_speed_found = False
         for name, target, offset in choices:
+            reserve = name == "brake_reserve"
+            if reserve:
+                name = "slow_for_traffic"
             if name == "slow_for_traffic" and reduced_speed_found:
                 continue
             reason = None
@@ -800,6 +808,11 @@ class TrajectoryPlanner:
                     # approaches the requested speed. Include this travel.
                     accel = max(-SERVICE_DECEL, min(DRIVE_ACCEL, 1.2 * (step_target - v)))
                     vnew = v + dt * accel
+                    # Check coasting for two sensor updates followed by a
+                    # complete brake application. Only the first 200 ms are
+                    # executed. D1 must still choose this alternative.
+                    if reserve and t > .5:
+                        vnew = max(0., v - 4.6 * dt)
                 distance = (v + vnew) * dt / 2
                 d += distance
                 if rolling_start or turning:
@@ -909,7 +922,7 @@ class TrajectoryPlanner:
                     corner_x, corner_z = block["at"]
                     enters_nose = abs(corner_x) < 1.40 and corner_z > 1.2
                     meeting = (
-                        name in ("keep_right", "slow_for_traffic")
+                        name in ("keep_right", "slow_for_traffic", forward_name)
                         and not hazard["crossing"] and meeting_clearance(block, path)
                     )
                     if not meeting and (target > 1.25 or enters_nose or block["relation"] == "crossing path"):
@@ -957,6 +970,12 @@ class TrajectoryPlanner:
                         for z in np.arange(-2.33, -2.33 - reverse_room - 0.16, -0.15)
                     ):
                         reason = "crosswalk behind car"
+            if (name == forward_name and collision and collision["timeS"] >= 1.4 and target > 2
+                    and not (block or turning or crossing or shifting_lane or occluded_sides or queue_hold)
+                    and 1 < speed < 10.8 and not approaching_taper
+                    and any(a["id"] == collision["actor"] and a["kind"] in ("car","truck","bus")
+                            and not a.get("cycleAmbiguous") for a in actors)):
+                choices.append(("brake_reserve", min(speed, target), 0.0))
             if (name == "proceed" and collision and collision["timeS"] > 1 and target > 3.0
                     and not (block or crossing or controlled or shifting_lane or occluded_sides)):
                 # A conflict at cruising speed need not require a full stop.
@@ -995,6 +1014,7 @@ class TrajectoryPlanner:
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
+                    **({"brakeReserveAfterS": .5} if reserve else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
             )

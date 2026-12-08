@@ -43,14 +43,14 @@ class VisualLead:
 def following_target(cruise, ego, lead, gap):
     # Range is front-bumper clearance. Use a time gap for a pacing vehicle
     # and an independent stopping envelope for a stationary or braking one.
-    headway = 1.65 if cruise <= 30*MPS_PER_MPH else 1.85
+    headway = 1.4 if cruise <= 30*MPS_PER_MPH else 1.6
     usable = max(0., gap - 2.7 - 0.2 * max(0., ego - lead))
     # The output is a target speed. At equilibrium the gap is standstill
     # clearance plus headway times the lead speed. A stopped vehicle 15 m
     # away calls for a slowing approach, not an immediate stationary queue.
     # The previous high-speed gain reversed the response to lead motion:
     # a faster leader actually commanded a lower speed at the same distance.
-    follow = lead + .48*(usable - headway*lead)
+    follow = lead + .55*(usable - headway*lead)
     return min(cruise, max(0., follow), stopping_speed(gap, lead))
 
 
