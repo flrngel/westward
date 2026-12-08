@@ -10,6 +10,7 @@ import numpy as np
 from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
 from .rear_panel import confirmed_rear_panel
 from .range_quality import provisional
+from .gap_trace import GapTrace
 from .lead_history import LeadHistory, predict as predict_lead
 from .lead_velocity import predictors as lead_features, velocity as observed_velocity
 from .camera_box import forward_clearance
@@ -277,6 +278,7 @@ class SensorHarness:
         self.signals = SignalReconstruction()
         self.lead = VisualLead()
         self.lead_history = LeadHistory()
+        self.gap_trace = GapTrace()
         self.time = 0.0
         self.started = False
         self.last_near = None
@@ -467,6 +469,8 @@ class SensorHarness:
         estimate = lead_features(surround["tracks"], lead, wide_lead, gap, speed, lead_speed)
         if estimate:
             lead_speed = observed_velocity(estimate)
+        trace = self.gap_trace.update(bus, lead, wide_lead, sources, surround["tracks"],
+                                      self.vectors["cameraSurfaceBands"], lead_speed)
         window = self.lead_history.update(self.time, bus, lead, wide_lead, estimate, lead_speed, brake_faces)
         if window:
             lead_speed = predict_lead(window)
@@ -482,6 +486,7 @@ class SensorHarness:
                 laneInlierFraction=rounded(vision["laneInlierFraction"]),
                 rangeObserved=raw is not None,
                 rangeAcquired=acquired,
+                openingTrace=self.gap_trace.opening(trace, gap, raw, speed),
                 provisionalRange=self.provisional_range,
                 rangeSources=sources,
                 rearBrakeFaces=brake_faces,

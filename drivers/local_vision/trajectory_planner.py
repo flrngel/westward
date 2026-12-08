@@ -662,12 +662,16 @@ class TrajectoryPlanner:
         # second view arrives if a complete stop behind a *stationary*
         # obstacle is still feasible after two sensor updates. Keep the
         # original range and continue collision checking the whole path.
-        approach = (vision.get("rangeAcquired") and speed > 4. and not block
-                    and stop_line is None and not occluded_sides and not crossing and not junction_zone
-                    and gap > 2.7 + .5*speed + speed**2 / (2*5.2)
+        first_view = (vision.get("rangeAcquired") and speed > 4.
+                      and gap > 2.7 + .5*speed + speed**2 / (2*5.2))
+        opening = vision.get("openingTrace") and safe < speed + .5
+        approach = ((first_view or opening) and not block and stop_line is None
+                    and not occluded_sides and not crossing and not junction_zone
                     and not vision.get("rearBrakeFaces") and not vision.get("trackedRearPanel"))
         if approach:
-            safe = min(cap, max(safe, speed - .75))
+            # Keep braking for a new close range even if short-term clearance
+            # is likely. No projected motion is added to the measured body.
+            safe = min(cap, max(safe, speed - (.35 if opening else .75)))
         rule = None
         if stop_line is not None:
             signal_cap = stop_speed(stop_line, speed)
