@@ -304,7 +304,10 @@ class SensorPolicy:
                 "with extra room beside it at the offered speed. Yield if another road user enters your path."
             )
         for name, plan in allowed.items():
-            if (scene["checkedPassageS"] < 10 or name not in ("creep", "ease_left", "ease_right")
+            opening = (name in ("ease_left", "ease_right") and corner
+                       and ("right" if name == "ease_left" else "left") == corner["side"]
+                       and corner["id"] in plan["verifiedFlanks"])
+            if ((scene["checkedPassageS"] < 10 and not opening) or name not in ("creep", "ease_left", "ease_right")
                     or not plan["verifiedFlanks"]):
                 continue
             alongside = [
@@ -331,6 +334,18 @@ class SensorPolicy:
                 "A vehicle beside the passage restricts steering toward it. Each checked passage fits the "
                 "car body and leaves stopping room at the stated speed."
             )
+        if (corner and len(allowed) == 2 and not corner["crossing"]
+                and corner["kind"] in ("car", "truck", "bus") and scene["stopPositionM"] is None):
+            away = "left" if corner["side"] == "right" else "right"
+            name = "ease_" + away
+            if name in allowed and allowed[name]["timed"][-1][2] > 1:
+                inputs["road"]["constraint"] = f"Vehicle close on the {corner['side']}. Leave space on that side."
+                query["maneuver"]["instructions"] = (
+                    "Assess the offered walking-speed path away from the adjacent vehicle. "
+                    "Continue when the swept path is clear. Stop for anyone entering it."
+                )
+                criteria[name] = f"Open the gap by moving slightly {away} within our lane."
+                criteria["yield"] = "Hold for a hazard inside the offered path."
         if "abort_change" in allowed:
             continuation = next(
                 p for p in scene["plans"]

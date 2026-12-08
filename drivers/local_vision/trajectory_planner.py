@@ -446,6 +446,7 @@ class TrajectoryPlanner:
         self.last_retreat = -1000.0
         self.last_retreat_station = None
         self.last_rear_corner = -1000.0
+        self.tight_flank = {}
         self.passage_since = None
         self.last_passage = -1000.0
         self.paint_anchor = None
@@ -462,6 +463,7 @@ class TrajectoryPlanner:
             lastRetreat=self.last_retreat,
             lastRetreatStation=self.last_retreat_station,
             lastRearCorner=self.last_rear_corner,
+            tightFlank=dict(self.tight_flank),
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
             **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
@@ -478,6 +480,7 @@ class TrajectoryPlanner:
         self.last_retreat = data["lastRetreat"]
         self.last_retreat_station = data.get("lastRetreatStation")
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
+        self.tight_flank = data.get("tightFlank", {})
         self.left_yield = data.get("leftYield")
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
@@ -533,6 +536,14 @@ class TrajectoryPlanner:
         # its usable width runs out upstream. Leave a merge pocket before it.
         taper_line = lane_end - 25.0 if lane_end is not None else None
         hazard = surround["cornerHazard"]
+        # When a close car disappears from the windshield into a clipped
+        # side view, a new track ID or a clear road ahead does not restore
+        # clearance. Hold the measured side through short camera dropouts.
+        if (hazard and speed <= 2.5 and hazard["kind"] in ("car", "truck", "bus")
+                and hazard["clearanceM"] <= .12):
+            self.tight_flank[hazard["side"]] = (now, route.station)
+        self.tight_flank = {k: v for k, v in self.tight_flank.items()
+                            if now - v[0] < 1.8 and abs(route.station - v[1]) < 2.5}
         occluded_sides = surround.get("occludedSides", {})
         measured_edges = {side: v.get("stereoWall") or v.get("observedMargin") for side, v in occluded_sides.items()
                           if "stereoWall" in v or "observedMargin" in v}
@@ -800,6 +811,14 @@ class TrajectoryPlanner:
                     return approach_x(lane, z, aim + offset + merge_adjustment, speed)
                 if name == "keep_right":
                     return approach_x(travel_lane, z, offset, speed)
+                if name in ("ease_left", "ease_right") and speed < 1.5 and (
+                        "right" if offset < 0 else "left") in self.tight_flank:
+                    # Aim for the free portion of the lane from the current
+                    # bumper position. Do not steer back to the centre until
+                    # the rear quarter has cleared the clipped vehicle.
+                    center, left, right = path_axes(travel_lane, z)
+                    aim_x = max(left + 1.09, min(right - 1.09, center + offset * 1.35))
+                    return round(aim_x * min(1., max(0., z / 3.7)), 2)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
                     return approach_x(travel_lane, z, offset + merge_adjustment, speed)
                 return xy(path_axes(travel_lane, z)[0], offset, z)[0]
@@ -956,6 +975,18 @@ class TrajectoryPlanner:
                     )
                     if not meeting and (target > 1.25 or enters_nose or block["relation"] == "crossing path"):
                         reason = "front corner occupied"
+                if not reverse and self.tight_flank and speed <= 2.5:
+                    for flank in self.tight_flank:
+                        sign = 1 if flank == "right" else -1
+                        # A shallow heading change sweeps the front corner
+                        # toward the adjacent car even when the tire track
+                        # stays within the lane. Only offer an opening path.
+                        if any(sign * (x + 2.33 * math.sin(h)) > .005 for _, x, _, h in path[:6]):
+                            reason = reason or "turn toward recently occupied corner"
+                        if (hazard and hazard["side"] == flank and len(hazard["views"]) == 1
+                                and "repeater" in hazard["views"][0]
+                                and sign * (path[4][1] + 2.33 * math.sin(path[4][3])) > -.04):
+                            reason = reason or "clipped flank needs an opening path"
                 if not reverse and target < 0.12:
                     reason = reason or rule or "standing queue"
                 if nav["crossTrackM"] > 6 or nav["aheadM"] <= 0.1:
