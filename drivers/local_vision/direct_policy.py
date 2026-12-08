@@ -12,7 +12,7 @@ import mlx.core as mx
 from mlx_vlm import load
 
 from .drive import MODEL, REVISION
-from .cruise import MPS_PER_MPH
+from .cruise import MPS_PER_MPH, following_speed_after_step
 from .sensor_harness import SensorHarness
 from .memory_pressure import require_headroom
 from .maneuver_head import WEIGHTS, attach
@@ -503,6 +503,14 @@ class SensorPolicy:
             # preserve the stop-line envelope during this actual pedal interval.
             next_speed = signal_speed_after_step(line, speed, 0.2)
             acceleration = min(acceleration, (next_speed - speed) / 0.2)
+        if wanted == "D" and speed > .5 and closing is not None and closing > .5:
+            gap = vision["frontGapM"]
+            main = vision["mainLead"]
+            wide = vision["wideLead"]
+            confirmed = (main and wide and abs(main["gapM"]-gap)<1 and abs(wide["gapM"]-gap)<1)
+            if confirmed and not choice.startswith("change_"):
+                reserve = following_speed_after_step(speed, gap, max(0., speed-closing), .2)
+                acceleration = min(acceleration, max(-8.5, (reserve-speed)/.2))
         force = acceleration + uphill + 0.92 + 0.0024 * speed**2
         throttle = (
             min(0.78, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))

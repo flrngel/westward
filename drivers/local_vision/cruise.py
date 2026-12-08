@@ -54,6 +54,18 @@ def following_target(cruise, ego, lead, gap):
     return min(cruise, max(0., follow), stopping_speed(gap, lead))
 
 
+def following_speed_after_step(speed, gap, lead, dt):
+    """Speed reachable now with room remaining if both vehicles brake."""
+    # A falling cruise setpoint alone cannot track a hard stop accurately.
+    # Reserve half a second and the static separation, including the ego
+    # distance covered by this pedal command. Assume the leader can brake
+    # more strongly than our normal service brake.
+    decel = 3.8
+    available = max(0., gap-2.7 + lead**2 / 12 - .5*speed*dt)
+    buffer = decel * (.45 + dt/2)
+    return max(0., sqrt(buffer**2 + 2*decel*available) - buffer)
+
+
 def mph_setting(value):
     mph = float(value)
     if not isfinite(mph) or mph <= 0:

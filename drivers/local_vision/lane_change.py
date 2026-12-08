@@ -46,6 +46,20 @@ def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, ad
         closing = (a["forecast"][0][1] - z - speed) if a["forecast"] else 0
         if z > -7 - max(0.0, closing) * 2.2:
             return "vehicle in adjacent gap"
+    # On an optional overtake, a vehicle in the receiving lane may stop
+    # during the merge. Its current speed is not a guaranteed opening.
+    if abs(offset) > 1.5:
+        for actor in actors:
+            shape = actor["footprint"]
+            x, z = shape["center"]
+            if actor["kind"] not in ("car", "truck", "bus") or not 3 < z < ahead + 12:
+                continue
+            if abs(x - path_axes(lane, z)[0] - offset) > 1.1 + shape["widthM"]/2:
+                continue
+            vz = actor["forecast"][0][1] - actor["at"][1] if actor["forecast"] else 0
+            back = z - shape["lengthM"]/2 - 2.33
+            if back + max(0., vz)**2 / (2 * 6.0) < 2.7 + max(0., speed)*.55 + speed**2 / (2 * 3.4):
+                return "insufficient forward stopping gap in receiving lane"
     sweep = []
     for i in range(1, 19):
         z = ahead * i / 18
