@@ -21,6 +21,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
+def evidence_scalar(value):
+    """Serialize NumPy perception flags without weakening the JSON schema."""
+    import numpy as np
+    if isinstance(value, (np.bool_, np.integer, np.floating)):
+        return value.item()
+    raise TypeError(f"Unsupported receipt value: {type(value).__qualname__}")
+
+
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
            episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
@@ -243,7 +251,9 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                                 command=command,
                                 operator=state,
                                 **({"operatorReference": shot["reference"]} if shot.get("reference") else {}),
-                            )
+                            ),
+                            default=evidence_scalar,
+                            allow_nan=False,
                         )
                         + "\n"
                     )
