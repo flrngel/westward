@@ -28,11 +28,18 @@ def build(corpus, out):
         for seed in seeds:
             folder = corpus / f"camera-{seed}"
             receipt = json.loads((folder / "summary.json").read_text())
-            if (
-                not receipt["teacherOnly"]
-                or receipt["seed"] != seed
-                or receipt["stats"]["ticks"] != 3000
-            ):
+            ticks = receipt["stats"]["ticks"]
+            if receipt.get("sampling") == "chronological-onboard-v1":
+                blocks, tail = divmod(ticks, 450)
+                complete = (
+                    ticks == 5 * receipt["seconds"]
+                    and ticks > 0
+                    and receipt["stats"]["photos"] == 125 * blocks + min(tail, 125)
+                    and bool(receipt.get("cameraEvidenceSHA256"))
+                )
+            else:
+                complete = ticks == 3000
+            if not receipt["teacherOnly"] or receipt["seed"] != seed or not complete:
                 raise ValueError("Incomplete demonstrated section")
             tape = corpus / f"{seed}-source.jsonl"
             if (

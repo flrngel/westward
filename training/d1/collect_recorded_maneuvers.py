@@ -1,0 +1,310 @@
+"""Recover D1 training menus on a demonstrated trip using only prior onboard history."""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import random
+from collections import Counter
+from pathlib import Path
+
+import cv2
+from collect_commitment_returns import drive, observe
+from collect_fresh_choices import CollectionPolicy
+from playwright.sync_api import sync_playwright
+
+from drivers.local_vision.memory_pressure import footprint, require_headroom
+from drivers.local_vision.road_scene import path_axes
+
+cv2.setNumThreads(1)
+
+
+class PreviousControl:
+    """Approximate the prior manual intent for context. Never sees a future label."""
+
+    def __init__(self):
+        self.image = None
+        self.indicator = "off"
+
+    def system_one(self, state, query, media):
+        self.image = media[0]
+        paths, bus = state["feasiblePaths"], state["vehicle"]
+        change = "change_" + self.indicator
+        straight = [
+            k
+            for k in paths
+            if k not in ("abort_change", "back_off") and not k.startswith("change_")
+        ]
+        if change in paths:
+            selected = change
+        elif straight:
+            speed = max(0, bus["wheelSpeedMps"])
+            aim = max(0, speed + 3 * (bus["throttle"] * 3.5 - bus["brake"] * 6.0))
+            selected = min(
+                straight, key=lambda k: abs(paths[k]["targetMph"] * 0.44704 - aim)
+            )
+        else:
+            selected = next(iter(paths))
+        return {
+            "answers": {
+                "maneuver": {
+                    "choice": selected,
+                    "probabilities": {k: float(k == selected) for k in paths},
+                }
+            }
+        }
+
+
+def measured_lane(row):
+    scene = row["roadScene"]
+    if scene["crosswalk"] or (
+        scene["junction"] and abs(scene["junction"]["distanceM"]) < 18
+    ):
+        return None
+    way = next(
+        (a for a in scene["map"]["laneOptions"] if a["range"][0] <= 1 < a["range"][1]),
+        None,
+    )
+    if not way:
+        return None
+    center = path_axes(scene["lane"], 0)[0]
+    sides = [0, *way["shifts"]]
+    found = min(sides, key=lambda s: abs(center + s * way["pitch"]))
+    return found if abs(center + found * way["pitch"]) < 0.68 else None
+
+
+def synchronize(policy, row, applied, memory):
+    """Resolve manual lane intent from observed paint and the last applied indicator."""
+    estimate = measured_lane(row)
+    prev, count = memory
+    count = count + 1 if estimate is not None and estimate == prev else 1
+    if estimate is not None and count >= 3:
+        side = estimate
+        way = next(
+            w
+            for w in row["roadScene"]["map"]["laneOptions"]
+            if w["range"][0] <= 1 < w["range"][1]
+        )
+        choices = [0, *way["shifts"]]
+        indicator = applied.get("indicator", "off")
+        target = side + (
+            1 if indicator == "right" else -1 if indicator == "left" else 0
+        )
+        if target not in choices:
+            target = side
+        policy.planner.lane_side = target
+        policy.planner.change_from = side if target != side else None
+    return estimate, count
+
+
+def supervise(row, target):
+    timings = {p["name"]: p["timed"] for p in row["roadScene"]["plans"] if p["allowed"]}
+    ds = []
+    for n in row["modelInput"]["feasiblePaths"]:
+        path = timings[n]
+        cost = 0.0
+        for horizon, idx, weight in (("future1", 3, 0.38), ("future3", 11, 1.0)):
+            ax, az = target[horizon][:2]
+            _, px, pz = path[idx]
+            cost += weight * math.hypot(1.9 * (ax - px), az - pz)
+        ds.append((cost, n))
+    ds.sort()
+    return ds
+
+
+def equal_bus(a, b):
+    return len(a) == len(b) and all(
+        set(x) == set(y)
+        and all(
+            abs(v - y[k]) <= 2e-7 if type(v) in (int, float) else v == y[k]
+            for k, v in x.items()
+        )
+        for x, y in zip(a, b, strict=True)
+    )
+
+
+def read_source(lines):
+    for line in lines:
+        yield json.loads(line)
+
+
+def section(k):
+    return k // 450
+
+
+def photographed(k):
+    # Fixed across seeds and outcomes. Five samples per second.
+    return k % 450 < 125
+
+
+def run(page, corpus, seed, seconds):
+    if seed not in (8421, 11003, 17389, 29443):
+        raise ValueError("Unregistered training traffic")
+    output = corpus / f"camera-{seed}"
+    output.mkdir(parents=True, exist_ok=True)
+    tape = corpus / f"{seed}-source.jsonl"
+    with tape.open("rb") as source:
+        digest = hashlib.file_digest(source, "sha256").hexdigest()
+    plan = page.evaluate("seed=>rec.resetTrial({seed,station:0})", seed)
+    policy = CollectionPolicy(plan, random.Random(seed))
+    policy.decision_input_schema = "road"
+    policy.model = PreviousControl()
+    stats = Counter()
+    raw = hashlib.sha256()
+    memory = None, 0
+    last_saved = -100
+    n = 0
+    with tape.open() as f, (output / "labels.partial").open("w") as sink:
+        for k, q in enumerate(read_source(f)):
+            if k >= 5 * seconds:
+                break
+            if q["frame"] != 12 * k:
+                raise ValueError("Incomplete source chronology")
+            if k % 50 == 0:
+                require_headroom()
+                if footprint(os.getpid()) > 4 * 1024**3:
+                    raise MemoryError("Camera collection exceeded four GiB")
+            if photographed(k):
+                rgb, bus = observe(page)
+                if not equal_bus(bus, q["bus"]):
+                    raise ValueError(f"Onboard source changed at {k}")
+                policy.model.image = None
+                _, _, _, row = policy.decide(rgb, bus)
+                raw.update(rgb)
+                # Supervision is computed only after the observation, menu and history exist.
+                ds = supervise(row, q["evaluator"])
+                err, name = ds[0]
+                fx, fz = q["evaluator"]["future3"][:2]
+                px, pz = row["modelInput"]["feasiblePaths"][name]["inThreeSecondsM"]
+                active = k < 450 or k % 450 >= 20
+                stats["photos"] += 1
+                stats["moving"] += fz > 6
+                stats["representableMoving"] += (
+                    fz > 6
+                    and abs(px - fx) <= 0.65
+                    and abs(pz - fz) <= max(1.25, 0.14 * fz)
+                )
+                if (
+                    active
+                    and policy.model.image is not None
+                    and len(ds) > 1
+                    and k - last_saved >= 5
+                    and abs(px - fx) <= 0.65
+                    and abs(pz - fz) <= max(1.25, 0.14 * fz)
+                    and ds[1][0] - err >= max(0.85, 0.12 * max(0.0, fz))
+                ):
+                    im = policy.model.image
+                    pixels = hashlib.sha256(im.tobytes()).hexdigest()
+                    if pixels != row["modelViewSHA256"]:
+                        raise ValueError("Wrong native montage")
+                    path = output / f"{k * 12:07}.png"
+                    im.save(path)
+                    record = {
+                        "input": {
+                            "seed": seed,
+                            "section": section(k),
+                            "frame": k * 12,
+                            "menu": list(row["modelInput"]["feasiblePaths"]),
+                            "state": row["modelInput"],
+                            "query": row["modelQuery"],
+                            "image": str(path.relative_to(corpus)),
+                            "pixels": pixels,
+                        },
+                        "target": {
+                            "label": name,
+                            "teacherEndpoint": [fx, fz],
+                            "endpointErrorM": err,
+                            "secondErrorM": ds[1][0],
+                            "future1": q["evaluator"]["future1"],
+                        },
+                        "audit": {
+                            "camera": hashlib.sha256(rgb).hexdigest(),
+                            "sourceFrame": q["frame"],
+                            "odom": q["odo"],
+                        },
+                    }
+                    sink.write(json.dumps(record) + "\n")
+                    last_saved = k
+                    stats["label " + name] += 1
+                memory = synchronize(policy, row, q["command"], memory)
+            else:
+                h = policy.harness
+                state = page.evaluate("rec.trialState().samples")
+                if not equal_bus(state, q["bus"]):
+                    raise ValueError("Skipped motion has different instruments")
+                for b in state:
+                    h.route.integrate(b)
+                    h.time += 1 / 60
+                h.route.observe(state[-1]["wheelSpeedMps"])
+                if k % 450 == 449:
+                    policy.intent.active = {}
+                    policy.recent_context = []
+                    memory = None, 0
+            if q["source"] is not None:
+                state = page.evaluate("rec.trialState()")
+                current = state["traffic"]["actors"]
+                source = q["source"]
+                if (
+                    abs(state["remainingM"] - q["remaining"]) > 0.001
+                    or len(current) != len(source)
+                    or any(
+                        a["actorId"] != b["actorId"]
+                        or a["kind"] != b["kind"]
+                        or math.dist(a["center"], b["center"]) > 2e-6
+                        for a, b in zip(current, source, strict=True)
+                    )
+                ):
+                    raise ValueError(f"Traffic witness changed at {k}")
+            action = q["command"]
+            policy.model.indicator = action.get("indicator", "off")
+            after = drive(page, action)
+            if any(after["incidents"]):
+                raise ValueError("Unsafe physical demonstration")
+            n += 1
+            if n % 450 == 0:
+                print(seed, n, dict(stats), flush=True)
+    if n != 5 * seconds:
+        raise ValueError("Incomplete timed source")
+    (output / "labels.partial").replace(output / "labels.jsonl")
+    stats["ticks"] = n
+    (output / "summary.json").write_text(
+        json.dumps(
+            {
+                "seed": seed,
+                "teacherOnly": True,
+                "stats": stats,
+                "sourceTapeSHA256": digest,
+                "cameraEvidenceSHA256": raw.hexdigest(),
+                "sampling": "chronological-onboard-v1",
+                "goalSeedExcluded": True,
+                "seconds": seconds,
+            },
+            indent=2,
+        )
+    )
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("corpus", type=Path)
+    p.add_argument("--seed", type=int, required=True)
+    p.add_argument("--url", required=True)
+    p.add_argument("--seconds", type=int, required=True)
+    args = p.parse_args()
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome", args=["--use-angle=metal"])
+        try:
+            page = browser.new_page(viewport={"width": 1600, "height": 900})
+            page.route(
+                "**/logged-drive",
+                lambda r: r.fulfill(content_type="text/html", body="<canvas></canvas>"),
+            )
+            page.goto(args.url.rstrip("/") + "/logged-drive")
+            page.evaluate(
+                """async s=>{const {run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed:s})}""",
+                args.seed,
+            )
+            run(page, args.corpus, args.seed, args.seconds)
+        finally:
+            browser.close()
