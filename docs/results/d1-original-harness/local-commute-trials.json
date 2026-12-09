@@ -137,6 +137,28 @@
       },
       "offRoadSeconds": 0.0,
       "metObjective": false
+    },
+    {
+      "round": 67,
+      "simulator": "0.13.202",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "f38010952eb2b892f5f9c436dad6a3b1e49f917da7bf4db6cc30368c27fc5414",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 2031.607,
+      "remainingM": 12418.742,
+      "belowOneMphSeconds": 1403.4,
+      "modelCalls": 1860,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "comparisonLimit": "The full-drive environment loaded OpenCV 5.1.0. The small drive and reference perception used the 4.14.0 headless wheel."
     }
   ]
 }

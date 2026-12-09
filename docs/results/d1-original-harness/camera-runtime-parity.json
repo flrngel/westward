@@ -1,0 +1,85 @@
+{
+  "seed": 29443,
+  "routeStartM": 5050,
+  "cameraRuntime": {
+    "distribution": "opencv-python-headless",
+    "version": "4.14.0.94",
+    "loadedVersion": "4.14.0",
+    "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+  },
+  "reference": "completed-commute checkpoint, independent short drive",
+  "frames": [
+    {
+      "frame": 0,
+      "exposure": "4a3b020c2460ca081020c557d5345267c992bc16d2e795e549887f291a7861a0",
+      "tracks": 6,
+      "geometrySHA256": "c21f606be84a23fa73dee8550ec9d8dd7a626726203250e0c305fa4fce56483a"
+    },
+    {
+      "frame": 12,
+      "exposure": "fcbdb05d8b003d827906497394d81c0d8fb809ebec67441ab71cd324bd849437",
+      "tracks": 7,
+      "geometrySHA256": "c99199ea33fa587fd7a6c4ff1ff110456444d3d18d3154610bc015342bebdf02"
+    },
+    {
+      "frame": 24,
+      "exposure": "ea672f2c684958c9f808ab2ad24181a3e9b7590f8f1986f67527b27c65fd3e3b",
+      "tracks": 7,
+      "geometrySHA256": "4cc1fee5e9d9494f41fe180c5bffa3d03ff4648729b4f7970e5e805e6c73e240"
+    },
+    {
+      "frame": 36,
+      "exposure": "1cfe8969b50f942aefab1a7642cc05ea66ace89b681c6654c3f46cdda3f210f8",
+      "tracks": 8,
+      "geometrySHA256": "d8adb1a6948a4f1cedf515c260aea223d06a758d5459a6304fbf3339e30729e3"
+    },
+    {
+      "frame": 48,
+      "exposure": "3982547a85b95cb264048e0a9fe0f655cb25b96b01876162f8c521894f8a864e",
+      "tracks": 7,
+      "geometrySHA256": "d1294b2f45530d3d61636da7287717e96a679aebd707f3e21c8a8a4abece0859"
+    },
+    {
+      "frame": 60,
+      "exposure": "1031fad47959bb73307b2688ffa51e22d5a8b9278f33114def00b02e3fcbf372",
+      "tracks": 7,
+      "geometrySHA256": "969863f9b5642ac0666bd2ba8f2efa260e1ed459a047daa61d39389fb169a858"
+    },
+    {
+      "frame": 72,
+      "exposure": "5b62207e105e2e25e618fb5f9c39b0f6d3456f7487347b11fff5e9504c074ba4",
+      "tracks": 6,
+      "geometrySHA256": "c22bc015ed65d72d7e292d83366d209848068d96a8265c515e94bff9bd0d338a"
+    },
+    {
+      "frame": 84,
+      "exposure": "77c15542dc2b10dd9be55c6e7a95dca7d48bad665a93f4c5c17e7146fdbcfbca",
+      "tracks": 6,
+      "geometrySHA256": "3bc5ed41520dab323a166f263e138732c0bdc71bd968e8e0207808eb42c5f2b8"
+    },
+    {
+      "frame": 96,
+      "exposure": "ab1890cde218c7784878566405d14ecfdffd9667685a8c841638583155cce468",
+      "tracks": 7,
+      "geometrySHA256": "fa76ad455baaec54f7b9256bdc656479988b7ffdb82dc4d84070d62a7faee8ae"
+    },
+    {
+      "frame": 108,
+      "exposure": "fd63c016c992e60578db3b64350cf26dfa5244de3afc65810f1894933fef690d",
+      "tracks": 6,
+      "geometrySHA256": "29e1bf1a965fdc1c26e7b0aee541909150c18b21d35b8f8a3ea6aa0b4b187d8f"
+    },
+    {
+      "frame": 120,
+      "exposure": "a7f8ff6c3d0cb7629822b68c8022eb7302925f70869283010399d4ee10dd8110",
+      "tracks": 7,
+      "geometrySHA256": "7de4f4d9bbd046ed6b14ef66e919763538a53b8087cf51d11b83cfb59c7fce67"
+    }
+  ],
+  "scope": "Source-replay verification only. No training on the benchmark frames and no new timed commute claim.",
+  "benchmarkOriginCheck": {
+    "rawJPEG": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+    "referenceTracks": 12,
+    "otherBuildTracks": 13
+  }
+}
