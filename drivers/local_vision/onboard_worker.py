@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless>=4.8,<5", "onnxruntime>=1.20,<2"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless==4.14.0.94", "onnxruntime>=1.20,<2"]
+# [tool.uv]
+# exclude-dependencies = ["opencv-python"]
 # ///
 """Use local D1-2B and reconstructed onboard inputs to drive one training worker."""
 

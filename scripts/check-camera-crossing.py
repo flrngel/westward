@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless>=4.8,<5", "playwright"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless==4.14.0.94", "playwright"]
+# [tool.uv]
+# exclude-dependencies = ["opencv-python"]
 # ///
 """Regression: stop for a pedestrian who pauses in the lane and resume after clearance."""
 import argparse
