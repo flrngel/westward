@@ -10,6 +10,7 @@ from .forward_pace import candidate as pace_candidate, update as observe_pace
 from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
+from .passing_room import can_finish_pass
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -795,6 +796,16 @@ class TrajectoryPlanner:
             not any(a["kind"] in ("pedestrian", "bicycle", "motorcycle") and
                     abs(a["at"][0]) < 7 and -3 < a["at"][1] < crossing["farM"] + 4 for a in actors)
         )
+        waiting_return = (
+            taper_line is not None and self.lane_side and self.change_from is None
+            and not crossing and not block and not occluded_sides and not self.tight_flank
+            and 0 <= speed <= 1.25 and not light["clearingIntersection"]
+            and line is not None and 0 < line < 38
+            and line > max(7., 4*abs(route_center)) + 2.33 + 1.25*.55 + 1.25**2/(2*SERVICE_DECEL) + 1.
+            and (intersection is None or intersection["distanceM"] > line)
+            and not any(a["kind"] in ("pedestrian", "bicycle", "motorcycle")
+                        and abs(a["at"][0]) < 8 and -5 < a["at"][1] < line+3 for a in actors)
+        )
         if (
             room_to_change and self.change_from is None and not stop_required
             and "right" not in occluded_sides
@@ -810,8 +821,8 @@ class TrajectoryPlanner:
             if original is not None and abs(route_center + original) < abs(route_center + bias):
                 self.lane_changes["abort_change"] = self.change_from
                 choices.append(("abort_change", min(2.4, cap), 0.0))
-        elif (room_to_change or clearing_taper) and now - self.lane_change_time >= 6 and (
-            not stop_required or (taper_line is not None and line > 35 and not crossing)
+        elif (room_to_change or clearing_taper or waiting_return) and now - self.lane_change_time >= 6 and (
+            not stop_required or waiting_return or (taper_line is not None and line > 35 and not crossing)
             or (pace_limited and not crossing and line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
         ):
             if self.lane_side:
@@ -831,6 +842,12 @@ class TrajectoryPlanner:
                 if side and (lane_offset(options, side, 30) is None
                              or (route.lane_end_ahead(side) or 0) < max(90., 11*speed)):
                     continue
+                if side and gap is not None:
+                    # An adjacent lane ending at the next controlled junction
+                    # must pay back both the overtake and the return upstream.
+                    signal = next((z - route.station for z in route.lights if z > route.station), None)
+                    if not can_finish_pass(route.lane_end_ahead(side), signal, cap, speed, abs(shift), vision, actors):
+                        continue
                 if side and speed > 2:
                     # The rear car needs reaction room if a merge slows
                     # us down. Use a speed-dependent gap before committing.
@@ -848,7 +865,7 @@ class TrajectoryPlanner:
                            abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
                         continue
                 self.lane_changes[name] = side
-                choices.append((name, min(1.25, cap) if clearing_taper else merge_speed, 0.0))
+                choices.append((name, min(1.25, cap) if clearing_taper or waiting_return else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
