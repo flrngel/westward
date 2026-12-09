@@ -9,6 +9,7 @@ from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
 from .lane_history import LaneHistory
+from .flow_window import FlowWindow, stable_motion
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -481,6 +482,7 @@ class TrajectoryPlanner:
         self.lane_changes = {}
         self.clear_passes = {}
         self.lane_history = LaneHistory()
+        self.flow = FlowWindow()
         self.blocked_since = None
         self.retreat_station = None
         self.last_retreat = -1000.0
@@ -500,6 +502,7 @@ class TrajectoryPlanner:
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
             laneHistory=self.lane_history.rows,
+            flowSamples=list(self.flow.rows),
             slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
@@ -521,6 +524,9 @@ class TrajectoryPlanner:
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
         self.lane_history.rows = {int(k): v for k, v in data.get("laneHistory", {}).items()}
+        self.flow.rows.clear()
+        self.flow.rows.extend(data.get("flowSamples", []))
+        self.flow.odo = self.flow.rows[-1][0] if self.flow.rows else 0.
         self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
@@ -744,13 +750,21 @@ class TrajectoryPlanner:
         first_view = (vision.get("rangeAcquired") and speed > 4.
                       and gap > 2.7 + .5*speed + speed**2 / (2*5.2))
         opening = vision.get("openingTrace") and safe < speed + .5
-        approach = ((first_view or opening) and not block and stop_line is None
+        # If the next 1.2 s of spacing is stable, try a single observed
+        # interval at current speed. Recheck the full swept path, the dual
+        # camera closing-speed limit and a stop behind the current range.
+        window = self.flow.observe(vehicle, vision, surround["tracks"], vectors.get("cameraSurfaceBands", []))
+        coast = (safe < speed <= cap and not vision.get("rearLampHousings")
+                 and not any(a["kind"] not in ("car", "truck", "bus")
+                             and -2 < a["at"][1] < 45 and abs(a["at"][0]) < 5.5 for a in actors)
+                 and stable_motion(window))
+        approach = ((first_view or opening or coast) and not block and stop_line is None
                     and not occluded_sides and not crossing and not junction_zone
                     and not vision.get("rearBrakeFaces") and not vision.get("trackedRearPanel"))
         if approach:
             # Keep braking for a new close range even if short-term clearance
             # is likely. No projected motion is added to the measured body.
-            safe = min(cap, max(safe, speed - (.35 if opening else .75)))
+            safe = speed if coast else min(cap, max(safe, speed - (.35 if opening else .75)))
         rule = None
         if stop_line is not None:
             signal_cap = stop_speed(stop_line, speed)
@@ -1335,6 +1349,7 @@ class TrajectoryPlanner:
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
             meetingOffsetM=self.meeting_offset,
+            **({"verifiedCoastS": .2} if approach and coast else {}),
             junction=junction,
             crosswalk=crossing,
             signal=light,
