@@ -127,7 +127,7 @@ def experiment(westward, reference, v4, data, output):
     error = compare_reference(reference, v4, output / "reproduced-v4")
     manifest = json.loads((data / "manifest.json").read_text())
     meta = manifest["splits"]
-    flow = manifest["schema"] == "westward.d1-flow.v6"
+    flow = manifest["schema"] in {"westward.d1-flow.v6", "westward.d1-tactical.v8"}
     root = data / "features"
     folder = root / "train"
     original = meta["train"]["originalRows"]

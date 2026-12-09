@@ -1,0 +1,194 @@
+[
+  {
+    "kind": "checked_follow",
+    "seed": 8421,
+    "episode": "8421",
+    "frame": 10740,
+    "split": "train",
+    "station": 507
+  },
+  {
+    "kind": "lane",
+    "seed": 17389,
+    "episode": "17389",
+    "frame": 15240,
+    "split": "train",
+    "station": 941
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389",
+    "frame": 13992,
+    "split": "train",
+    "station": 801
+  },
+  {
+    "kind": "lane",
+    "seed": 17389,
+    "episode": "17389/sections/from-09778m",
+    "frame": 936,
+    "split": "train",
+    "station": 9899
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389/sections/from-07751m",
+    "frame": 19776,
+    "split": "train",
+    "station": 8661
+  },
+  {
+    "kind": "lane",
+    "seed": 17389,
+    "episode": "17389",
+    "frame": 4776,
+    "split": "train",
+    "station": 482
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389",
+    "frame": 27936,
+    "split": "train",
+    "station": 1538
+  },
+  {
+    "kind": "lane",
+    "seed": 17389,
+    "episode": "17389",
+    "frame": 19836,
+    "split": "train",
+    "station": 1324
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 8421,
+    "episode": "8421/sections/from-04849m",
+    "frame": 34020,
+    "split": "train",
+    "station": 7290
+  },
+  {
+    "kind": "lane",
+    "seed": 8421,
+    "episode": "8421",
+    "frame": 20976,
+    "split": "train",
+    "station": 1136
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389/sections/from-07751m",
+    "frame": 12396,
+    "split": "train",
+    "station": 8338
+  },
+  {
+    "kind": "lane",
+    "seed": 8421,
+    "episode": "8421",
+    "frame": 25872,
+    "split": "train",
+    "station": 1439
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389/sections/from-09778m",
+    "frame": 18240,
+    "split": "train",
+    "station": 11962
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 8421,
+    "episode": "8421",
+    "frame": 37656,
+    "split": "train",
+    "station": 2187
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 8421,
+    "episode": "8421/sections/from-04849m",
+    "frame": 46524,
+    "split": "validation",
+    "station": 7913
+  },
+  {
+    "kind": "lane",
+    "seed": 8421,
+    "episode": "8421",
+    "frame": 51204,
+    "split": "validation",
+    "station": 3269
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389/sections/from-02042m",
+    "frame": 25752,
+    "split": "validation",
+    "station": 3998
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 17389,
+    "episode": "17389/sections/from-02042m",
+    "frame": 23172,
+    "split": "validation",
+    "station": 3721
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 29443,
+    "episode": "29443/sections/from-11080m",
+    "frame": 10260,
+    "split": "test",
+    "station": 11494
+  },
+  {
+    "kind": "lane",
+    "seed": 29443,
+    "episode": "29443",
+    "frame": 18300,
+    "split": "test",
+    "station": 942
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 29443,
+    "episode": "29443/sections/from-01314m",
+    "frame": 15756,
+    "split": "test",
+    "station": 1768
+  },
+  {
+    "kind": "lane",
+    "seed": 29443,
+    "episode": "29443/sections/from-09775m",
+    "frame": 2220,
+    "split": "test",
+    "station": 9999
+  },
+  {
+    "kind": "checked_follow",
+    "seed": 29443,
+    "episode": "29443/sections/from-03275m",
+    "frame": 41520,
+    "split": "test",
+    "station": 6351
+  },
+  {
+    "kind": "lane",
+    "seed": 29443,
+    "episode": "29443/sections/from-10659m",
+    "frame": 2568,
+    "split": "test",
+    "station": 11036
+  }
+]
