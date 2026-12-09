@@ -9,3 +9,7 @@ Both branches begin at the same physical instant. The operator restores the traf
 A trial may trigger a normal navigation replan. The recorder restores the original route and route choices by reference and verifies remaining distance and time. Pass a third argument of `true` to `compareLane` to run the shift first when checking ordering.
 
 For a camera-in-the-loop comparison, call `saveTrainingView()` before taking the exposure. The returned handle can restore the same scene more than once. Each restore includes the unread instrument samples, wheel/IMU differentiation state and stop-bar crossing monitor. Release the handle after restoring the original scene. The caller must separately preserve the driver's perception and decision state. Check the actual camera bytes and complete instrument arrays before accepting paired labels.
+
+### Measuring the real commitment
+
+`training/d1/collect_commitment_returns.py OUTPUT --url URL --sites 3 --max-cases 3` collects live two-choice examples on separate fitting, selection and test seeds. The first choice is assigned for the experiment. The planner, cameras, wheel instruments and normal intent scheduler then run at their original rates. As soon as the scheduler requests another action, both arms use the same deterministic camera policy for the remainder of ten seconds. The recorder stores the first commitment duration separately from its downstream return, the actual controls, nearest body clearance, incidents and RGB hashes. Neither arm is a scored D1 drive. Never supply the operator receipts to a live policy.
