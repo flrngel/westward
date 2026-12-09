@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 
+JUNCTION_SCHEMA = "westward.d1-maneuver-head.v4"
 SCHEMA = "westward.d1-maneuver-head.v3"
 LANE_SCHEMA = "westward.d1-maneuver-head.v2"
 WEIGHTS = "maneuver-head.safetensors"
@@ -103,3 +104,22 @@ def representation(hidden, state):
                  3*max(0., 1 - reach/3), 3*max(0., 1 - stop/6) if stop is not None else 0.,
                  3*float(road["signalForOurApproach"] in ("red", "amber")),
                  2*bool(road["occludedSides"])]
+
+def junction_representation(hidden, state):
+    """Keep the signal and crossing geometry when creep is also available."""
+    if set(state["feasiblePaths"]) != {"yield", "proceed", "creep"}:
+        return representation(hidden, state)
+    road = state["road"]
+    stop = road["plannedStopLineAheadM"]
+    gap = state["temporal"]["frontGapM"]
+    # These three-way junction choices previously used only the image
+    # embedding, speed, road user proximity and a binary crosswalk flag.
+    # A clear departure must transfer poorly to a nearby red light.
+    cues = legacy_representation(hidden, state)
+    cues[:-4] *= .065 / .14
+    return np.r_[cues,
+                 4 * float(road["signalForOurApproach"] in ("red", "amber")),
+                 3 * max(0., 1 - stop / 24) if stop is not None else 0.,
+                 3 * max(0., 1 - gap / 12) if gap is not None else 0.,
+                 2 * bool(road["occludedSides"]),
+                 2 * min(1., state["feasiblePaths"]["proceed"]["inThreeSecondsM"][1] / 10)]
