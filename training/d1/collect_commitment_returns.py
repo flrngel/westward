@@ -9,6 +9,7 @@ import os
 import random
 from pathlib import Path
 
+import cv2
 from collect_fresh_choices import ACTIONS, CollectionPolicy, stations
 from playwright.sync_api import sync_playwright
 
@@ -158,6 +159,7 @@ def episode(page, out, seed, section, site, max_cases, seconds):
     wheel = 0.0
     checks = 0
     cases = []
+    excluded = None
     tape = []
     for k in range(seconds * 5):
         if k % 20 == 0:
@@ -187,9 +189,14 @@ def episode(page, out, seed, section, site, max_cases, seconds):
                     page.evaluate("id=>rec.restoreTrainingView(id)", saved)
                     a, unread = observe(page)
                     if a != jpeg or unread:
-                        raise ValueError(
-                            "Branch did not restore the exact eight-camera exposure"
-                        )
+                        excluded = {
+                            "frame": k * 12,
+                            "at": act,
+                            "reason": "RGB or instrument mismatch",
+                        }
+                        (case / "original.jpg").write_bytes(jpeg)
+                        (case / "restored.jpg").write_bytes(a)
+                        break
                     arms[act], im = measure(
                         page, before, r, act, jpeg, bus, physical, wheel
                     )
@@ -201,7 +208,17 @@ def episode(page, out, seed, section, site, max_cases, seconds):
                         raise ValueError("Wrong native montage")
                     if act == menu[0]:
                         im.save(case / "choice.png")
-                checks += 1
+                if excluded is None:
+                    page.evaluate("id=>rec.restoreTrainingView(id)", saved)
+                    final_jpeg, unread = observe(page)
+                    if final_jpeg != jpeg or unread:
+                        excluded = {
+                            "frame": k * 12,
+                            "at": "final restore",
+                            "reason": "RGB or instrument mismatch",
+                        }
+                        (case / "original.jpg").write_bytes(jpeg)
+                        (case / "restored.jpg").write_bytes(final_jpeg)
             finally:
                 page.evaluate(
                     "id=>{rec.restoreTrainingView(id);rec.releaseTrainingView(id)}",
@@ -209,6 +226,10 @@ def episode(page, out, seed, section, site, max_cases, seconds):
                 )
             if page.evaluate("rec.trialState()") != world:
                 raise ValueError("Instrument or traffic state changed")
+            if excluded is not None:
+                (case / "excluded.json").write_text(json.dumps(excluded))
+                break
+            checks += 1
             (case / "camera.jpg").write_bytes(jpeg)
             row = {
                 "seed": seed,
@@ -247,6 +268,7 @@ def episode(page, out, seed, section, site, max_cases, seconds):
                 "section": section,
                 "site": site,
                 "checks": checks,
+                "excludedEnd": excluded,
                 "cases": cases,
                 "origin": "onboard camera exploration",
                 "branchPolicy": "fixed first choice then shared reactive camera policy",
@@ -258,6 +280,7 @@ def episode(page, out, seed, section, site, max_cases, seconds):
 
 
 def run(url, out, limit, max_cases, seconds, site_count):
+    cv2.setNumThreads(1)
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         br = pw.chromium.launch(channel="chrome", args=["--use-angle=metal"])
