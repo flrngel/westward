@@ -1,0 +1,30 @@
+{
+  "parameters": [
+    45.1335118293887,
+    48.39666743903765,
+    0.6274485497284749,
+    0.9900492784156576,
+    2.9254743003656682,
+    6.002133423646759
+  ],
+  "trainingExamples": 11725,
+  "validation": {
+    "examples": 1882,
+    "modelMeters": 0.005073024338748467,
+    "kinematicMeters": 0.04237461108827169,
+    "modelP95": 0.017210777660738884,
+    "kinematicP95": 0.18752188819020274,
+    "modelHeadingDeg": 0.002798728598653013,
+    "kinematicHeadingDeg": 0.09025360683682795
+  },
+  "test": {
+    "examples": 1860,
+    "modelMeters": 0.005024348667356326,
+    "kinematicMeters": 0.046940768410162946,
+    "modelP95": 0.012687132299856275,
+    "kinematicP95": 0.20950261559228442,
+    "modelHeadingDeg": 0.0028326808634546253,
+    "kinematicHeadingDeg": 0.09673617296412583
+  },
+  "passed": true
+}

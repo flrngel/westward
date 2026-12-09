@@ -9,6 +9,7 @@ from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
+from .merge_dynamics import advance as merge_motion
 from .trajectory_tracking import roll_forward
 from .road_scene import (
     CROSSWALK,
@@ -545,7 +546,7 @@ class TrajectoryPlanner:
         lane_end = route.lane_end_ahead(self.lane_side) if self.lane_side else None
         # Use the street's travel speed so a slowdown in a queue does not
         # make the upcoming merge disappear from the driver's preview.
-        if lane_end is not None and lane_end > 25 + 12 * max(7.0, nav["limitMph"] * MPS_PER_MPH):
+        if lane_end is not None and lane_end > 25 + 20 * max(7.0, nav["limitMph"] * MPS_PER_MPH):
             lane_end = None
         # A mapped lane-count change identifies the end of the lane, while
         # its usable width runs out upstream. Leave a merge pocket before it.
@@ -838,6 +839,7 @@ class TrajectoryPlanner:
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
+        slower_merges = set()
         reduced_speed_found = False
         for name, target, offset in choices:
             reserve = {"brake_reserve": .5, "brake_next": .25}.get(name)
@@ -851,6 +853,9 @@ class TrajectoryPlanner:
             flanks = set()
             rear_approaches = set()
             reverse = name == "back_off"
+            preparing_slot = name.startswith("slot_")
+            if preparing_slot:
+                name = name[5:]
             change = name in self.lane_changes
             aim = lane_offset(options, self.lane_changes[name], 22) if change else bias
             merge_adjustment = 0.0
@@ -918,6 +923,7 @@ class TrajectoryPlanner:
             v = abs(speed)
             rolling_start = not reverse and not shifting_lane and abs(speed) <= 1.5
             pose = (0.0, 0.0, 0.0, vehicle["rackDeg"])
+            merging_pose = (*pose, math.radians(vehicle["yawRateDegS"]), route.side)
             preview = [[round(lateral(z), 2), z] for z in (0, 2, 4, 6, 9, 12, 16, 20, 25, 30)]
             turning = turn_lane is not None and not (reverse or shifting_lane or offset or straight_creep or name == "clear_rear")
             if turning:
@@ -953,7 +959,12 @@ class TrajectoryPlanner:
                         vnew = max(0., v - 6.4 * dt)
                 distance = (v + vnew) * dt / 2
                 d += distance
-                if rolling_start or turning:
+                if shifting_lane and not reverse:
+                    # A lane target is not the position of the actual body. Start at the
+                    # measured rack, lateral velocity and yaw rate on every replan.
+                    merging_pose = merge_motion(merging_pose, preview, v, vnew, dt)
+                    x, z, heading = merging_pose[:3]
+                elif rolling_start or turning:
                     # The lane line is a steering target. The first tyre movement
                     # starts at the observed car, including its current wheel angle.
                     pose = roll_forward(pose, preview, v, distance, dt, apex_ahead=apex_ahead if turning else None)
@@ -1045,14 +1056,14 @@ class TrajectoryPlanner:
                 if shifting_lane and not reverse and v > 0:
                     # Reserve stopping distance beyond the final reachable
                     # pose against the last available traffic forecast.
-                    stopping = v * v / (2 * SERVICE_DECEL)
-                    steps = math.ceil(stopping / 0.3)
                     occupied_path = path.copy()
-                    for step in range(1, steps + 1):
-                        z = d + stopping * step / steps
-                        x = lateral(z)
-                        angle = math.atan2(lateral(z + 0.5) - x, 0.5)
-                        occupied_path.append((path[-1][0], x, z, angle))
+                    stopping_pose, moving = merging_pose, v
+                    while moving > 1e-5:
+                        dt_stop = min(0.2, 0.45 / max(moving, 0.1), moving / SERVICE_DECEL)
+                        stopped = max(0.0, moving - dt_stop * SERVICE_DECEL)
+                        stopping_pose = merge_motion(stopping_pose, preview, moving, stopped, dt_stop)
+                        occupied_path.append((path[-1][0], *stopping_pose[:3]))
+                        moving = stopped
                 collision = forecast_intersection(occupied_path, relevant, rear_approaches=rear_approaches if steady else None)
                 if collision:
                     reason = "path occupied"
@@ -1150,6 +1161,18 @@ class TrajectoryPlanner:
                 if reason or (block and not meeting) or (reserve and v > .02):
                     continue
                 reduced_speed_found = True
+            # A return to the through lane may be obstructed at the current
+            # cruising speed yet feasible behind its lead vehicle. Evaluate a
+            # slower approach with the same rear, pavement and stopping checks.
+            if (change and name != "abort_change" and self.lane_changes[name] == 0
+                    and lane_end is not None and not preparing_slot and collision
+                    and speed > 2.5 and target > 2.2 and not occluded_sides):
+                choices.append(("slot_" + name, min(0.72 * speed, target - 0.6), 0.0))
+            if preparing_slot:
+                if reason is not None:
+                    continue
+                proposals[:] = [p for p in proposals if p["name"] != name]
+                slower_merges.add(name)
             indicator = "off"
             if shifting_lane:
                 indicator = "right" if route_center + aim > 0 else "left"
@@ -1167,6 +1190,7 @@ class TrajectoryPlanner:
                     approachingFromRear=sorted(rear_approaches),
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
                     targetMps=round(target, 2),
+                    **({"mergeBehindTraffic": True} if name in slower_merges else {}),
                     **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),

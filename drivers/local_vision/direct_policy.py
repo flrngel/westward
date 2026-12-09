@@ -450,6 +450,9 @@ class SensorPolicy:
                 for name, candidate in inputs["feasiblePaths"].items():
                     candidate["routeLane"] = "continues to destination" if name == merge else "ends ahead"
                 criteria[merge] = f"Merge {side} through the verified opening now, into the continuing travel lane."
+                if allowed[merge].get("mergeBehindTraffic"):
+                    inputs["road"]["merging"]["mergeBehindTrafficMph"] = round(allowed[merge]["targetMps"] / MPS_PER_MPH, 1)
+                    criteria[merge] += " Ease off the accelerator and enter behind the vehicle ahead."
                 if "proceed" in allowed:
                     criteria["proceed"] = "Stay in the ending lane and defer the required merge to a later gap."
                 query["maneuver"]["instructions"] = (
