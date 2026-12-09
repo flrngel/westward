@@ -4,8 +4,8 @@ import math
 
 import numpy as np
 
-from . import car_following
 from .cruise import MPS_PER_MPH, following_target
+from .lane_depth import bounded_range
 from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
@@ -449,7 +449,6 @@ class TrajectoryPlanner:
         self.lane_change_time = -1000.0
         self.lane_changes = {}
         self.clear_passes = {}
-        self.follow_observations = car_following.FollowObservations()
         self.blocked_since = None
         self.retreat_station = None
         self.last_retreat = -1000.0
@@ -468,7 +467,6 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
-            followSamples=list(self.follow_observations.rows),
             slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
@@ -489,9 +487,6 @@ class TrajectoryPlanner:
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
-        self.follow_observations.rows.clear()
-        self.follow_observations.rows.extend(data.get("followSamples", []))
-        self.follow_observations.odo = self.follow_observations.rows[-1][0] if self.follow_observations.rows else 0.
         self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
@@ -526,7 +521,7 @@ class TrajectoryPlanner:
         return dict(rightM=round(anchor["rightM"] * scale, 2), views=anchor["views"],
                     travelSincePaintM=round(distance, 2), ageS=round(now - anchor["time"], 2))
 
-    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors):
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, cameras=None):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
@@ -669,22 +664,15 @@ class TrajectoryPlanner:
                     break
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
+        # Range extension is a planning estimate only. Original near-body,
+        # queue and actual pedal emergency checks remain active.
+        visual_range=None
+        if not (queue_hold or block or crossing or occluded_sides or stop_line is not None or
+                light['associated'] or self.change_from is not None or self.lane_side or turn_lane):
+            visual_range=bounded_range(cameras, travel_lane, vehicle, vision, actors, vectors.get('cameraSurfaceBands', []))
+        if visual_range:
+            gap=visual_range['planningGapM']
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
-        # The nominal following controller can mistake a noisy windshield
-        # range for stationary traffic. Check the fitted pace against a
-        # full stop in that same physical gap before extending a proposal.
-        window = self.follow_observations.observe(vehicle, vision, surround["tracks"],
-                                                  vectors.get("cameraSurfaceBands", []))
-        observation = car_following.inputs(window, cap, safe)
-        refined = False
-        if (observation and not block and stop_line is None and not occluded_sides
-                and not crossing and not junction_zone and not queue_hold
-                and not (vision.get("rearBrakeFaces") or vision.get("trackedRearPanel") or vision.get("rearLampHousings"))
-                and not any(a["kind"] not in ("car","truck","bus") and
-                            -3 < a["at"][1] < 38 and abs(a["at"][0]) < 5.5 for a in actors)):
-            candidate = car_following.pace(observation)
-            refined = candidate > safe + .01
-            safe = candidate
         # A first exposure has no range rate. Start slowing while the
         # second view arrives if a complete stop behind a *stationary*
         # obstacle is still feasible after two sensor updates. Keep the
@@ -956,7 +944,7 @@ class TrajectoryPlanner:
                 dt = 0.25
                 t = step * dt
                 step_target = abs(target)
-                if gap is not None and not reverse and not shifting_lane and not arc and not ((approach or refined) and step == 1):
+                if gap is not None and not reverse and not shifting_lane and not arc and not (approach and step == 1):
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
                 if path_stop is not None and not reverse:
@@ -1294,6 +1282,7 @@ class TrajectoryPlanner:
             blockedForS=round(wait, 1),
             checkedPassageS=round(passage_time, 1),
             rearRoadSupport=round(float(rear_road), 2),
+            **({"windshieldRangeCheck":visual_range} if visual_range else {}),
             conflicts=conflicts,
             plans=proposals,
         )
