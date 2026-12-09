@@ -103,7 +103,7 @@ def arm(
                 {
                     "state": state,
                     "command": cmd,
-                    "camera": row["inputSHA256"],
+                    "camera": hashlib.sha256(rgb).hexdigest(),
                     "maneuver": row["decisionInterval"]["maneuver"],
                     "modelCalled": row["decisionInterval"]["modelCalled"],
                 }

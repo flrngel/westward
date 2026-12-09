@@ -139,9 +139,11 @@ class ManeuverEngine(SystemOne):
             names = tuple(question.criteria)
             if self.adapter.uses(names):
                 (slot,) = slots
-                probabilities[i] = self.adapter.predict(
+                result = self.adapter.predict(
                     names, np.array(hidden[slot]), self.driving_state, probabilities[i]
-                ).tolist()
+                )
+                # An outcome head can retain D1's original list-valued probabilities.
+                probabilities[i] = np.asarray(result).tolist()
         return probabilities
 
 
