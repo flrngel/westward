@@ -51,6 +51,33 @@ DESCRIPTIONS = {
 }
 
 
+def split_conflict(junction, tracks, speed):
+    """A vehicle overtaking at a highway fork may brake across our exit."""
+    if not junction or not 4 < junction["distanceM"] < min(38., 4 * speed):
+        return False
+    branches = 0
+    for arm in junction["arms"]:
+        dx, dz = (b-a for a, b in zip(arm["start"], arm["end"]))
+        if arm["outLanes"] and dz > 8 and abs(dx) < .55 * dz:
+            branches += 1
+    if branches < 2:
+        return False
+    for track in tracks:
+        rate = track.get("relativeForwardMps")
+        if (track["kind"] not in ("car", "truck", "bus") or track["ageS"] > .05
+                or not rate or rate < 2.2 or track.get("cycleAmbiguous")
+                or not any("repeater" in v or "pillar" in v for v in track["views"])):
+            continue
+        body = track.get("body")
+        if not body or body.get("axisDeg") is None:
+            continue
+        x, z = body["center"]
+        if (2.4 < abs(x) < 5. and -min(10., 2.7 * rate) < z < 3.
+                and abs(math.sin(math.radians(body["axisDeg"]))) < .38):
+            return True
+    return False
+
+
 def pedal_acceleration(speed, target):
     """Track available cruising speed promptly, with gentler low-speed control."""
     gain = 2.4 if target >= 5. and speed < target else 1.2
@@ -699,6 +726,14 @@ class TrajectoryPlanner:
                 if (converging and inward > .45) or ("rear" in track["views"] and inward > .95):
                     self.passing_limit = (now + 1.4, max(6., speed - 3.5))
                     break
+        # A fork can split parallel lanes without measurable lateral
+        # motion until the last instant. Open longitudinal separation
+        # before the split, even when traffic is below cruising speed.
+        if (not self.passing_limit and nav["limitMph"] >= 40 and speed > 6
+                and self.change_from is None and not crossing
+                and not any(-13 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9 for a in actors)
+                and split_conflict(junction, surround["tracks"], speed)):
+            self.passing_limit = (now + 2.8, max(4., speed - 5.))
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
