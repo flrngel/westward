@@ -28,3 +28,9 @@ python training/d1/fit_commute_preferences.py MEDIA DATASET ORIGINAL_HEAD ANCHOR
 ```
 
 The second command captures D1's native visual answer representation and fits a residual on the original maneuver head. The two sources are graded separately. Model selection checks safety releases, net progress over the shared 24-second continuation, and previously correct anchor decisions. Unsafe advances earn zero distance credit. The independent set is opened for final scoring only after selecting weights. A passing receipt permits a physical driving trial. It does not establish a commute time.
+
+## Camera-in-the-loop commitments
+
+`collect_commitment_returns.py` captures two physical continuations of the same camera exposure. Each committed maneuver lasts until the actual intent scheduler requests another decision. Both arms then use the same camera policy for the rest of ten simulated seconds. This continuation is a data collection policy. Only the independent driving evaluations use native D1 throughout the trip. A difference in the restored camera pixels or physical state disqualifies the pair. A retained example binds its camera exposure, D1 montage, prompt and measured trajectories.
+
+Run `commitment_targets.py CORPUS TARGETS` before `fit_commitment_returns.py`. The fit balances traffic seeds and treats the detached labels as a separate auxiliary source. Validation selects among residual weights. The independent check requires more incident-free progress on the new camera-loop evidence, preserves previous safety checks across both detached sources, and rejects losses on protected anchor decisions. One safe full commute is a separate measurement.
