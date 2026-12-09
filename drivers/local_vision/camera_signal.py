@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .surround_scene import RIG
+from .signal_sockets import observed as socket_observation
 
 ASPECTS = ("red", "amber", "green")
 SIGNAL_CAMERAS = ("front-main", "front-narrow", "front-wide", "left-pillar", "right-pillar")
@@ -284,6 +285,7 @@ class SignalReconstruction:
         self.housing_positions = []
         self.entry_sample = None
         self.wide_phase = None
+        self.socket_track = None
         self.green_onset = -math.inf
         self.paint_offsets = deque(maxlen=5)
         self.paint_offset = None
@@ -301,6 +303,7 @@ class SignalReconstruction:
             self.housing_positions = []
             self.entry_sample = None
             self.wide_phase = None
+            self.socket_track = None
             self.green_onset = -math.inf
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
@@ -391,6 +394,21 @@ class SignalReconstruction:
                 if head:
                     heads.append(head)
                     matching.append(head)
+        # Independently confirm an incomplete housing in a second lens on consecutive
+        # exposures. This source never overrides a matching housing or a visible stop aspect.
+        socket = None if matching else socket_observation(cameras, line, tangent, scene["stopLineM"])
+        last = self.socket_track
+        self.socket_track = None
+        if socket:
+            delta = np.asarray(socket["at"]) - line
+            side, ahead = delta @ [tangent[1], -tangent[0]], delta @ tangent
+            if not alternatives or not over_adjacent_approach(ego + rotation.T @ socket["at"], side, alternatives):
+                repeats = last[3] + 1 if (last and 0 < now-last[0] < .30 and abs(side-last[1]) < .8
+                                         and abs(ahead-last[2]) < 2.5) else 1
+                self.socket_track = (now, float(side), float(ahead), repeats)
+                if repeats >= 2:
+                    heads.append(socket)
+                    matching.append(socket)
         previous_green = self.last_aspect == "green" and now - self.seen_at <= 0.45
         colors = {h["aspect"] for h in matching}
         tracked = matching and all(h.get("tracked") for h in matching)
@@ -401,7 +419,8 @@ class SignalReconstruction:
             scene["source"] = "confirming tracked green"
         elif len(colors) == 1 and "unknown" not in colors:
             phase = next(iter(colors))
-            source = ("partly occluded tracked housing" if tracked and any(h.get("partial") for h in matching)
+            source = ("registered sockets in two cameras" if any(h.get("registeredSockets") for h in matching) else
+                      "partly occluded tracked housing" if tracked and any(h.get("partial") for h in matching)
                       else "tracked wide-camera housing" if tracked else "visible housing")
             scene.update(observed=phase, aspect=phase, associated=True, source=source)
             if phase == "green" and self.last_aspect == "red" and now - self.seen_at < .65:
