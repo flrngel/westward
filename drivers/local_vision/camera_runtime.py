@@ -17,6 +17,10 @@ def camera_runtime():
     # opencv-python and opencv-python-headless both install cv2. Querying
     # either distribution's version alone does not identify the loaded binary.
     dist = metadata.distribution(HEADLESS)
+    if not getattr(cv2, "__file__", None):
+        raise RuntimeError(
+            "OpenCV has no native module. Repair the recorder environment with --exact --reinstall-package opencv-python-headless."
+        )
     root = Path(cv2.__file__).resolve().parent
     entries = [
         f
