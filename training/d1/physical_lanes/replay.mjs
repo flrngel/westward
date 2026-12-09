@@ -11,6 +11,7 @@ const seed=Number(seedArg);if(![8421,17389,29443].includes(seed))throw Error('In
 const ep=resolve(corpus),out=resolve(output);mkdirSync(out,{recursive:true});const manifest=JSON.parse(readFileSync(ep+'/'+seed+'/sections.json','utf8'));const sim=new Simulation(d,{elevation:el,roadElevation:rh},net,walk,{ephemeral:true});
 const lines=file=>createInterface({input:createReadStream(file),crlfDelay:Infinity})[Symbol.asyncIterator]();
 
+const {speedTrial}=await import('./speed_trial.mjs');
 const {road,trial}=await import('./reference_follower.mjs'),{recorder}=await import('./snapshot.mjs');
 const {onboardItinerary}=await mod('src/onboard-itinerary'),{routeSignalCrossings,referenceGeometry}=await mod('scripts/nike-commute/operator-reference');
 const mod34={routeSignalCrossings,referenceGeometry,vehicleProfiles},results=out;
@@ -20,7 +21,7 @@ for(const [index,seg]of manifest.segments.entries()){
  const plans=new Map(work.map(j=>[j.frame,j])),endFrame=Math.max(...plans.keys());
  sim.density=rec.trafficDensity;const {start,route}=startModelRoute(sim,seed,rec.routeStartM||0);sim.lockstep=true;sim.setMode('agent');
  const fork=recorder(sim),itinerary=onboardItinerary(route,start,net),rr=road(itinerary,start);const fp=()=>JSON.stringify([sim.frame,sim.seed,sim.ego.x,sim.ego.z,sim.ego.speed,sim.ego.yaw,sim.safety.current.counts,sim.actors.map(a=>[a.id,a.x,a.y,a.z,a.yaw,a.speed,a.cruise])]);
- const geo=work.map(j=>({frame:j.frame,remaining:rr.span(j.station,j.side)[1]-j.station,signal:itinerary.lights.find(z=>z>j.station)-j.station}));writeFileSync(out+'/geo-'+seed+'-'+index+'.json',JSON.stringify(geo));
+ const geo=work.filter(j=>j.side).map(j=>({frame:j.frame,remaining:rr.span(j.station,j.side)[1]-j.station,signal:itinerary.lights.find(z=>z>j.station)-j.station}));writeFileSync(out+'/geo-'+seed+'-'+index+'.json',JSON.stringify(geo));
  const log=lines(prefix+'/drive.jsonl'),truth=lines(prefix+'/episodes/evaluator-traffic.jsonl');let count=0;const before={lateral:0,speed:0};let samples=[vehicleSample(sim.ego,before,0)];
  try{
   while(true){
@@ -38,8 +39,10 @@ for(const [index,seg]of manifest.segments.entries()){
    // Absolute pose belongs to the detached evaluator and must not enter the model packet.
    if(plans.has(sim.frame)){
     const job=plans.get(sim.frame);if(job.exposureSHA256!==row.inputSHA256)throw Error('Unmatched exposure');const base=fork.snap(),same=fp();
-    const keep=trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
-    const shift=trial(sim,rr,job.station,job.side,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial changing state changed');
+    const speedProfile=job.type==='path_range';
+    if(speedProfile && (job.steering.length!==10 || job.steering.some(v=>!Number.isFinite(v)||Math.abs(v)>1) || !Number.isFinite(job.target) || !Number.isFinite(job.nominal)))throw Error('Invalid speed trial');
+    const keep=speedProfile?speedTrial(sim,job,false,mod34):trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
+    const shift=speedProfile?speedTrial(sim,job,true,mod34):trial(sim,rr,job.station,job.side,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial changing state changed');
     e=sim.ego;const {exposureSHA256: expected, ...sourceJob}=job;const report={job:sourceJob,frame:sim.frame,exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,keep,shift};
     writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify(report));console.log('actual branches',seed,index,job.frame,keep.progress??keep.invalid,shift.progress??shift.invalid);
    }

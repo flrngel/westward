@@ -7,6 +7,7 @@ import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
 from .forward_pace import candidate as pace_candidate, update as observe_pace
+from .path_range import candidate as path_candidate, features as path_features
 from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
@@ -677,6 +678,9 @@ class TrajectoryPlanner:
                 stop_line is not None or junction_zone or light["associated"] or self.change_from is not None or
                 self.lane_side or self.passing_limit or vision.get("provisionalRange")):
             moving_pace = pace_candidate(predictors)
+            if not moving_pace and not (vision.get("rearBrakeFaces") or vision.get("trackedRearPanel")):
+                curved = path_features(travel_lane, vision, actors, vehicle, vectors["cameraSurfaceBands"])
+                moving_pace = path_candidate(curved, cap, safe)
         # A first exposure has no range rate. Start slowing while the
         # second view arrives if a complete stop behind a *stationary*
         # obstacle is still feasible after two sensor updates. Keep the
@@ -1200,6 +1204,8 @@ class TrajectoryPlanner:
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
                     targetMps=round(target, 2),
                     **({"predictedBrakingReserveM": moving_pace["predictedReserveM"]} if name == "pace_traffic" else {}),
+                    **({"cameraPathRangeM": moving_pace["pathRangeM"], "originalGapM": moving_pace["measuredGapM"]}
+                       if name == "pace_traffic" and "pathRangeM" in moving_pace else {}),
                     **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
