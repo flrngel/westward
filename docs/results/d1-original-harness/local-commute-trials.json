@@ -159,6 +159,35 @@
       "offRoadSeconds": 0.0,
       "metObjective": false,
       "comparisonLimit": "The full-drive environment loaded OpenCV 5.1.0. The small drive and reference perception used the 4.14.0 headless wheel."
+    },
+    {
+      "round": 91,
+      "simulator": "0.13.204",
+      "runtimeCommit": "816d3b081346ac5274f3ec929dd21b896cf76243",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "17f9a316bf582274e79c6127e045007177a74657fa548cddab26a811851b401a",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 11111.492,
+      "remainingM": 3337.855,
+      "belowOneMphSeconds": 457.6,
+      "modelCalls": 3957,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "cameraRuntime": {
+        "distribution": "opencv-python-headless",
+        "version": "4.14.0.94",
+        "loadedVersion": "4.14.0",
+        "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+      },
+      "matchedIndependentSensorControlTicks": 450
     }
   ]
 }
