@@ -27,6 +27,9 @@ for(const dir of readdirSync(root).sort()){
  if(existsSync(ofile) && records(ofile).every(row=>continuing ? row.follow : row[4] && row[6] && row[11]))continue;
  const r=json(rfile);
  if(![11003,13901,18211,22307,26513,30703,35419,39047].includes(r.seed)||r.density!=='moderate'||r.source!=='camera exploration policy')throw Error('Unexpected source');
+ // Road edges share painted crossings. A fresh simulator has no previous
+ // activeMarks set to clear, so another episode's pedestrians must be released here.
+ for(const mark of walk.markings){mark.waiting=0;mark.occupied=0;}
  const s=new Simulation(d,{elevation:elev,roadElevation:height},n,walk,{ephemeral:true});s.density=r.density;
  const {start,route}=startModelRoute(s,r.seed,r.startM);s.lockstep=true;s.setMode('agent');
  const rr=road(onboardItinerary(route,start,n),start),fork=recorder(s),before={lateral:0,speed:0};
