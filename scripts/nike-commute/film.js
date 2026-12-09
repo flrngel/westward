@@ -22,7 +22,7 @@ const views=[
   ['right-pillar',640,720,320,180],['right-repeater',960,720,320,180]
 ].map(([id,x,y,w,h])=>({camera:CAMERAS.find(c=>c.id===id),x,y,w,h}));
 
-export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=8421,routeStartM=0}={}){
+export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=false,trafficDensity,seed=8421,routeStartM=0}={}){
   const {data,net,walking}=await loadMap();
   const g=new Graphics(document.querySelector('canvas'),data,'studio');
   const s=new Simulation(data,g.city,net,walking,{ephemeral:true});
@@ -171,6 +171,11 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
     }
     return {
       observe,itinerary:onboardItinerary(trip.route,trip.start,net),
+      // The standalone training recorder opts in. No policy observation or scored recorder can request a fork.
+      ...(trainingLaneTrials ? {async compareLane(side, approximateStation) {
+        const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
+        return compare(s, trip, net, side, approximateStation);
+      }} : {}),
       // Reuse the renderer across independent, operator-side branch evaluations.
       resetTrial(options){
         routeStartM=options.station;
