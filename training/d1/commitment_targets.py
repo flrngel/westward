@@ -6,7 +6,13 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from collect_commitment_returns import HORIZON, SPLITS, TURN_SPLITS, near_left_turn
+from collect_commitment_returns import (
+    HORIZON,
+    SPLITS,
+    TURN_SPLITS,
+    NATIVE_SPLITS,
+    near_left_turn,
+)
 from PIL import Image
 
 
@@ -91,6 +97,7 @@ def build(corpus, out):
     records = Counter()
     dropped = Counter()
     seen = set()
+    sources = set()
     for ep in sorted(corpus.glob("*/episode.json")):
         receipt = json.loads(ep.read_text())
         if receipt["checks"] != len(receipt["cases"]) or "excludedEnd" not in receipt:
@@ -98,6 +105,23 @@ def build(corpus, out):
         seed = receipt["seed"]
         curriculum = receipt.get("curriculum", "mixed")
         partitions = {"mixed": SPLITS, "left-turns": TURN_SPLITS}[curriculum]
+        sources.add(
+            json.dumps(
+                [receipt["origin"], receipt.get("nativeIdentity")], sort_keys=True
+            )
+        )
+        if len(sources) > 1:
+            raise ValueError("Incompatible source policies in one training corpus")
+        native = receipt.get("origin") == "native D1"
+        if native:
+            identity = receipt["nativeIdentity"]
+            if (
+                not identity
+                or len(identity["checkpointSHA256"]) != 64
+                or identity["decisionInputSchema"] != "road"
+            ):
+                raise ValueError("Missing native camera policy identity")
+            partitions = NATIVE_SPLITS
         part = next((s for s, seeds in partitions.items() if seed in seeds), None)
         if part is None or seed == 61583:
             raise ValueError("Unexpected source seed")
@@ -127,7 +151,18 @@ def build(corpus, out):
                 != x["cameraSHA256"]
             ):
                 raise ValueError("Wrong camera exposure")
-            y = label(json.loads((d / "trials.json").read_text()), x["menu"][1])
+            arms = json.loads((d / "trials.json").read_text())
+            if native:
+                for a in arms.values():
+                    calls = sum(t["modelCalled"] for t in a["trace"][1:])
+                    if (
+                        calls != a["nativeContinuationCalls"]
+                        or not a["trace"][0]["modelCalled"]
+                    ):
+                        raise ValueError(
+                            "Native continuation does not match the camera call trace"
+                        )
+            y = label(arms, x["menu"][1])
             if y:
                 rows[part].append({"input": x, "target": y})
                 records[part, y["reason"]] += 1
@@ -138,6 +173,7 @@ def build(corpus, out):
             for r in series:
                 f.write(json.dumps(r, separators=(",", ":")) + "\n")
     report = {
+        "source": json.loads(next(iter(sources))) if sources else None,
         "measured": len(seen),
         "retained": {k: len(v) for k, v in rows.items()},
         "reasons": {k: {b: v for (a, b), v in records.items() if a == k} for k in rows},

@@ -13,7 +13,13 @@ import cv2
 from collect_fresh_choices import ACTIONS, CollectionPolicy, stations
 from playwright.sync_api import sync_playwright
 
-from drivers.local_vision.memory_pressure import footprint, require_headroom
+from drivers.local_vision.memory_pressure import (
+    FOOTPRINT_LIMIT,
+    footprint,
+    require_headroom,
+)
+from drivers.local_vision.direct_policy import SensorPolicy
+from drivers.local_vision.drive import REVISION
 from drivers.local_vision.sensor_harness import RouteEstimate
 
 SPLITS = {
@@ -25,6 +31,11 @@ TURN_SPLITS = {
     "train": (77213, 79133, 81019, 83009),
     "validation": (85009, 87011),
     "test": (89017, 91009),
+}
+NATIVE_SPLITS = {
+    "train": (93113, 95003, 97007, 99013),
+    "validation": (101009, 103001),
+    "test": (105019, 107021),
 }
 HORIZON = 50
 
@@ -51,7 +62,9 @@ def near_left_turn(state):
 class Continuation:
     """Common camera policy after the one assigned action."""
 
-    def __init__(self, action):
+    def __init__(self, action, native=None):
+        self.native = native
+        self.native_calls = 0
         self.first = action
         self.image = None
 
@@ -63,6 +76,9 @@ class Continuation:
                 raise ValueError("Unmatched camera choice")
             self.first = None
             self.image = media[0].copy()
+        elif self.native is not None:
+            self.native_calls += 1
+            return self.native.system_one(state, query, media=media)
         else:
             straight = [n for n in paths if n in ACTIONS]
             if not straight:
@@ -80,12 +96,12 @@ class Continuation:
         }
 
 
-def copy_driver(policy):
+def copy_driver(policy, native=None):
     # Inference is sequential. setInput()/run() always receives the current
     # camera tensor, while every temporal track and semantic output is private.
     surface, detector = policy.harness.surface, policy.harness.detector
     shared = (surface.net, surface.pixels, detector.net, detector.grid, detector.stride)
-    return copy.deepcopy(policy, {id(x): x for x in shared})
+    return copy.deepcopy(policy, {id(x): x for x in (*shared, native) if x is not None})
 
 
 def observe(page):
@@ -105,9 +121,11 @@ def drive(page, command):
     )
 
 
-def measure(page, start, source, arm, jpeg, bus, physical, origin, limit=HORIZON):
-    policy = copy_driver(start)
-    policy.model = Continuation(arm)
+def measure(
+    page, start, source, arm, jpeg, bus, physical, origin, limit=HORIZON, native=None
+):
+    policy = copy_driver(start, native)
+    policy.model = Continuation(arm, native)
     receipt = []
     hits = [0] * 6
     closest = [99.0, 99.0]
@@ -142,6 +160,8 @@ def measure(page, start, source, arm, jpeg, bus, physical, origin, limit=HORIZON
                 "pixels": r["modelViewSHA256"],
                 "maneuver": r["decisionInterval"]["maneuver"],
                 "newEvent": r["decisionInterval"]["newInterval"],
+                "authority": r["decisionInterval"]["authority"],
+                "modelCalled": r["decisionInterval"]["modelCalled"],
                 "incidents": st["incidents"],
                 "closestVehicle": st["closestVehicle"],
                 "closestPerson": st["closestPerson"],
@@ -155,6 +175,7 @@ def measure(page, start, source, arm, jpeg, bus, physical, origin, limit=HORIZON
     gain = physical - last["remainingM"]
     return {
         "name": arm,
+        "nativeContinuationCalls": policy.model.native_calls,
         "ticks": len(receipt),
         "committedTicks": next_event if next_event is not None else len(receipt),
         "firstCommitMeters": distance_at_event
@@ -170,14 +191,35 @@ def measure(page, start, source, arm, jpeg, bus, physical, origin, limit=HORIZON
     }, policy.model.image
 
 
-def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixed"):
+def episode(
+    page,
+    out,
+    seed,
+    section,
+    site,
+    max_cases,
+    seconds,
+    curriculum="mixed",
+    native=None,
+    identity=None,
+):
     dst = out / f"{seed}-{section:02}"
     dst.mkdir(exist_ok=True)
     if (dst / "episode.json").exists():
+        previous = json.loads((dst / "episode.json").read_text())
+        if (
+            previous.get("nativeIdentity") != identity
+            or previous.get("curriculum", "mixed") != curriculum
+        ):
+            raise ValueError(
+                "Existing training episode belongs to a different camera policy"
+            )
         return
     plan = page.evaluate("s=>rec.resetTrial(s)", {"station": site, "seed": seed})
     policy = CollectionPolicy(plan, random.Random(seed + section * 127))
     policy.decision_input_schema = "road"
+    if native is not None:
+        policy.model = native
     found = 0
     prior = -50
     physical = page.evaluate("rec.trialState().remainingM")
@@ -190,11 +232,13 @@ def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixe
     for k in range(seconds * 5):
         if k % 20 == 0:
             require_headroom()
-            if footprint(os.getpid()) >= 4 * 1024**3:
+            if footprint(os.getpid()) >= (
+                FOOTPRINT_LIMIT if native is not None else 4 * 1024**3
+            ):
                 raise RuntimeError("Collection exceeded memory limit")
         jpeg, bus = observe(page)
         candidate = k - prior >= 6 and k % 2 == 0 and found < max_cases
-        before = copy_driver(policy) if candidate else None
+        before = copy_driver(policy, native) if candidate else None
         cmd, _, _, r = policy.decide(jpeg, bus)
         menu = list(r["modelInput"]["feasiblePaths"])
         if curriculum == "left-turns":
@@ -231,7 +275,7 @@ def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixe
                         (case / "restored.jpg").write_bytes(a)
                         break
                     arms[act], im = measure(
-                        page, before, r, act, jpeg, bus, physical, wheel
+                        page, before, r, act, jpeg, bus, physical, wheel, native=native
                     )
                     if (
                         im is None
@@ -239,6 +283,13 @@ def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixe
                         != r["modelViewSHA256"]
                     ):
                         raise ValueError("Wrong native montage")
+                    if (
+                        act == r["decisionInterval"]["maneuver"]
+                        and arms[act]["trace"][0]["command"] != cmd
+                    ):
+                        raise ValueError(
+                            "Replayed natural decision changed pedals or steering"
+                        )
                     if act == menu[0]:
                         im.save(case / "choice.png")
                 if excluded is None:
@@ -274,6 +325,7 @@ def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixe
                 "image": str((case / "choice.png").relative_to(out)),
                 "pixels": r["modelViewSHA256"],
                 "cameraSHA256": hashlib.sha256(jpeg).hexdigest(),
+                "sourceManeuver": r["decisionInterval"]["maneuver"],
             }
             (case / "choice.json").write_text(json.dumps(row))
             (case / "trials.json").write_text(json.dumps(arms))
@@ -303,9 +355,14 @@ def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixe
                 "checks": checks,
                 "excludedEnd": excluded,
                 "cases": cases,
-                "origin": "onboard camera exploration",
+                "origin": "native D1"
+                if native is not None
+                else "onboard camera exploration",
+                "nativeIdentity": identity,
                 "curriculum": curriculum,
-                "branchPolicy": "fixed first choice then shared reactive camera policy",
+                "branchPolicy": "fixed first choice then native D1"
+                if native is not None
+                else "fixed first choice then shared reactive camera policy",
                 "horizonTicks": HORIZON,
             }
         )
@@ -313,7 +370,7 @@ def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixe
     print(seed, section, cases, round(wheel, 1), flush=True)
 
 
-def run(url, out, limit, max_cases, seconds, site_count, curriculum):
+def run(url, out, limit, max_cases, seconds, site_count, curriculum, checkpoint=None):
     cv2.setNumThreads(1)
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
@@ -336,6 +393,29 @@ def run(url, out, limit, max_cases, seconds, site_count, curriculum):
                 else stations(itinerary)
             )
             split = TURN_SPLITS if curriculum == "left-turns" else SPLITS
+            native = None
+            identity = None
+            if checkpoint is not None:
+                shards = sorted(checkpoint.glob("*.safetensors"))
+                if not shards:
+                    raise ValueError("Missing checkpoint")
+                digest = hashlib.sha256()
+                for shard in shards:
+                    with shard.open("rb") as f:
+                        digest.update(hashlib.file_digest(f, "sha256").digest())
+                identity = {
+                    "revision": REVISION,
+                    "checkpointSHA256": digest.hexdigest(),
+                    "decisionInputSchema": "road",
+                }
+                native = SensorPolicy(
+                    itinerary, checkpoint=checkpoint, decision_input_schema="road"
+                ).model
+                split = NATIVE_SPLITS
+                if curriculum == "mixed":
+                    urban = stations(itinerary)
+                    left = turn_sites(itinerary)
+                    sites = [urban[0], left[0], urban[len(urban) // 2], left[1]]
             for seeds in split.values():
                 for seed in seeds:
                     for i, site in enumerate(sites[:site_count]):
@@ -361,6 +441,8 @@ def run(url, out, limit, max_cases, seconds, site_count, curriculum):
                             max_cases,
                             seconds,
                             curriculum,
+                            native,
+                            identity,
                         )
                         if limit is not None:
                             limit -= 1
@@ -377,5 +459,19 @@ if __name__ == "__main__":
     p.add_argument("--seconds", type=int, default=30)
     p.add_argument("--sites", type=int, default=7)
     p.add_argument("--curriculum", choices=("mixed", "left-turns"), default="mixed")
+    p.add_argument(
+        "--native-checkpoint",
+        type=Path,
+        help="Use this D1 checkpoint for the source drive and every subsequent choice in both arms",
+    )
     a = p.parse_args()
-    run(a.url, a.output, a.limit, a.max_cases, a.seconds, a.sites, a.curriculum)
+    run(
+        a.url,
+        a.output,
+        a.limit,
+        a.max_cases,
+        a.seconds,
+        a.sites,
+        a.curriculum,
+        a.native_checkpoint,
+    )
