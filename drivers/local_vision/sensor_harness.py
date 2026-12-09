@@ -11,6 +11,7 @@ from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
 from .rear_panel import confirmed_rear_panel
 from .range_quality import provisional
 from .gap_trace import GapTrace
+from .optical_expansion import OpticalExpansion, calibrated
 from .lead_history import LeadHistory, predict as predict_lead
 from .lead_velocity import predictors as lead_features, velocity as observed_velocity
 from .camera_box import forward_clearance
@@ -278,6 +279,7 @@ class SensorHarness:
         self.signals = SignalReconstruction()
         self.lead = VisualLead()
         self.lead_history = LeadHistory()
+        self.expansion = OpticalExpansion()
         self.gap_trace = GapTrace()
         self.time = 0.0
         self.started = False
@@ -474,6 +476,10 @@ class SensorHarness:
         window = self.lead_history.update(self.time, bus, lead, wide_lead, estimate, lead_speed, brake_faces)
         if window:
             lead_speed = predict_lead(window)
+        angular = self.expansion.observe(bus, lead, wide_lead, gap, lead_speed,
+                                         brake_faces or rear_track or rear_panel)
+        if angular:
+            lead_speed = calibrated(angular)
         if coast_gap is not None and (gap is None or coast_gap < gap):
             gap, lead_speed = coast_gap, 0.0
         closing = None if lead_speed is None else speed - lead_speed
@@ -486,6 +492,7 @@ class SensorHarness:
                 laneInlierFraction=rounded(vision["laneInlierFraction"]),
                 rangeObserved=raw is not None,
                 rangeAcquired=acquired,
+                **({"opticalLeadSpeedMps": rounded(lead_speed)} if angular and coast_gap is None else {}),
                 openingTrace=self.gap_trace.opening(trace, gap, raw, speed),
                 provisionalRange=self.provisional_range,
                 rangeSources=sources,
