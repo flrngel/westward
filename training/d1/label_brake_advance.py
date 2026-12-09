@@ -8,7 +8,7 @@ o = Path(sys.argv[1])
 def label(j, a, b):
     def sound(z):
         return (
-            z["frames"] == 264
+            z["frames"] == 12 * (j.get("holdTicks", 6) + 16)
             and z["endSpeed"] < 0.09
             and not any(
                 z[k] for k in ("disabled", "collisions", "contacts", "red", "off")

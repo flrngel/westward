@@ -25,3 +25,15 @@ PYTHONPATH=. python training/d1/fit_brake_advance.py "$CORPUS" "$RUN/paired" "$P
 ```
 
 The historical archive setup is in [the pace dataset instructions](FORWARD_PACE.md). The packed images must match the archived model-view SHA-256 before D1 is called. Native inference runs with the existing local memory cap.
+
+## Longer commitments and the preceding decision set
+
+A second selection includes real encounters with a person, traffic near the ego path or a governing red light. This uses evaluator information only to sample challenging cases. It runs both branches with 2.2 seconds of commanded motion and 3.2 seconds of terminal braking. A longer unsafe advance supersedes the short label for the same exposure. The model still sees only its original camera image, reconstruction, navigation and vehicle state.
+
+The previous fit corrected 25 additional independent short decisions but lost one previously correct reference decision. The revised fit gives each of the 121 original training decisions its own visual prototype alongside the 183 new training labels. On the 213 independent paired decisions it improved correctness from 163 to 186. Both models advanced in the two cases labeled hold. Previously correct reference test decisions remained correct. These counts describe recorded preference tests, not a full commute.
+
+To reproduce, select the second corpus with `select_brake_advance.py "$CORPUS" "$RUN/longer" --challenging`, replay its jobs and label them using the same commands as above. Then run the following with both label folders. The existing native answer features can be reused when their ordered prompt and image hashes match.
+
+```sh
+PYTHONPATH=. python training/d1/fit_paired_anchors.py "$CORPUS" "$RUN/paired" "$RUN/longer" "$PREVIOUS_CHECKPOINT" "$V6_FEATURES" "$WESTWARD_RECIPE" "$RUN/anchored"
+```
