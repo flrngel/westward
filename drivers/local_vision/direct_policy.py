@@ -85,7 +85,12 @@ def describe_open_lane(inputs, query, visible):
 
 
 class SensorPolicy:
-    def __init__(self, itinerary, *, harness=None, checkpoint=None):
+    decision_input_schema = "road-and-brake-lamps"
+
+    def __init__(self, itinerary, *, harness=None, checkpoint=None, decision_input_schema="road-and-brake-lamps"):
+        if decision_input_schema not in ("road", "road-and-brake-lamps"):
+            raise ValueError("Unknown D1 decision input schema")
+        self.decision_input_schema = decision_input_schema
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
         mx.set_memory_limit(4 * 1024**3)
@@ -193,7 +198,7 @@ class SensorPolicy:
             "nearbyRoadUsers": [
                 {
                     "trackId": a["id"],
-                    **({"rearLampObservation": a["rearLampObservation"]} if "rearLampObservation" in a else {}),
+                    **({"rearLampObservation": a["rearLampObservation"]} if self.decision_input_schema == "road-and-brake-lamps" and "rearLampObservation" in a else {}),
                     "kind": "rider (bicycle or motorcycle)" if a.get("cycleAmbiguous") else a["kind"],
                     "relation": a["relation"],
                     "rightForwardM": a["at"],
@@ -473,7 +478,8 @@ class SensorPolicy:
             self.clear_since = now
         elif now - self.clear_since >= .4 - 1e-6:
             describe_open_lane(inputs, query, visible)
-        describe_lamps(inputs, query)
+        if self.decision_input_schema == "road-and-brake-lamps":
+            describe_lamps(inputs, query)
         forced, context, trigger = self.intent.event(now, inputs, urgent, vision["frontGapM"], vision["timeToContactS"])
         previous = self.intent.active
         inputs["temporal"] = dict(previousManeuver=previous.get("choice"),

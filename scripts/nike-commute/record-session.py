@@ -90,7 +90,7 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
-def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None, complete_episode=False):
+def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None, complete_episode=False, decision_input_schema=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -103,6 +103,8 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
     output.parent.mkdir(parents=True, exist_ok=True)
     work = output.with_suffix(".parts")
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
+    if decision_input_schema:
+        session["decisionInputSchema"] = decision_input_schema
     if checkpoint:
         session["checkpoint"] = str(checkpoint.resolve())
     if seed is not None:
@@ -168,6 +170,8 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
             cmd.extend(["--seed", str(seed)])
         if route_start_m is not None:
             cmd.extend(["--route-start-m", str(route_start_m)])
+        if decision_input_schema:
+            cmd.extend(["--decision-input-schema", decision_input_schema])
         if checkpoint:
             cmd.extend(["--checkpoint", str(checkpoint.resolve())])
         for item in parts:
@@ -217,6 +221,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--url", required=True)
     parser.add_argument("--resume-from", type=Path)
+    parser.add_argument("--decision-input-schema", choices=["road", "road-and-brake-lamps"],
+                        help="Match the D1 input used in training. New recordings include brake lamp observations by default.")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--seed", type=int)
     parser.add_argument("--route-start-m", type=float)
@@ -224,4 +230,4 @@ if __name__ == "__main__":
     parser.add_argument("--complete-episode", action="store_true",
                         help="Continue through a stationary queue up to the physics deadline")
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds, args.complete_episode)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds, args.complete_episode, args.decision_input_schema)

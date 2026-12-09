@@ -26,7 +26,7 @@ from perception_state import save as save_perception
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None, complete_episode=False):
+           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None, complete_episode=False, decision_input_schema=None):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if initial_alternative and history:
@@ -93,6 +93,14 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 previous_run = json.loads(source.with_suffix(".result.json").read_text())
                 if seed is not None and seed != previous_run["seed"]:
                     raise ValueError("Cannot change the traffic seed when replaying a recording")
+                prior_schema = previous_run.get("decisionInputSchema")
+                if prior_schema is None:
+                    # Brake lamp tokens and instructions were first emitted in 0.13.193.
+                    version_parts = tuple(map(int, previous_run["simulatorVersion"].split(".")))
+                    prior_schema = "road" if version_parts < (0, 13, 193) else "road-and-brake-lamps"
+                if decision_input_schema is not None and decision_input_schema != prior_schema and not branch:
+                    raise ValueError("Cannot change decision inputs while resuming a recorded drive")
+                decision_input_schema = decision_input_schema or prior_schema
                 seed = previous_run["seed"]
                 if route_start_m is not None and route_start_m != previous_run.get("routeStartM", 0):
                     raise ValueError("Cannot change the route start when replaying")
@@ -133,7 +141,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             if branch and not exact_alternative:
                 first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
-            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
+            decision_input_schema = decision_input_schema or "road-and-brake-lamps"
+            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint, decision_input_schema=decision_input_schema)
             archived_exposure = initial_exposure(branch, start_frame) if exact_alternative else None
             replay_camera_sha = None
             policy.initial_alternative = initial_alternative
@@ -310,6 +319,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             routeStartM=state.get("routeStartM", 0),
                             policy=policy_name,
                             policyRevision=policy_revision,
+                            decisionInputSchema=decision_input_schema,
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
                             roadSurfaceModel=SURFACE_MODEL,
@@ -347,6 +357,8 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float)
     parser.add_argument("--episode-limit-seconds", type=int, default=4200,
                         help="Maximum simulated seconds since departure (default: 4200)")
+    parser.add_argument("--decision-input-schema", choices=["road", "road-and-brake-lamps"],
+                        help="Match the D1 input used in training. New recordings include brake lamp observations by default.")
     parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
     parser.add_argument("--seed", type=int, help="Traffic seed; inherited when replaying")
@@ -368,4 +380,5 @@ if __name__ == "__main__":
         args.seed,
         args.route_start_m,
         args.complete_episode,
+        args.decision_input_schema,
     )

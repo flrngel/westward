@@ -9,3 +9,7 @@ The camera montage, camera reconstruction, vehicle instruments, feasible paths a
 The frozen D1 answer representation, its original maneuver logits and features from the current road scene feed a small learned residual. It applies only to supported yield/advance menus. All other decisions retain the reference behavior. Candidate selection uses measured downstream progress, dangerous releases and agreement on previously verified decisions. A small physical drive and a complete, unassisted drive are still needed to assess the selected checkpoint.
 
 For a fresh corpus, run `fresh_preferences.py` to join the images and two physical replay passes. Then run `fit_short_preference.py` using the reference D1 head and reference decision corpus. Use `fit_archived_short.py` to train on previously encoded camera decisions after their new physical continuations have been replayed. Each script describes its arguments with `--help`.
+
+## Matching a checkpoint's camera input
+
+The commute recorder accepts `--decision-input-schema road` for checkpoints trained before rear brake lamp observations were added. This retains cameras, onboard reconstruction, vehicle instruments and static navigation. The operator can still inspect reconstructed lamps. The default for new runs, `road-and-brake-lamps`, adds lamp state to individual road users and explains that observation in the D1 prompt. The selected schema is recorded alongside the checkpoint hash and is inherited when resuming. A recorded comparison should state both.
