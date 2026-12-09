@@ -146,7 +146,8 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
     return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
   if(modelDrive){
-    let lastReference;
+    let lastReference, trainingCapture;
+    let captureId=0;
     let auditSignals=routeSignalCrossings(s);
     function step(command,clearance=null){
       const crossings=[];
@@ -172,12 +173,49 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
     return {
       observe,itinerary:onboardItinerary(trip.route,trip.start,net),
       // The standalone training recorder opts in. No policy observation or scored recorder can request a fork.
-      ...(trainingLaneTrials ? {async compareLane(side, approximateStation, reverse = false) {
+      ...(trainingLaneTrials ? {
+        async saveTrainingView() {
+          if(trainingCapture)throw Error('Release the previous training view first');
+          const {recorder}=await import('../../training/d1/physical_lanes/snapshot.mjs');
+          expose();
+          const op=recorder(s),models=new Map(g.models);
+          const phases=[g.egoMesh,...models.values()].map(mesh=>{
+            const m=mesh.userData.motion;
+            return {mesh,angle:m.angle,previousTime:m.previousTime,fall:m.fall,children:[...mesh.children]};
+          });
+          trainingCapture={id:++captureId,op,world:op.snap(),bus:structuredClone(samples),
+            motion:{...before},lastReference,generation:s.generation,models,phases,signalCenter:[...g.streetSignals.center]};
+          return captureId;
+        },
+        restoreTrainingView(id) {
+          const c=trainingCapture;
+          if(!c||id!==c.id||c.generation!==s.generation)throw Error('Unknown training view');
+          c.op.restore(c.world);Object.assign(before,c.motion);samples=structuredClone(c.bus);
+          lastReference=c.lastReference;auditSignals=routeSignalCrossings(s);
+          // Wheel and pedestrian animation accumulates relative to the last display time.
+          for(const [key,mesh] of g.models)if(c.models.get(key)!==mesh)g.scene.remove(mesh);
+          g.models=new Map(c.models);
+          for(const mesh of g.models.values())if(mesh.parent!==g.scene)g.scene.add(mesh);
+          for(const {mesh,angle,previousTime,fall,children} of c.phases){
+            const m=mesh.userData.motion;
+            if(m.fall!==fall){mesh.clear();mesh.add(...children);m.fall=fall;}
+            m.angle=angle;m.previousTime=previousTime;
+          }
+          if(g.streetSignals.center.some((q,i)=>q!==c.signalCenter[i])){
+            g.streetSignals.rebuild(Object.assign(Object.create(s),{ego:{...s.ego,x:c.signalCenter[0],z:c.signalCenter[1]}}));
+          }
+        },
+        releaseTrainingView(id) {
+          if(!trainingCapture||id!==trainingCapture.id)throw Error('Unknown training view');
+          trainingCapture=null;
+        },
+        async compareLane(side, approximateStation, reverse = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
         return compare(s, trip, net, side, approximateStation, reverse);
       }} : {}),
       // Reuse the renderer across independent, operator-side branch evaluations.
       resetTrial(options){
+        if(trainingCapture)throw Error('Release the training view before resetting');
         routeStartM=options.station;
         trip=startModelRoute(s,options.seed,routeStartM);
         s.setMode('agent');
