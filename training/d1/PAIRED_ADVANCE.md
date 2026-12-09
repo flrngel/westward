@@ -37,3 +37,13 @@ To reproduce, select the second corpus with `select_brake_advance.py "$CORPUS" "
 ```sh
 PYTHONPATH=. python training/d1/fit_paired_anchors.py "$CORPUS" "$RUN/paired" "$RUN/longer" "$PREVIOUS_CHECKPOINT" "$V6_FEATURES" "$WESTWARD_RECIPE" "$RUN/anchored"
 ```
+
+## Fitting both commitment lengths
+
+The mixed-horizon experiment includes every labeled example from the longer trial, as well as the shorter examples and original training decisions. It checks the pixels, question, options and onboard state before merging duplicate exposures. A failed forward trial at either duration supplies a hold label for that exposure. The optimizer sees each unique physical exposure once. The two validation reports separately measure short advances and the more difficult encounters. The model used as the reference must already have completed its own offline selection.
+
+```sh
+PYTHONPATH=. python training/d1/fit_mixed_horizons.py "$CORPUS" "$RUN/paired" "$RUN/longer" "$ANCHORED_CHECKPOINT" "$V6_FEATURES" "$WESTWARD_RECIPE" "$RUN/mixed"
+```
+
+A saved candidate is eligible for a short native drive only if its independent report passes. A complete commute from departure measures any change in travel time.

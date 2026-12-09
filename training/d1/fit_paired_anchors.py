@@ -10,25 +10,26 @@ from drivers.local_vision.maneuver_head import ManeuverAdapter
 from drivers.local_vision.maneuver_features import activations
 import argparse
 
-parser = argparse.ArgumentParser(description=__doc__)
-for name in (
-    "corpus",
-    "paired",
-    "longer",
-    "reference",
-    "anchors",
-    "westward",
-    "output",
-):
-    parser.add_argument(name, type=Path)
-args = parser.parse_args()
-out = args.output
-out.mkdir(exist_ok=True, parents=True)
-sys.path.insert(0, str(args.westward))
-from choice import features, records
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in (
+        "corpus",
+        "paired",
+        "longer",
+        "reference",
+        "anchors",
+        "westward",
+        "output",
+    ):
+        parser.add_argument(name, type=Path)
+    return parser.parse_args()
 
 
-def data():
+def data(args):
+    sys.path.insert(0, str(args.westward))
+    from choice import features, records
+
     labels = {
         (x["seed"], x["section"], x["frame"]): x
         for x in json.load(open(args.paired / "paired-labels.json"))
@@ -128,8 +129,10 @@ def changes(b, h, rows):
     return lost
 
 
-def run():
-    sets, old = data()
+def run(args):
+    out = args.output
+    out.mkdir(exist_ok=True, parents=True)
+    sets, old = data(args)
     base = ManeuverAdapter(args.reference)
     val = score(base, sets[17389])
     hist = []
@@ -180,4 +183,4 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    run(arguments())
