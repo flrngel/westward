@@ -434,6 +434,15 @@ class SensorPolicy:
                     " There is a slower vehicle in your lane. Consider an offered overtake while the adjacent "
                     "lane has more room. Defer if another road user conflicts with the maneuver."
                 )
+        if "pace_traffic" in allowed:
+            paced = allowed["pace_traffic"]
+            inputs["feasiblePaths"]["pace_traffic"]["predictedBrakingReserveM"] = paced["predictedBrakingReserveM"]
+            criteria["pace_traffic"] = "Continue with moving traffic at the checked speed. The path preserves braking room."
+            query["maneuver"]["instructions"] += (
+                " The camera observations over the past second predict an opening in front. "
+                "Choose the checked pacing trajectory if the traffic ahead is moving away. "
+                "Keep the lower speed or yield if a closer hazard is visible."
+            )
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
             merge = "change_" + side
@@ -450,9 +459,6 @@ class SensorPolicy:
                 for name, candidate in inputs["feasiblePaths"].items():
                     candidate["routeLane"] = "continues to destination" if name == merge else "ends ahead"
                 criteria[merge] = f"Merge {side} through the verified opening now, into the continuing travel lane."
-                if allowed[merge].get("mergeBehindTraffic"):
-                    inputs["road"]["merging"]["mergeBehindTrafficMph"] = round(allowed[merge]["targetMps"] / MPS_PER_MPH, 1)
-                    criteria[merge] += " Ease off the accelerator and enter behind the vehicle ahead."
                 if "proceed" in allowed:
                     criteria["proceed"] = "Stay in the ending lane and defer the required merge to a later gap."
                 query["maneuver"]["instructions"] = (

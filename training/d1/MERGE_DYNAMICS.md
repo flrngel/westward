@@ -9,3 +9,5 @@ python training/d1/fit_merge_dynamics.py "$CORPUS" "$RUN/merge-dynamics.json"
 ```
 
 On 1,860 three-second windows from independent traffic seed 29443, the mean endpoint error fell from 4.69 cm with the geometric bicycle to 0.50 cm. The 95th percentile fell from 20.95 cm to 1.27 cm. This measurement supplies recorded future rack and speed to both predictors to isolate vehicle response. A closed-loop drive measures the additional errors from predicted steering, speed and surrounding traffic.
+
+The full benchmark stopped at 335.2 m after returning to its ending lane. The simulator replay measured the tyre response accurately, but that improvement did not establish a better maneuver planner. The default planner therefore retains its previous completed-commute merge behavior.
