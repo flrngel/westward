@@ -425,6 +425,13 @@ class SensorPolicy:
                     "until there is space for your whole vehicle beyond it."
                 )
         for name, plan in allowed.items():
+            if plan.get("openThroughLane"):
+                inputs["feasiblePaths"][name]["throughLane"] = "clear right lane continues ahead"
+                criteria[name] = "Move into the open right through lane before reaching turning traffic."
+                query["maneuver"]["instructions"] += (
+                    " You are in the left lane of a multi-lane street. Prefer the right through lane "
+                    "for continuing straight when both front and rear gaps are clear. Stay if unsafe."
+                )
             if "slowerLeadM" in plan:
                 side = plan["indicator"]
                 inputs["feasiblePaths"][name]["overtake"] = dict(

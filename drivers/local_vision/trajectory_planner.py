@@ -865,6 +865,17 @@ class TrajectoryPlanner:
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
+        # A stopped left-turn queue is hard to leave once the car is
+        # bumper to bumper. Give D1 the right through lane while there is
+        # room, well upstream of the next signal and any necessary turn.
+        keep_through = (
+            room_to_change and not self.lane_side and self.change_from is None
+            and 6 < speed < 13 and 20 <= nav["limitMph"] <= 35
+            and now - self.lane_change_time > 18 and not (block or stop_required or occluded_sides)
+            and (line is None or line > 60) and (not upcoming or upcoming["distanceM"] > 240)
+            and (gap is None or gap > 2. * speed + 5)
+            and (route.lane_end_ahead(1) or 0) > 450
+        )
         # At the exit crossing of a signalized junction the receiving lane
         # can be the only paved way forward. Keep checking both tire tracks,
         # the rear gap and every swept actor for a walking-speed merge.
@@ -900,7 +911,7 @@ class TrajectoryPlanner:
                 # the same queue even with kilometres until the next turn.
                 sides = [0] if need_gap or close_to_turn or lane_end is not None else []
             else:
-                sides = [-1, 1] if need_gap and not close_to_turn else []
+                sides = [-1, 1] if need_gap and not close_to_turn else ([1] if keep_through else [])
             for side in sides:
                 shift = lane_offset(options, side, 22)
                 if shift is None or abs(path_axes(lane, 0)[0] + shift) < 1.1:
@@ -911,6 +922,10 @@ class TrajectoryPlanner:
                 if side and (lane_offset(options, side, 30) is None
                              or (route.lane_end_ahead(side) or 0) < max(200., 18*speed)):
                     continue
+                if keep_through and side == 1 and not need_gap:
+                    if any(-max(14., 1.6*speed) < a["at"][1] < max(40., speed*4)
+                           and abs(a["at"][0] - path_axes(lane, a["at"][1])[0] - shift) < 2.4 for a in actors):
+                        continue
                 if side and speed > 2:
                     # The rear car needs reaction room if a merge slows
                     # us down. Use a speed-dependent gap before committing.
@@ -1266,6 +1281,7 @@ class TrajectoryPlanner:
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
+                    **({"openThroughLane": True} if keep_through and not need_gap and name == "change_right" else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
