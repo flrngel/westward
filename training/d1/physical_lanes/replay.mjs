@@ -1,3 +1,4 @@
+import {continuation} from './continuation.mjs';
 import {decisionTrial} from './decision_trial.mjs';
 // Audit the archival physical scene before adding any detached training-only labels.
 import {writeFileSync,readFileSync,createReadStream,createWriteStream,renameSync,mkdirSync,existsSync} from 'node:fs';import {createInterface} from 'node:readline';import {resolve} from 'node:path';import {gunzipSync} from 'node:zlib';
@@ -44,7 +45,15 @@ for(const [index,seg]of manifest.segments.entries()){
     if(speedProfile && (job.steering.length!==10 || job.steering.some(v=>!Number.isFinite(v)||Math.abs(v)>1) || !Number.isFinite(job.target) || !Number.isFinite(job.nominal)))throw Error('Invalid speed trial');
     const keep=pairedDecision?decisionTrial(sim,rr,job,false,mod34):speedProfile?speedTrial(sim,job,false,mod34):trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
     const shift=pairedDecision?decisionTrial(sim,rr,job,true,mod34):speedProfile?speedTrial(sim,job,true,mod34):trial(sim,rr,job.station,job.side,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial changing state changed');
-    e=sim.ego;const {exposureSHA256: expected, ...sourceJob}=job;const report={job:sourceJob,frame:sim.frame,exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,keep,shift};
+    const {exposureSHA256: expected, ...sourceJob}=job;const report={job:sourceJob,frame:sim.frame,exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,keep,shift};
+    if(job.followFor24Seconds){
+      report.follow=[];
+      for(const go of [false,true]){
+        report.follow.push(continuation(sim,rr,job,go,mod34));
+        fork.restore(base);if(fp()!==same)throw Error('Traffic changed across the continuing trial');
+      }
+    }
+    e=sim.ego;
     writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify(report));console.log('actual branches',seed,index,job.frame,keep.progress??keep.invalid,shift.progress??shift.invalid);
    }
    samples=[];sim.command(row.command);while(sim.frame<row.operator.frame&&!sim.disabled&&!sim.arrived){sim.step(1/60);samples.push(vehicleSample(e,before,1/60));}

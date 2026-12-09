@@ -14,14 +14,17 @@ import {vehicleProfiles} from '../../../src/vehicle-contact.js';
 import {vehicleSample} from '../../../src/vehicle-sensors.js';
 import {recorder} from './snapshot.mjs';
 import {road} from './reference_follower.mjs';
+import {continuation} from './continuation.mjs';
 import {decisionTrial} from './decision_trial.mjs';
+const continuing=process.argv.includes('--continuations');
 const root=resolve(process.argv[2]),json=f=>JSON.parse(readFileSync(f)),records=f=>readFileSync(f,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
 const data=f=>JSON.parse(gunzipSync(readFileSync('public/data/'+f+'.json.gz')));
 const d=data('portland'),n=new Network(d),walk=new WalkingNetwork(d,data('crossings'),n);
 const elev=terrainElevation(d.terrain),height=createRoadHeights(d.roads,elev);
 for(const dir of readdirSync(root).sort()){
- const folder=join(root,dir),rfile=join(folder,'receipt.json'),ofile=join(folder,'paired.jsonl');
- if(!existsSync(rfile)||existsSync(ofile))continue;
+ const folder=join(root,dir),rfile=join(folder,'receipt.json'),ofile=join(folder,continuing?'continued.jsonl':'paired.jsonl');
+ if(!existsSync(rfile))continue;
+ if(existsSync(ofile) && records(ofile).every(row=>continuing ? row.follow : row[4] && row[6] && row[11]))continue;
  const r=json(rfile);
  if(![11003,13901,18211,22307,26513,30703,35419,39047].includes(r.seed)||r.density!=='moderate'||r.source!=='camera exploration policy')throw Error('Unexpected source');
  const s=new Simulation(d,{elevation:elev,roadElevation:height},n,walk,{ephemeral:true});s.density=r.density;
@@ -38,7 +41,13 @@ for(const dir of readdirSync(root).sort()){
        if(!g||g.length!==ref.length||ref.some((a,i)=>a.actorId!==g[i][0]||a.kind!==g[i][1]||Math.hypot(a.center[0]-g[i][2],a.center[1]-g[i][3])>1e-5||Math.abs(a.axisDeg-g[i][4])>1e-5))throw Error('Traffic mismatch '+dir+'/'+s.frame);
        const saved=fork.snap(),signature=fp();
        const row={frame:s.frame,pixels:j.pixels,exposureSHA256:j.exposureSHA256};
-       for(const holdTicks of [6,11]){
+       if(continuing){
+          row.follow=[];
+          for(const go of [false,true]){
+             row.follow.push(continuation(s,rr,j,go,{vehicleProfiles,referenceGeometry,routeSignalCrossings}));
+             fork.restore(saved);if(fp()!==signature)throw Error('State changed across continuing branches');
+          }
+       }else for(const holdTicks of [4,6,11]){
           const result=[];
           for(const go of [false,true]){
              result.push(decisionTrial(s,rr,{...j,holdTicks},go,{vehicleProfiles,routeSignalCrossings}));

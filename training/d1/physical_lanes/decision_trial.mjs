@@ -2,8 +2,8 @@
 export function decisionTrial(sim,road,j,boost,{vehicleProfiles,routeSignalCrossings}){
  if(!j.preview?.length||!(j.target>=0)||j.preview.some(p=>p.length!==2||!p.every(Number.isFinite)))throw Error('Invalid decision preview');
  const e=sim.ego,frame=sim.frame,odo=e.odometer,start=sim.safety.current.counts.contacts, ox=e.x,oz=e.z,oh=e.yaw,idx=road.index(j.station),clip=(x,a,b)=>Math.max(a,Math.min(b,x));
- const audit=routeSignalCrossings(sim);let events=[],off=0,minimum=120,drift=0,minPerson=120,peak=0,earlyProgress=0;const hold=j.holdTicks??6;if(![6,11].includes(hold))throw Error('Unexpected commitment length');let k=0;
- for(let tick=0;tick<hold+16;tick++){
+ const audit=routeSignalCrossings(sim);let events=[],off=0,minimum=120,drift=0,minPerson=120,peak=0,earlyProgress=0;const hold=j.holdTicks??6,terminal=j.terminalTicks??16;if(![0,16].includes(terminal)||![4,6,11].includes(hold))throw Error('Unexpected commitment length');let k=0;
+ for(let tick=0;tick<hold+terminal;tick++){
   const v=e.speed,x=(e.z-oz)*Math.sin(oh)-(e.x-ox)*Math.cos(oh),z=(e.x-ox)*Math.sin(oh)+(e.z-oz)*Math.cos(oh),h=oh-e.yaw;
   const look=clip(4.2+.52*Math.abs(v),4.5,13),s=z+look*Math.cos(h),a=j.preview,w=a.findIndex(pt=>pt[1]>=s);
   let targetX=w<0?a.at(-1)[0]:w===0?a[0][0]:a[w-1][0]+(s-a[w-1][1])*(a[w][0]-a[w-1][0])/(a[w][1]-a[w-1][1]);

@@ -9,9 +9,22 @@ from mlx_vlm.models.d1_lfm3_vl.d1 import SystemOne
 from mlx_vlm.models.d1_lfm3_vl.prompt import Choice
 
 from .drive import MODEL, REVISION
+from .short_preference import (
+    FILE as SHORT_FILE,
+    ShortPreference,
+    applies as short_applies,
+)
 from .maneuver_features import (
-    LANE_SCHEMA, LEGACY_SCHEMA, RESTART, SCHEMA, WEIGHTS, activations, legacy_representation,
-    lane_representation as v5_representation, representation as lane_representation, restart_representation,
+    LANE_SCHEMA,
+    LEGACY_SCHEMA,
+    RESTART,
+    SCHEMA,
+    WEIGHTS,
+    activations,
+    legacy_representation,
+    lane_representation as v5_representation,
+    representation as lane_representation,
+    restart_representation,
 )
 
 # Existing training recipes continue to produce V1 checkpoints.
@@ -26,9 +39,16 @@ def save_head(path, heads, restart=None, *, lane=False):
     if restart is not None:
         arrays["restart.centers"] = mx.array(restart[0], dtype=mx.float32)
         arrays["restart.weights"] = mx.array(restart[1], dtype=mx.float32)
-    mx.save_safetensors(str(path / WEIGHTS), arrays, metadata={
-        "schema": SCHEMA if lane else LEGACY_SCHEMA, "model": MODEL, "revision": REVISION, "choices": json.dumps(list(heads))
-    })
+    mx.save_safetensors(
+        str(path / WEIGHTS),
+        arrays,
+        metadata={
+            "schema": SCHEMA if lane else LEGACY_SCHEMA,
+            "model": MODEL,
+            "revision": REVISION,
+            "choices": json.dumps(list(heads)),
+        },
+    )
 
 
 class ManeuverAdapter:
@@ -36,34 +56,62 @@ class ManeuverAdapter:
 
     def __init__(self, path):
         tensors, meta = mx.load(str(path / WEIGHTS), return_metadata=True)
-        if meta["schema"] not in (LEGACY_SCHEMA, LANE_SCHEMA, SCHEMA) or (meta["model"], meta["revision"]) != (MODEL, REVISION):
+        if meta["schema"] not in (LEGACY_SCHEMA, LANE_SCHEMA, SCHEMA) or (
+            meta["model"],
+            meta["revision"],
+        ) != (MODEL, REVISION):
             raise ValueError("Incompatible maneuver head or base revision")
-        self.encode = {SCHEMA: lane_representation, LANE_SCHEMA: v5_representation,
-                       LEGACY_SCHEMA: legacy_representation}[meta["schema"]]
+        self.encode = {
+            SCHEMA: lane_representation,
+            LANE_SCHEMA: v5_representation,
+            LEGACY_SCHEMA: legacy_representation,
+        }[meta["schema"]]
+        self.short = ShortPreference(path) if (path / SHORT_FILE).is_file() else None
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:
-            centers, weights = (np.array(tensors["restart." + key]) for key in ("centers", "weights"))
-            if (centers.ndim != 2 or weights.shape != (len(centers), len(RESTART))
-                    or not np.isfinite(centers).all() or not np.isfinite(weights).all()):
+            centers, weights = (
+                np.array(tensors["restart." + key]) for key in ("centers", "weights")
+            )
+            if (
+                centers.ndim != 2
+                or weights.shape != (len(centers), len(RESTART))
+                or not np.isfinite(centers).all()
+                or not np.isfinite(weights).all()
+            ):
                 raise ValueError("Invalid restart classifier")
             self.restart = centers, weights
         for i, names in enumerate(json.loads(meta["choices"])):
             centers = np.array(tensors[f"centers.{i}"])
             weights = np.array(tensors[f"weights.{i}"])
-            if (centers.ndim != 2 or weights.shape != (len(centers), len(names))
-                    or not np.isfinite(centers).all() or not np.isfinite(weights).all()):
+            if (
+                centers.ndim != 2
+                or weights.shape != (len(centers), len(names))
+                or not np.isfinite(centers).all()
+                or not np.isfinite(weights).all()
+            ):
                 raise ValueError("Invalid maneuver classifier")
             self.heads[tuple(names)] = centers, weights
 
+    def uses(self, names):
+        return names in self.heads or (self.short is not None and short_applies(names))
+
     def predict(self, names, hidden, state, prior):
+        prob = self.reference(names, hidden, state, prior)
+        return self.short.predict(names, hidden, state, prob) if self.short else prob
+
+    def reference(self, names, hidden, state, prior):
         if names not in self.heads:
             return prior
         centers, weights = self.heads[names]
         encode = self.encode
-        if (self.restart is not None and names == RESTART
-                and state["road"]["occludedSides"] and state["road"]["forwardStripSurface"]
-                and abs(state["vehicle"]["speedMph"]) < 1.5):
+        if (
+            self.restart is not None
+            and names == RESTART
+            and state["road"]["occludedSides"]
+            and state["road"]["forwardStripSurface"]
+            and abs(state["vehicle"]["speedMph"]) < 1.5
+        ):
             centers, weights = self.restart
             encode = restart_representation
         residual = activations(encode(hidden, state), centers) @ weights
@@ -89,7 +137,7 @@ class ManeuverEngine(SystemOne):
             if not isinstance(question, Choice) or question.multiple:
                 continue
             names = tuple(question.criteria)
-            if names in self.adapter.heads:
+            if self.adapter.uses(names):
                 (slot,) = slots
                 probabilities[i] = self.adapter.predict(
                     names, np.array(hidden[slot]), self.driving_state, probabilities[i]
