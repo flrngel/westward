@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from collect_commitment_returns import HORIZON, SPLITS
+from collect_commitment_returns import HORIZON, SPLITS, TURN_SPLITS, near_left_turn
 from PIL import Image
 
 
@@ -96,7 +96,9 @@ def build(corpus, out):
         if receipt["checks"] != len(receipt["cases"]) or "excludedEnd" not in receipt:
             raise ValueError("Missing final camera restoration check")
         seed = receipt["seed"]
-        part = next((s for s, seeds in SPLITS.items() if seed in seeds), None)
+        curriculum = receipt.get("curriculum", "mixed")
+        partitions = {"mixed": SPLITS, "left-turns": TURN_SPLITS}[curriculum]
+        part = next((s for s, seeds in partitions.items() if seed in seeds), None)
         if part is None or seed == 61583:
             raise ValueError("Unexpected source seed")
         for k in receipt["cases"]:
@@ -108,6 +110,8 @@ def build(corpus, out):
                 x["frame"],
             ) != (seed, receipt["section"], k * 12):
                 raise ValueError("Wrong or excluded source")
+            if curriculum == "left-turns" and not near_left_turn(x["state"]):
+                raise ValueError("Camera choice does not approach a left turn")
             key = (seed, x["section"], x["frame"])
             if key in seen:
                 raise ValueError("Duplicate choice")

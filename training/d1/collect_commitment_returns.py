@@ -14,13 +14,38 @@ from collect_fresh_choices import ACTIONS, CollectionPolicy, stations
 from playwright.sync_api import sync_playwright
 
 from drivers.local_vision.memory_pressure import footprint, require_headroom
+from drivers.local_vision.sensor_harness import RouteEstimate
 
 SPLITS = {
     "train": (17011, 19913, 23203, 26003),
     "validation": (28607, 31469),
     "test": (34403, 37813),
 }
+TURN_SPLITS = {
+    "train": (77213, 79133, 81019, 83009),
+    "validation": (85009, 87011),
+    "test": (89017, 91009),
+}
 HORIZON = 50
+
+
+def turn_sites(itinerary):
+    # The normal in-car navigation computes these from the pre-trip route.
+    # A shallow left bend supplies comparisons with a full intersection turn.
+    return [
+        float(s)
+        for s, angle, _ in sorted(RouteEstimate(itinerary).turns, key=lambda x: x[1])
+        if angle < -20 and s > 80
+    ]
+
+
+def near_left_turn(state):
+    turn = state["navigation"]["nextTurn"] or {}
+    return (
+        turn.get("direction") == "left"
+        and 1 <= turn["distanceM"] <= 32
+        and state["road"]["signalForOurApproach"] not in ("red", "amber")
+    )
 
 
 class Continuation:
@@ -145,7 +170,7 @@ def measure(page, start, source, arm, jpeg, bus, physical, origin, limit=HORIZON
     }, policy.model.image
 
 
-def episode(page, out, seed, section, site, max_cases, seconds):
+def episode(page, out, seed, section, site, max_cases, seconds, curriculum="mixed"):
     dst = out / f"{seed}-{section:02}"
     dst.mkdir(exist_ok=True)
     if (dst / "episode.json").exists():
@@ -161,6 +186,7 @@ def episode(page, out, seed, section, site, max_cases, seconds):
     cases = []
     excluded = None
     tape = []
+    approached_turn = False
     for k in range(seconds * 5):
         if k % 20 == 0:
             require_headroom()
@@ -171,8 +197,15 @@ def episode(page, out, seed, section, site, max_cases, seconds):
         before = copy_driver(policy) if candidate else None
         cmd, _, _, r = policy.decide(jpeg, bus)
         menu = list(r["modelInput"]["feasiblePaths"])
+        if curriculum == "left-turns":
+            turn = r["modelInput"]["navigation"]["nextTurn"] or {}
+            at_turn = turn.get("direction") == "left" and turn["distanceM"] < 52
+            if approached_turn and not at_turn:
+                break
+            approached_turn |= at_turn
         if (
             candidate
+            and (curriculum != "left-turns" or near_left_turn(r["modelInput"]))
             and r["decisionInterval"]["modelCalled"]
             and len(menu) == 2
             and menu[0] == "yield"
@@ -271,6 +304,7 @@ def episode(page, out, seed, section, site, max_cases, seconds):
                 "excludedEnd": excluded,
                 "cases": cases,
                 "origin": "onboard camera exploration",
+                "curriculum": curriculum,
                 "branchPolicy": "fixed first choice then shared reactive camera policy",
                 "horizonTicks": HORIZON,
             }
@@ -279,7 +313,7 @@ def episode(page, out, seed, section, site, max_cases, seconds):
     print(seed, section, cases, round(wheel, 1), flush=True)
 
 
-def run(url, out, limit, max_cases, seconds, site_count):
+def run(url, out, limit, max_cases, seconds, site_count, curriculum):
     cv2.setNumThreads(1)
     out.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
@@ -296,8 +330,13 @@ def run(url, out, limit, max_cases, seconds, site_count):
             itinerary = page.evaluate("""async()=>{const {run}=await import('/scripts/nike-commute/film.js');
             window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed:17011});
             return rec.itinerary;}""")
-            sites = stations(itinerary)
-            for seeds in SPLITS.values():
+            sites = (
+                turn_sites(itinerary)
+                if curriculum == "left-turns"
+                else stations(itinerary)
+            )
+            split = TURN_SPLITS if curriculum == "left-turns" else SPLITS
+            for seeds in split.values():
                 for seed in seeds:
                     for i, site in enumerate(sites[:site_count]):
                         if limit is not None and limit <= 0:
@@ -308,9 +347,20 @@ def run(url, out, limit, max_cases, seconds, site_count):
                             out,
                             seed,
                             i,
-                            max(0, site - (38 if i % 2 == 0 else 22)),
+                            max(
+                                0,
+                                site
+                                - (
+                                    48
+                                    if curriculum == "left-turns"
+                                    else 38
+                                    if i % 2 == 0
+                                    else 22
+                                ),
+                            ),
                             max_cases,
                             seconds,
+                            curriculum,
                         )
                         if limit is not None:
                             limit -= 1
@@ -326,5 +376,6 @@ if __name__ == "__main__":
     p.add_argument("--max-cases", type=int, default=4)
     p.add_argument("--seconds", type=int, default=30)
     p.add_argument("--sites", type=int, default=7)
+    p.add_argument("--curriculum", choices=("mixed", "left-turns"), default="mixed")
     a = p.parse_args()
-    run(a.url, a.output, a.limit, a.max_cases, a.seconds, a.sites)
+    run(a.url, a.output, a.limit, a.max_cases, a.seconds, a.sites, a.curriculum)
