@@ -206,7 +206,7 @@ export function createCity(scene,data) {
     }
     active.delete(key);
   }
-  let prev='',queue=[],qualityNow='studio';
+  let prev='',queue=[],qualityNow='studio',tileOrigin=null;
   function update(x,z,quality='studio',gaps=[]) {
     if(ctx.gaps!==gaps){
       const old=ctx.gaps||[];ctx.gaps=gaps;
@@ -219,7 +219,7 @@ export function createCity(scene,data) {
     const ci=Math.floor(x/(TILE/2)),cj=Math.floor(z/(TILE/2)),state=keyOf(ci,cj)+quality;
     if(state!==prev){
       const first=prev==='';
-      prev=state;qualityNow=quality;
+      prev=state;qualityNow=quality;tileOrigin={x,z,quality};
       surface.setDetail(quality==='studio'?1:.17);
       imagery.setStudio(quality==='studio',x,z);
       const fullRadius=quality==='studio'?395:260,viewRadius=quality==='studio'?1000:690;
@@ -252,6 +252,16 @@ export function createCity(scene,data) {
     }
     return queue.length;
   }
+  // Selection uses distance from the first position in a half-tile cell. A
+  // branch can re-enter that cell from a different position and select more
+  // detailed buildings or trees even though the restored vehicle pose matches.
+  function captureTileOrigin(){return tileOrigin?{...tileOrigin}:null;}
+  function restoreTileOrigin(saved,gaps){
+    if(!saved)return;
+    if(tileOrigin?.x===saved.x&&tileOrigin?.z===saved.z&&tileOrigin?.quality===saved.quality)return;
+    prev='';
+    while(update(saved.x,saved.z,saved.quality,gaps)){}
+  }
   function treeContact(previous,next){
     const {x,z}=next,y=previous?.y??next.y;
     for(let i=Math.floor((x-3)/TILE);i<=Math.floor((x+3)/TILE);i++)for(let j=Math.floor((z-3)/TILE);j<=Math.floor((z+3)/TILE);j++){
@@ -269,5 +279,5 @@ export function createCity(scene,data) {
     for(const key of active.keys())drop(key);
     scene.remove(group);terrain.dispose();landmarks.dispose();surface.dispose();imagery.dispose();tree.dispose();tall?.geometry.dispose();
   }
-  return {update,treeContact,elevation:terrain.elevation,roadElevation:roadHeight,dispose};
+  return {update,captureTileOrigin,restoreTileOrigin,treeContact,elevation:terrain.elevation,roadElevation:roadHeight,dispose};
 }

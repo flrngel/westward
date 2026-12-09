@@ -184,7 +184,7 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
             return {mesh,angle:m.angle,previousTime:m.previousTime,fall:m.fall,children:[...mesh.children]};
           });
           trainingCapture={id:++captureId,op,world:op.snap(),bus:structuredClone(samples),
-            motion:{...before},lastReference,generation:s.generation,models,phases,signalCenter:[...g.streetSignals.center]};
+            motion:{...before},lastReference,generation:s.generation,models,phases,tileOrigin:g.city.captureTileOrigin(),signalCenter:[...g.streetSignals.center]};
           return captureId;
         },
         restoreTrainingView(id) {
@@ -192,6 +192,7 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           if(!c||id!==c.id||c.generation!==s.generation)throw Error('Unknown training view');
           c.op.restore(c.world);Object.assign(before,c.motion);samples=structuredClone(c.bus);
           lastReference=c.lastReference;auditSignals=routeSignalCrossings(s);
+          g.city.restoreTileOrigin(c.tileOrigin,s.railGaps);
           // Wheel and pedestrian animation accumulates relative to the last display time.
           for(const [key,mesh] of g.models)if(c.models.get(key)!==mesh)g.scene.remove(mesh);
           g.models=new Map(c.models);
