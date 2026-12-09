@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=1.26,<3", "scipy>=1.12,<2", "opencv-python-headless>=4.8,<5"]
+# dependencies = ["numpy>=1.26,<3", "scipy>=1.12,<2", "opencv-python-headless==4.14.0.94"]
 # ///
 """Score the recorded camera estimate against simultaneous, evaluator-only simulator snapshots."""
 
