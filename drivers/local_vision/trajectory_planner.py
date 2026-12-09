@@ -5,7 +5,6 @@ import math
 import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
-from .lane_depth import bounded_range
 from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
@@ -521,7 +520,7 @@ class TrajectoryPlanner:
         return dict(rightM=round(anchor["rightM"] * scale, 2), views=anchor["views"],
                     travelSincePaintM=round(distance, 2), ageS=round(now - anchor["time"], 2))
 
-    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, cameras=None):
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
@@ -664,14 +663,6 @@ class TrajectoryPlanner:
                     break
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
-        # Range extension is a planning estimate only. Original near-body,
-        # queue and actual pedal emergency checks remain active.
-        visual_range=None
-        if not (queue_hold or block or crossing or occluded_sides or stop_line is not None or
-                light['associated'] or self.change_from is not None or self.lane_side or turn_lane):
-            visual_range=bounded_range(cameras, travel_lane, vehicle, vision, actors, vectors.get('cameraSurfaceBands', []))
-        if visual_range:
-            gap=visual_range['planningGapM']
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
         # A first exposure has no range rate. Start slowing while the
         # second view arrives if a complete stop behind a *stationary*
@@ -1282,7 +1273,6 @@ class TrajectoryPlanner:
             blockedForS=round(wait, 1),
             checkedPassageS=round(passage_time, 1),
             rearRoadSupport=round(float(rear_road), 2),
-            **({"windshieldRangeCheck":visual_range} if visual_range else {}),
             conflicts=conflicts,
             plans=proposals,
         )

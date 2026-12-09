@@ -135,7 +135,6 @@ class SensorPolicy:
             self.harness.time,
             self.queue_hold,
             self.harness.vectors,
-            self.harness.cameras,
         )
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
@@ -216,8 +215,6 @@ class SensorPolicy:
                 for name, p in allowed.items()
             },
         }
-        if "windshieldRangeCheck" in scene:
-            inputs["road"]["windshieldRangeCheck"] = scene["windshieldRangeCheck"]
         # D1 accepts a single image with all camera tiles and an orthographic
         # reconstruction. The reconstruction contains no operator pixels.
         with Image.open(io.BytesIO(jpeg)) as sheet:

@@ -16,3 +16,5 @@ python training/d1/fit_lane_depth.py "$RUN/depth" "$RUN/weights"
 ```
 
 The committed weights are separate from the D1 maneuver head. The training-time evaluator is never imported by the runtime driver.
+
+The optional depth extension was removed from the default planner after the full fixed-seed drive stalled at a lane taper at 3,315.4 m and 1,009 simulated seconds. The calibration and fitting code remain available for offline study. The original measured camera range again governs the standard driver.
