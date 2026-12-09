@@ -116,6 +116,27 @@
       "offRoadSeconds": 0.0,
       "metObjective": false,
       "runtimeCommit": "82eb122bf891c99b9bdf7cf980b4a4bfd7c5db80"
+    },
+    {
+      "round": 65,
+      "simulator": "0.13.201",
+      "head": "short-45-15-100",
+      "checkpointDigest": "07fe3f0fcd67fa6b69f481f06efb16a0b1ed71920b26ea62b4610b5a35cf13c4",
+      "gateSHA256": "a6478b699b6e7b76f6cbde977965e65c920fac81cbb43ee1df22ece231e2b0ac",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 7140.631,
+      "remainingM": 7313.342,
+      "belowOneMphSeconds": 453.2,
+      "modelCalls": 3605,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false
     }
   ]
 }
