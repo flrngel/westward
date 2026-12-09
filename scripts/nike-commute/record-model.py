@@ -26,7 +26,7 @@ from perception_state import save as save_perception
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None):
+           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None, complete_episode=False):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if initial_alternative and history:
@@ -268,7 +268,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         reason = "Contact with a pedestrian or cyclist"
                     elif state["collisions"]:
                         reason = "Contact with a vehicle or solid obstacle"
-                    elif state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
+                    elif (not complete_episode and state["simSeconds"] - recent[0][0] >= 90
+                          and state["odometerM"] - recent[0][1] < 2):
                         reason = "Less than 2 m traveled in 90 seconds"
                     elif state["simSeconds"] >= episode_limit_seconds:
                         reason = "episode time limit"
@@ -323,6 +324,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             initialAlternative=initial_alternative,
                             playbackSpeed=playback,
                             episodeLimitSeconds=episode_limit_seconds,
+                            stopOnStall=not complete_episode,
                             reason=reason,
                             paused=bool(host_stop and reason == host_stop),
                             final=state,
@@ -349,6 +351,8 @@ if __name__ == "__main__":
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
     parser.add_argument("--seed", type=int, help="Traffic seed; inherited when replaying")
     parser.add_argument("--route-start-m", type=float, help="Start a fresh section on the original route")
+    parser.add_argument("--complete-episode", action="store_true",
+                        help="Allow stopped traffic to resume until the episode deadline. Safety failures still end the drive.")
     args = parser.parse_args()
     record(
         args.output,
@@ -363,4 +367,5 @@ if __name__ == "__main__":
         args.initial_alternative,
         args.seed,
         args.route_start_m,
+        args.complete_episode,
     )
