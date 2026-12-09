@@ -100,6 +100,17 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
+def recorder_command():
+    script = str(Path(__file__).with_name("record-model.py"))
+    uv = ["uv","run","--exact","--python","3.12"]
+    probe = subprocess.run([*uv,script,"--camera-runtime"],capture_output=True,text=True)
+    if probe.returncode:
+        # An older environment can contain both wheels. Removing the extra wheel
+        # may also remove the native file owned by the retained distribution.
+        subprocess.run([*uv,"--reinstall-package","opencv-python-headless",script,"--camera-runtime"],check=True)
+    return [*uv,script]
+
+
 def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None, complete_episode=False, decision_input_schema=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
@@ -135,6 +146,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         work.mkdir()
         marker.write_text(json.dumps(session))
     parts = [source] if source else []
+    runner = recorder_command()
     prefix_length = len(parts)
     # Completed segments survive even a supervisor restart.
     for receipt in sorted(work.glob("part-*.result.json")):
@@ -161,11 +173,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         flag = work / "release-memory"
         flag.unlink(missing_ok=True)
         cmd = [
-            "uv",
-            "run",
-            "--python",
-            "3.12",
-            str(Path(__file__).with_name("record-model.py")),
+            *runner,
             str(part),
             "--url",
             url,
