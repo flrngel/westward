@@ -172,9 +172,9 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
     return {
       observe,itinerary:onboardItinerary(trip.route,trip.start,net),
       // The standalone training recorder opts in. No policy observation or scored recorder can request a fork.
-      ...(trainingLaneTrials ? {async compareLane(side, approximateStation) {
+      ...(trainingLaneTrials ? {async compareLane(side, approximateStation, reverse = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
-        return compare(s, trip, net, side, approximateStation);
+        return compare(s, trip, net, side, approximateStation, reverse);
       }} : {}),
       // Reuse the renderer across independent, operator-side branch evaluations.
       resetTrial(options){

@@ -15,9 +15,16 @@ export function recorder(sim){
   else for(const k of Object.keys(obj))x[k]=copyTree(obj[k],seen);return x;
  }
  function marks(){return [...sim.activeMarks].map(m=>[m,m.occupied,m.waiting])}
- function snap(){const dyn=Object.fromEntries(Object.entries(sim).filter(([k])=>!exempt.has(k)));return {dyn:copyTree(dyn),marks:marks()}}
+ // The network is shared, but an off-route branch can replace route choices.
+ // Preserve the bindings from this instant even when the simulator replans.
+ function snap(){
+  const dyn=Object.fromEntries(Object.entries(sim).filter(([k])=>!exempt.has(k)));
+  return {dyn:copyTree(dyn),marks:marks(),refs:Object.fromEntries([...exempt].map(k=>[k,sim[k]])),
+    remainingM:sim.remaining(),remainingSeconds:sim.remainingSeconds()};
+ }
  function restore(s){for(const m of sim.activeMarks){m.occupied=0;m.waiting=0}for(const [m,a,b]of s.marks){m.occupied=a;m.waiting=b}
-  const x=copyTree(s.dyn);for(const k of Object.keys(sim))if(!exempt.has(k)&&!(k in x))delete sim[k];Object.assign(sim,x);
+  const x=copyTree(s.dyn);for(const k of Object.keys(sim))if(!exempt.has(k)&&!(k in x))delete sim[k];Object.assign(sim,s.refs,x);
+  if(sim.remaining()!==s.remainingM||sim.remainingSeconds()!==s.remainingSeconds)throw Error('Training fork changed route progress');
   // A cache for the road tile last examined by the previous branch is secondary.
   sim.surfaces.localKey=null;
  }
