@@ -188,6 +188,35 @@
         "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
       },
       "matchedIndependentSensorControlTicks": 450
+    },
+    {
+      "round": 92,
+      "simulator": "0.13.203",
+      "runtimeCommit": "61b41fa8d8e473cd24b0fc42d744851e48b121d3",
+      "head": "short-45-15-100",
+      "checkpointDigest": "07fe3f0fcd67fa6b69f481f06efb16a0b1ed71920b26ea62b4610b5a35cf13c4",
+      "gateSHA256": "cdcb05ac602f6a4ac960f167b060bfb25534806d92419ea7ffd4ac2736ee6e3f",
+      "arrived": false,
+      "seconds": 262.6,
+      "odometerM": 1009.925,
+      "remainingM": 13440.72,
+      "belowOneMphSeconds": 96.2,
+      "modelCalls": 480,
+      "safety": {
+        "collisions": 1,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "cameraRuntime": {
+        "distribution": "opencv-python-headless",
+        "version": "4.14.0.94",
+        "loadedVersion": "4.14.0",
+        "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+      },
+      "matchedIndependentSensorControlTicks": 120
     }
   ]
 }
