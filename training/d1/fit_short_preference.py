@@ -74,6 +74,7 @@ def matrix(rr, hm, basis):
 def grade(base, head, rr):
     hits = unsafe = incident = advanced = 0
     gross = 0.0
+    raw_progress = 0.0
     local = 0.0
     old_losses = 0
     by_episode = {}
@@ -97,8 +98,12 @@ def grade(base, head, rr):
             val = y.get("continuedGainM")
             if val is not None:
                 c = float(np.clip(val, -20, 20))
-                gross += c
-                by_episode[seed, sec] = by_episode.get((seed, sec), 0) + c
+                raw_progress += c
+                # A later gain cannot reward an action that already hit something or
+                # violated the measured clearance during its mandatory braking fallback.
+                if y["reason"] not in ("incident", "continuation incident", "clearance"):
+                    gross += c
+                    by_episode[seed, sec] = by_episode.get((seed, sec), 0) + c
             if y["label"] != "yield":
                 local += min(5.0, y.get("shortAdvanceM", 0.0))
     return dict(
@@ -108,6 +113,7 @@ def grade(base, head, rr):
         incidentRelease=incident,
         advanced=advanced,
         clippedContinuationMeters=round(gross, 3),
+        rawClippedContinuationMeters=round(raw_progress, 3),
         shortMeters=round(local, 3),
         referenceLosses=old_losses,
     )
@@ -257,6 +263,7 @@ def run(sets, anchors, reference, out):
                 if best is None or rank > best[0]:
                     best = rank, p
     res = dict(
+        schema="westward.short-preference-score.v2",
         training=len(prep),
         anchors=len(ap),
         referenceValidation=val,
