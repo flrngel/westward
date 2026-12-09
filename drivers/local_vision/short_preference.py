@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .commitment_outcomes import CommitmentOutcomes, FILE as OUTCOME_FILE
+
 FILE = "short-preference.safetensors"
 SCHEMA = "westward.d1-short-preference.v1"
 ACTIONS = (
@@ -154,6 +156,7 @@ class ShortPreference:
             raise ValueError(
                 "Short preference and D1 reference checkpoint do not match"
             )
+        self.outcomes = CommitmentOutcomes(path, path / FILE) if (path / OUTCOME_FILE).is_file() else None
         self.data = {k: np.asarray(v, dtype="f4") for k, v in raw.items()}
         if not all(np.isfinite(v).all() for v in self.data.values()):
             raise ValueError("Nonfinite preference head")
@@ -166,10 +169,11 @@ class ShortPreference:
         v = v / max(1e-8, np.linalg.norm(v))
         proj = (v - m["hiddenMean"]) @ m["basis"]
         lp = math.log(max(1e-8, prior[1]) / max(1e-8, prior[0]))
-        x = np.r_[proj, physical(names, state), np.clip(lp, -9, 9)]
-        x = np.clip((x - m["mean"]) / m["scale"], -4, 4)
+        features = np.r_[proj, physical(names, state), np.clip(lp, -9, 9)]
+        x = np.clip((features - m["mean"]) / m["scale"], -4, 4)
         correction = np.tanh(x @ m["w"] + m["b"]) @ m["output"] + m["offset"][0]
         pred = 1 / (
             1 + math.exp(-float(np.clip(lp + m["mix"][0] * correction, -35, 35)))
         )
-        return np.array([1 - pred, pred])
+        candidate = np.array([1 - pred, pred])
+        return self.outcomes.choose(features, prior, candidate) if self.outcomes else candidate
