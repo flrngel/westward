@@ -17,3 +17,14 @@ node training/d1/physical_lanes/replay_fresh.mjs "$RUN/fresh"
 ```
 
 Only episodes with both a collection receipt and a complete, verified paired replay are suitable for training. Comparing the model's choices still requires a native D1 run, separate from the collector.
+
+### Short commitments on the original road prompt
+
+To compare an updated policy to the completed road-only D1 model, keep the same camera montage, candidate menu and prompt used by that model. `commute_preferences.py` combines the independently explored clips with measured choices from earlier model drives. It verifies the pixels, strips only the recognized rear-lamp extension, checks duplicate input records and keeps entire traffic seeds apart. Mount the two source image directories at `MEDIA/fresh` and `MEDIA/archive`.
+
+```sh
+python training/d1/commute_preferences.py FRESH_TARGETS ARCHIVED_TRIALS MEDIA DATASET INPUT_BANK_1 INPUT_BANK_2
+python training/d1/fit_commute_preferences.py MEDIA DATASET ORIGINAL_HEAD ANCHOR_FEATURES WESTWARD OUTPUT
+```
+
+The second command captures D1's native visual answer representation and fits a residual on the original maneuver head. The two sources are graded separately. Model selection checks safety releases, net progress over the shared 24-second continuation, and previously correct anchor decisions. Unsafe advances earn zero distance credit. The independent set is opened for final scoring only after selecting weights. A passing receipt permits a physical driving trial. It does not establish a commute time.
