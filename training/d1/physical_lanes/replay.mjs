@@ -1,3 +1,4 @@
+import {decisionTrial} from './decision_trial.mjs';
 // Audit the archival physical scene before adding any detached training-only labels.
 import {writeFileSync,readFileSync,createReadStream,createWriteStream,renameSync,mkdirSync,existsSync} from 'node:fs';import {createInterface} from 'node:readline';import {resolve} from 'node:path';import {gunzipSync} from 'node:zlib';
 const [source, corpus, output, seedArg, jobsPath, maxArg] = process.argv.slice(2);
@@ -39,10 +40,10 @@ for(const [index,seg]of manifest.segments.entries()){
    // Absolute pose belongs to the detached evaluator and must not enter the model packet.
    if(plans.has(sim.frame)){
     const job=plans.get(sim.frame);if(job.exposureSHA256!==row.inputSHA256)throw Error('Unmatched exposure');const base=fork.snap(),same=fp();
-    const speedProfile=job.type==='path_range';
+    const speedProfile=job.type==='path_range',pairedDecision=job.type==='d1_brake_advance';
     if(speedProfile && (job.steering.length!==10 || job.steering.some(v=>!Number.isFinite(v)||Math.abs(v)>1) || !Number.isFinite(job.target) || !Number.isFinite(job.nominal)))throw Error('Invalid speed trial');
-    const keep=speedProfile?speedTrial(sim,job,false,mod34):trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
-    const shift=speedProfile?speedTrial(sim,job,true,mod34):trial(sim,rr,job.station,job.side,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial changing state changed');
+    const keep=pairedDecision?decisionTrial(sim,rr,job,false,mod34):speedProfile?speedTrial(sim,job,false,mod34):trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
+    const shift=pairedDecision?decisionTrial(sim,rr,job,true,mod34):speedProfile?speedTrial(sim,job,true,mod34):trial(sim,rr,job.station,job.side,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial changing state changed');
     e=sim.ego;const {exposureSHA256: expected, ...sourceJob}=job;const report={job:sourceJob,frame:sim.frame,exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,keep,shift};
     writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify(report));console.log('actual branches',seed,index,job.frame,keep.progress??keep.invalid,shift.progress??shift.invalid);
    }

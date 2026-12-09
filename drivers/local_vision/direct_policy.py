@@ -14,6 +14,7 @@ from mlx_vlm import load
 from .drive import MODEL, REVISION
 from .cruise import MPS_PER_MPH, following_speed_after_step
 from .sensor_harness import SensorHarness
+from .brake_observation import describe_lamps
 from .memory_pressure import require_headroom
 from .maneuver_head import WEIGHTS, attach
 
@@ -254,11 +255,6 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
-        if any("rearLampObservation" in a for a in inputs["nearbyRoadUsers"]):
-            query["maneuver"]["instructions"] += (
-                " Rear lamp states are camera estimates. Follow measured motion and available space. "
-                "Lit brakes can belong to a rolling car. Unlit brakes do not mean it is moving."
-            )
         if "brakeReserveAfterS" in allowed.get("slow_for_traffic", {}):
             candidate = inputs["feasiblePaths"]["slow_for_traffic"]
             candidate["brakeReserveAfterS"] = allowed["slow_for_traffic"]["brakeReserveAfterS"]
@@ -496,6 +492,7 @@ class SensorPolicy:
             self.clear_since = now
         elif now - self.clear_since >= .4 - 1e-6:
             describe_open_lane(inputs, query, visible)
+        describe_lamps(inputs, query)
         forced, context, trigger = self.intent.event(now, inputs, urgent, vision["frontGapM"], vision["timeToContactS"])
         previous = self.intent.active
         inputs["temporal"] = dict(previousManeuver=previous.get("choice"),

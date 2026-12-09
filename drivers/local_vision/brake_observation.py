@@ -237,6 +237,15 @@ class BrakeObservations:
                 track["rearLampObservation"] = dict(
                     state=state,
                     probability=round(prob, 3),
-                    observedForS=round(last - start, 1),
+                    observedForS=min(2.0, round(last - start, 1)),
                     ageS=round(now - last, 2),
                 )
+
+
+def describe_lamps(state, query):
+    """Use the same final native prompt during feature extraction and live control."""
+    if any("rearLampObservation" in actor for actor in state["nearbyRoadUsers"]):
+        query["maneuver"]["instructions"] += (
+            " Rear lamp states are camera estimates. Follow measured motion and available space. "
+            "Lit brakes can belong to a rolling car. Unlit brakes do not mean it is moving."
+        )
