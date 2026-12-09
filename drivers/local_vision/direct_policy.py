@@ -436,25 +436,6 @@ class SensorPolicy:
                     " There is a slower vehicle in your lane. Consider an offered overtake while the adjacent "
                     "lane has more room. Defer if another road user conflicts with the maneuver."
                 )
-        if "pace_traffic" in allowed:
-            paced = allowed["pace_traffic"]
-            inputs["feasiblePaths"]["pace_traffic"]["predictedBrakingReserveM"] = paced["predictedBrakingReserveM"]
-            criteria["pace_traffic"] = "Continue with moving traffic at the checked speed. The path preserves braking room."
-            if "cameraPathRangeM" in paced:
-                inputs["feasiblePaths"]["pace_traffic"].update({
-                    "estimatedInLaneRangeM": paced["cameraPathRangeM"], "originalWindshieldRangeM": paced["originalGapM"],
-                })
-                query["maneuver"]["instructions"] += (
-                    " An object at the edge of the windshield may lie beside the planned lane. "
-                    "Consider the checked pacing path if the lane itself is clear. Its speed still allows "
-                    "a stop at the original measured range. Yield if another road user enters the lane."
-                )
-            else:
-                query["maneuver"]["instructions"] += (
-                    " The camera observations over the past second predict an opening in front. "
-                    "Choose the checked pacing trajectory if the traffic ahead is moving away. "
-                    "Keep the lower speed or yield if a closer hazard is visible."
-                )
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
             merge = "change_" + side
