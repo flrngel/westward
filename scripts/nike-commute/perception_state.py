@@ -22,6 +22,7 @@ FIELDS = {
     "lead": (),
     "lead_history": (),
     "gap_trace": (),
+    "brake_observations": ("history", "readings"),
     "rear_face": (),
 }
 

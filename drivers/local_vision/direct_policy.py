@@ -192,6 +192,7 @@ class SensorPolicy:
             "nearbyRoadUsers": [
                 {
                     "trackId": a["id"],
+                    **({"rearLampObservation": a["rearLampObservation"]} if "rearLampObservation" in a else {}),
                     "kind": "rider (bicycle or motorcycle)" if a.get("cycleAmbiguous") else a["kind"],
                     "relation": a["relation"],
                     "rightForwardM": a["at"],
@@ -253,6 +254,11 @@ class SensorPolicy:
                 "criteria": criteria,
             }
         }
+        if any("rearLampObservation" in a for a in inputs["nearbyRoadUsers"]):
+            query["maneuver"]["instructions"] += (
+                " Rear lamp states are camera estimates. Follow measured motion and available space. "
+                "Lit brakes can belong to a rolling car. Unlit brakes do not mean it is moving."
+            )
         if "brakeReserveAfterS" in allowed.get("slow_for_traffic", {}):
             candidate = inputs["feasiblePaths"]["slow_for_traffic"]
             candidate["brakeReserveAfterS"] = allowed["slow_for_traffic"]["brakeReserveAfterS"]

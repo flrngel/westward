@@ -11,6 +11,7 @@ from .front_objects import FrontObjects, RearFaceTracker, close_brake_faces
 from .rear_panel import confirmed_rear_panel
 from .range_quality import provisional
 from .gap_trace import GapTrace
+from .brake_observation import BrakeObservations
 from .lead_history import LeadHistory, predict as predict_lead
 from .lead_velocity import predictors as lead_features, velocity as observed_velocity
 from .camera_box import forward_clearance
@@ -279,6 +280,7 @@ class SensorHarness:
         self.lead = VisualLead()
         self.lead_history = LeadHistory()
         self.gap_trace = GapTrace()
+        self.brake_observations = BrakeObservations()
         self.time = 0.0
         self.started = False
         self.last_near = None
@@ -476,6 +478,7 @@ class SensorHarness:
             lead_speed = predict_lead(window)
         if coast_gap is not None and (gap is None or coast_gap < gap):
             gap, lead_speed = coast_gap, 0.0
+        self.brake_observations.update(cameras, surround["tracks"], self.time)
         closing = None if lead_speed is None else speed - lead_speed
         ttc = gap / closing if gap is not None and closing is not None and closing > 0.25 else None
         return dict(

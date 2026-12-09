@@ -887,6 +887,7 @@ def relate_tracks(tracks, lane, crosswalk, vehicle, hazard, edges, divider=(), c
             dict(
                 id=t["id"],
                 kind=t["kind"],
+                **({"rearLampObservation": t["rearLampObservation"]} if "rearLampObservation" in t else {}),
                 **({"cycleAmbiguous": True} if t.get("cycleAmbiguous") else {}),
                 at=[x, z],
                 relation=relation,
