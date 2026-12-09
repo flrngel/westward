@@ -1,0 +1,19 @@
+# Training D1 on the choices it can actually execute
+
+A driver can follow a safe three-second trajectory that none of the current camera planner's proposals describes. Teaching D1 to select the nearest option in every such situation would give it incorrect targets. This experiment first replays a separately verified moderate-traffic demonstration from frame zero. It compares each offered path with the actual displacement of the car over the next three seconds. The original eight cameras and vehicle instruments form the model observation. Future motion and simulator traffic are available only to the offline labeler and its integrity checks.
+
+The labeler accepts a choice when its endpoint fits the demonstrated motion and it is separated from the next option. It keeps a record of unmatched trajectories, checks that the camera montage has the recorded hash, and rejects changed sensor packets, changed nearby traffic or an unsafe replay. The trainer further limits lateral error to 0.65 m. These are imitation labels. A progress gain is credited only on a separate trial that actually measured the outcome of both choices.
+
+The native D1 model reads the usual camera montage and onboard reconstruction. The optional checkpoint adjusts its relative preferences among checked longitudinal actions using the visual answer-slot activation and features of each offered path. It supports menus of different sizes. It preserves the total probability assigned to longitudinal actions and cannot introduce a lateral selection. The existing trajectory and braking checks still run on each camera exposure.
+
+Training uses two demonstration seeds. The third is reserved for validation and the fourth for the independent test. Separate camera-loop and physical action comparisons supply measured advances and unsafe examples. Reference decisions supply retention examples. The fit must improve agreement with the demonstrations, add measured progress, introduce no newly hazardous releases, and retain the reference anchors before export. A successful fit must reproduce its probabilities after loading the exported tensors. A focused native drive and the full commute test remain separate.
+
+From the repository root, with the training Python environment active, build each training seed's observations before fitting the shared decision head.
+
+```sh
+node training/d1/physical_lanes/replay_demonstration.mjs "$SEED" "$CONTROL_TAPE" "$VERIFIED_RECEIPT" "$DEMO/$SEED-source.jsonl" 600
+PYTHONPATH=. python training/d1/collect_demonstration_choices.py "$DEMO" --url "$LOCAL_SIMULATOR" --seed "$SEED"
+PYTHONPATH=. python training/d1/fit_action_values.py "$DEMO" "$FEATURES" "$PHYSICAL_LABELS" "$PHYSICAL_MEDIA" "$ANCHORS" "$WESTWARD" "$REFERENCE" "$OUT" --loop "$CAMERA_CORPUS" "$CAMERA_LABELS"
+```
+
+Matching file versions matters. An earlier demonstration run used archived traffic code. Its ego instruments still agreed at 65 seconds, but the live browser had an extra vehicle in the rear camera's field of view. Those labels were excluded. The current builder imports the same traffic code as the browser and checks actor identities independently of the wheel and IMU samples.
