@@ -491,6 +491,7 @@ class TrajectoryPlanner:
         self.tight_flank = {}
         self.meeting_offset = 0.
         self.passing_limit = None
+        self.fork_limit = None
         self.passage_since = None
         self.last_passage = -1000.0
         self.paint_anchor = None
@@ -513,6 +514,7 @@ class TrajectoryPlanner:
             tightFlank=dict(self.tight_flank),
             meetingOffsetM=self.meeting_offset,
             passingLimit=self.passing_limit,
+            forkLimit=self.fork_limit,
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
             **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
@@ -537,6 +539,7 @@ class TrajectoryPlanner:
         self.tight_flank = data.get("tightFlank", {})
         self.meeting_offset = data.get("meetingOffsetM", 0.)
         self.passing_limit = data.get("passingLimit")
+        self.fork_limit = data.get("forkLimit")
         self.left_yield = data.get("leftYield")
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
@@ -735,11 +738,15 @@ class TrajectoryPlanner:
         # A fork can split parallel lanes without measurable lateral
         # motion until the last instant. Open longitudinal separation
         # before the split, even when traffic is below cruising speed.
-        if (not self.passing_limit and nav["limitMph"] >= 40 and speed > 6
+        if self.fork_limit and now >= self.fork_limit[0]:
+            self.fork_limit = None
+        if (not self.fork_limit and nav["limitMph"] >= 40 and speed > 6
                 and self.change_from is None and not crossing
                 and not any(-13 < a["at"][1] < 0 and abs(a["at"][0]) < 1.9 for a in actors)
                 and split_conflict(junction, surround["tracks"], speed)):
-            self.passing_limit = (now + 2.8, max(4., speed - 5.))
+            self.fork_limit = (now + 2.8, max(4., speed - 5.))
+        if self.fork_limit:
+            cap = min(cap, self.fork_limit[1])
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
