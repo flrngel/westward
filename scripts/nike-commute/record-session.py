@@ -15,6 +15,16 @@ from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pre
 
 
 def join(parts, output, work, result):
+    # Older receipts did not fingerprint the loaded camera extension.
+    environments = [json.loads(part.with_suffix(".result.json").read_text()).get("cameraRuntime")
+                    for part in parts]
+    identified = [item for item in environments if item is not None]
+    if any(item != identified[0] for item in identified):
+        raise ValueError("Recording segments used different OpenCV camera binaries")
+    if identified and len(identified) != len(parts):
+        result["cameraRuntimeVerifiedAcrossSegments"] = False
+    elif identified:
+        result["cameraRuntimeVerifiedAcrossSegments"] = True
     joined = work / "joined.mp4"
     listing = work / "concat.txt"
     videos = []

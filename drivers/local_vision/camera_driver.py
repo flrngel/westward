@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless>=4.8,<5"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "opencv-python-headless==4.14.0.94"]
+# [tool.uv]
+# exclude-dependencies = ["opencv-python"]
 # ///
 """Drive an experiment using four camera images. Emit each accepted gear and decision."""
 from collections import deque

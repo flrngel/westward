@@ -268,6 +268,8 @@ def camera_views(jpeg):
 
 class SensorHarness:
     def __init__(self, itinerary):
+        from .camera_runtime import camera_runtime
+        self.camera_runtime = camera_runtime()
         self.route = RouteEstimate(itinerary)
         self.surface = RoadSurface()
         self.local_map = LocalRoadMap(itinerary.get("mapWays", []), itinerary.get("surroundingWays", []))

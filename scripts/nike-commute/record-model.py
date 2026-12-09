@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "playwright", "opencv-python-headless>=4.8,<5", "onnxruntime>=1.20,<2"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "playwright", "opencv-python-headless==4.14.0.94", "onnxruntime>=1.20,<2"]
+# [tool.uv]
+# exclude-dependencies = ["opencv-python"]
 # ///
 """Record a closed-loop, onboard-sensor D1-2B drive to a new MP4 and its matching evidence files."""
 
@@ -312,6 +314,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             policyRevision=policy_revision,
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
+                            cameraRuntime=harness.camera_runtime,
                             roadSurfaceModel=SURFACE_MODEL,
                             roadSurfaceRevision=SURFACE_REVISION,
                             instrumentHz=60,
