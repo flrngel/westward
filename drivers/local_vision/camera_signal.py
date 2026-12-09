@@ -285,6 +285,8 @@ class SignalReconstruction:
         self.entry_sample = None
         self.wide_phase = None
         self.green_onset = -math.inf
+        self.green_frames = 0
+        self.last_green_gap = None
         self.paint_offsets = deque(maxlen=5)
         self.paint_offset = None
 
@@ -302,6 +304,8 @@ class SignalReconstruction:
             self.entry_sample = None
             self.wide_phase = None
             self.green_onset = -math.inf
+            self.green_frames = 0
+            self.last_green_gap = None
             self.line_station, self.last_aspect, self.seen_at, self.committed = (
                 station,
                 None,
@@ -408,6 +412,7 @@ class SignalReconstruction:
                 self.green_onset = now
             elif phase != "green":
                 self.green_onset = -math.inf
+            self.green_frames = (self.green_frames + 1 if previous_green else 1) if phase == "green" else 0
             self.last_aspect, self.seen_at = phase, now
         elif matching:
             self.last_aspect = None
@@ -430,7 +435,24 @@ class SignalReconstruction:
             # time to reach the bar on amber even if the first reading was late.
             self.late_amber = bool(bumper_gap < min(1.6 * speed, 0.2 * speed + speed**2 / (2 * 3.2)))
         scene["continueOnAmber"] = self.late_amber
-        permitted = scene["aspect"] == "green" or self.late_amber
+        # A post can completely cover a previously tracked green as we
+        # reach the bar. Only bridge a closing approach already inside
+        # braking distance. A stopped car must reacquire the signal.
+        if scene["observed"] == "green":
+            self.last_green_gap = bumper_gap
+        age = now - self.seen_at
+        occluded_entry = (
+            scene["source"] == "no matching housing" and self.last_aspect == "green"
+            and self.green_frames >= 3 and bool(self.housing_positions)
+            and self.last_green_gap is not None and bumper_gap < self.last_green_gap
+            and speed > 4 and 0 < age <= 1.05 and age + max(0., bumper_gap) / speed < 1.35
+            and self.last_green_gap < .2 * speed + speed**2 / (2 * 3.2)
+            and self.entry_sample is not None and now - self.entry_sample[0] <= .25
+        )
+        if occluded_entry:
+            scene.update(continueOnOcclusion=True, observationAgeS=round(age, 2),
+                         source="tracked green occluded inside braking distance")
+        permitted = scene["aspect"] == "green" or self.late_amber or occluded_entry
         prior = self.entry_sample
         self.entry_sample = None
         far_side = None

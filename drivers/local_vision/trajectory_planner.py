@@ -649,7 +649,8 @@ class TrajectoryPlanner:
         light = vision["signal"]
         line = light.get("stopLineM", light["mappedLineM"])
         controlled = line is not None and line <= 65 and not light["committed"]
-        stop_required = controlled and light["aspect"] != "green" and not light.get("continueOnAmber")
+        stop_required = (controlled and light["aspect"] != "green" and not light.get("continueOnAmber")
+                         and not light.get("continueOnOcclusion"))
         crossing_line = (
             crossing["nearM"] if crossing and any(crossing_priority(a, travel_lane, crossing) for a in actors)
             else None

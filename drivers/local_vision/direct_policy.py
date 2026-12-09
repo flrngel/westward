@@ -223,7 +223,13 @@ class SensorPolicy:
         texture = self.harness.surface.texture
         view = Image.fromarray(draw_scene(grid, scene, texture=texture))
         media.paste(view.resize((240, 360), Image.Resampling.BILINEAR), (624, 0))
-        if signal["continueOnAmber"]:
+        if signal.get("continueOnOcclusion"):
+            inputs["road"]["continueOnOcclusion"] = True
+            signal_instruction = (
+                "The previously green light is now occluded inside braking distance. "
+                "Continue through if the crossing and exit remain clear. Yield for conflicts."
+            )
+        elif signal["continueOnAmber"]:
             signal_instruction = (
                 "Green just changed to amber inside the measured braking distance. "
                 "Continue through on a feasible path when it is clear of road users."
