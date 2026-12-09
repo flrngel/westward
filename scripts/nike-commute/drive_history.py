@@ -6,6 +6,30 @@ from collections import deque
 from zipfile import ZipFile
 
 
+def evidence_scalar(value):
+    """Serialize NumPy perception flags without weakening the JSON schema."""
+    import numpy as np
+    if isinstance(value, (np.bool_, np.integer, np.floating)):
+        return value.item()
+    raise TypeError(f"Unsupported receipt value: {type(value).__qualname__}")
+
+
+def first_difference(expected, actual, path="observation"):
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        if expected.keys() != actual.keys():
+            return f"{path} keys {sorted(expected.keys() ^ actual.keys())}"
+        for key in expected:
+            if expected[key] != actual[key]:
+                return first_difference(expected[key], actual[key], f"{path}.{key}")
+    if isinstance(expected, list) and isinstance(actual, list):
+        if len(expected) != len(actual):
+            return f"{path} length {len(expected)} versus {len(actual)}"
+        for i, (x, y) in enumerate(zip(expected, actual)):
+            if x != y:
+                return first_difference(x, y, f"{path}[{i}]")
+    return f"{path}: {str(expected)[:100]} versus {str(actual)[:100]}"
+
+
 def remember(recent, state):
     recent.append((state["simSeconds"], state["odometerM"]))
     while len(recent) > 1 and recent[1][0] <= state["simSeconds"] - 90:
@@ -17,6 +41,19 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
 
     frame, hold, recent = 0, False, deque()
     planner_state = None
+    # The rolling checkpoint is written only after a real applied control
+    # receipt. All source images and the full physical prefix are still
+    # verified. Legacy recordings without a checkpoint use strict replay.
+    from perception_state import load, install
+    anchor = None
+    for part in reversed(parts):
+        path = part.with_suffix(".perception.json")
+        if path.is_file():
+            saved = load(path, policy_revision)
+            if stop is None or saved["frame"] <= stop:
+                anchor = saved
+                break
+    restored = False
     for part in parts:
         batch = []
         with part.with_suffix(".jsonl").open() as log, ZipFile(part.with_suffix(".inputs.zip")) as inputs:
@@ -31,13 +68,22 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
                 jpeg = inputs.read(f"{frame:07}.jpg")
                 if hashlib.sha256(jpeg).hexdigest() != row["inputSHA256"]:
                     raise ValueError(f"Checkpoint camera mismatch at {frame}")
-                packet = harness.observe(jpeg, row["samples"])
                 recorded = row.get("observation", row["modelInput"])
                 planner_state = row.get("plannerState")
-                # Geometry tuples are JSON arrays in the journal. Compare the
-                # wire representation while preserving every coordinate and track.
-                if json.loads(json.dumps(packet, allow_nan=False)) != {k: recorded[k] for k in packet}:
-                    raise ValueError(f"Checkpoint perception mismatch at {frame}")
+                if anchor is not None and frame < anchor["frame"]:
+                    packet = recorded
+                    if state["frame"] == anchor["frame"]:
+                        if anchor["imageSHA256"] != row["inputSHA256"]:
+                            raise ValueError("Sensor checkpoint does not match its exposure")
+                        install(harness, anchor)
+                        restored = True
+                else:
+                    packet = harness.observe(jpeg, row["samples"])
+                    observed = json.loads(json.dumps(packet, allow_nan=False, default=evidence_scalar))
+                    expected = {k: recorded[k] for k in packet}
+                    if observed != expected:
+                        diff = first_difference(expected, observed)
+                        raise ValueError(f"Checkpoint perception mismatch at {frame}: {diff}")
                 speed = max(0.0, packet["vehicle"]["wheelSpeedMps"])
                 vision = packet["vision"]
                 closing = vision["closingMps"]
@@ -63,6 +109,8 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
             if batch:
                 page.evaluate("rows => window.rec.replay(rows)", batch)
         print(f"Restored through frame {frame} from {part.name}", flush=True)
+    if anchor is not None and not restored:
+        raise ValueError("Sensor checkpoint is outside the recorded controls")
     if stop is not None and frame != stop:
         raise ValueError(f"No recorded decision boundary at frame {stop}")
     return frame, hold, recent, planner_state

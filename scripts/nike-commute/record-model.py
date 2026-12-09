@@ -21,12 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
-def evidence_scalar(value):
-    """Serialize NumPy perception flags without weakening the JSON schema."""
-    import numpy as np
-    if isinstance(value, (np.bool_, np.integer, np.floating)):
-        return value.item()
-    raise TypeError(f"Unsupported receipt value: {type(value).__qualname__}")
+from drive_history import evidence_scalar
+from perception_state import save as save_perception
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
@@ -260,6 +256,9 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                     first_frame = state["frame"]
                     remember(recent, state)
                     host_stop = memory_stop()
+                    if pressure_flag and (first_frame % 300 == 0 or host_stop):
+                        save_perception(output.with_suffix(".perception.json"), harness, first_frame,
+                                        policy_revision, hashlib.sha256(jpeg).hexdigest())
                     reason = host_stop
                     if state["atGoal"]:
                         reason = "Nike entrance reached"
