@@ -438,6 +438,14 @@ class SensorPolicy:
                     " You are in the left lane of a multi-lane street. Prefer the right through lane "
                     "for continuing straight when both front and rear gaps are clear. Stay if unsafe."
                 )
+            if plan.get("queueAdvantage"):
+                side = plan["indicator"]
+                inputs["feasiblePaths"][name]["queueComparison"] = "more room across the next three seconds"
+                criteria[name] = f"Take the checked {side} lane with the shorter queue if the gap remains open."
+                query["maneuver"]["instructions"] += (
+                    " The camera observations predict a shorter queue in an adjacent continuing lane. "
+                    "Consider that maneuver before closing on the queue. Keep obeying its signal."
+                )
             if "slowerLeadM" in plan:
                 side = plan["indicator"]
                 inputs["feasiblePaths"][name]["overtake"] = dict(

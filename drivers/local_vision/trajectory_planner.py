@@ -9,6 +9,7 @@ from .lane_motion import predict_tracks
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
 from .lane_history import LaneHistory
+from . import lane_queue
 from .flow_window import FlowWindow, stable_motion
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
@@ -481,6 +482,7 @@ class TrajectoryPlanner:
         self.lane_change_time = -1000.0
         self.lane_changes = {}
         self.clear_passes = {}
+        self.queue_window = None
         self.lane_history = LaneHistory()
         self.flow = FlowWindow()
         self.blocked_since = None
@@ -502,6 +504,7 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
+            queueWindow=self.queue_window,
             laneHistory=self.lane_history.rows,
             flowSamples=list(self.flow.rows),
             slowLeadSince=self.slow_lead_since,
@@ -525,6 +528,7 @@ class TrajectoryPlanner:
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
+        self.queue_window = data.get("queueWindow")
         self.lane_history.rows = {int(k): v for k, v in data.get("laneHistory", {}).items()}
         self.flow.rows.clear()
         self.flow.rows.extend(data.get("flowSamples", []))
@@ -866,6 +870,33 @@ class TrajectoryPlanner:
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
+        # Compare spacing in both lanes at one, two and three seconds. A
+        # brief camera cue permits a proposal while the independent rear
+        # and swept-path checks accumulate their own observations.
+        queue_side = None
+        if (not self.lane_side and self.change_from is None and room_to_change
+                and not occluded_sides and 1.6 < speed < 16 and not block
+                and now - self.lane_change_time > 12 and not (upcoming and upcoming["distanceM"] < 110)
+                and (line is None or line > max(36., 3 * speed + speed**2 / (2*SERVICE_DECEL)))
+                and not any(a["kind"] not in ("car", "truck", "bus") and
+                            -8 < a["at"][1] < 30 and abs(a["at"][0]) < 7 for a in actors)):
+            curve = lane_queue.corridor(travel_lane)
+            for side in (-1, 1):
+                shift = lane_offset(options, side, 30)
+                if not curve or not shift or (route.lane_end_ahead(side) or 0) < max(200., 18*speed):
+                    continue
+                x = lane_queue.features(actors, curve, shift, speed, gap, vision["closingMps"],
+                                        vehicle["yawRateDegS"], vectors.get("cameraSurfaceBands", []))
+                if x is None or x[5] < max(12., speed*1.7) or x[23] < max(15., speed*1.7):
+                    continue
+                if lane_queue.advantage(x):
+                    self.queue_window = (now, side, route.station)
+                if (self.queue_window and self.queue_window[1] == side
+                        and now - self.queue_window[0] < 1.4 and route.station-self.queue_window[2] < 14):
+                    queue_side = side
+                    break
+        if queue_side is None:
+            self.queue_window = None
         # A stopped left-turn queue is hard to leave once the car is
         # bumper to bumper. Give D1 the right through lane while there is
         # room, well upstream of the next signal and any necessary turn.
@@ -903,7 +934,7 @@ class TrajectoryPlanner:
                 self.lane_changes["abort_change"] = self.change_from
                 choices.append(("abort_change", min(2.4, cap), 0.0))
         elif (room_to_change or clearing_taper) and now - self.lane_change_time >= 6 and (
-            not stop_required or (taper_line is not None and line > 35 and not crossing)
+            not stop_required or queue_side is not None or (taper_line is not None and line > 35 and not crossing)
             or (pace_limited and not crossing and line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
         ):
             if self.lane_side:
@@ -913,6 +944,8 @@ class TrajectoryPlanner:
                 sides = [0] if need_gap or close_to_turn or lane_end is not None else []
             else:
                 sides = [-1, 1] if need_gap and not close_to_turn else ([1] if keep_through else [])
+                if queue_side is not None and queue_side not in sides:
+                    sides.append(queue_side)
             for side in sides:
                 shift = lane_offset(options, side, 22)
                 if shift is None or abs(path_axes(lane, 0)[0] + shift) < 1.1:
@@ -923,7 +956,7 @@ class TrajectoryPlanner:
                 if side and (lane_offset(options, side, 30) is None
                              or (route.lane_end_ahead(side) or 0) < max(200., 18*speed)):
                     continue
-                if keep_through and side == 1 and not need_gap:
+                if keep_through and side == 1 and not need_gap and queue_side != side:
                     if any(-max(14., 1.6*speed) < a["at"][1] < max(40., speed*4)
                            and abs(a["at"][0] - path_axes(lane, a["at"][1])[0] - shift) < 2.4 for a in actors):
                         continue
@@ -1282,6 +1315,7 @@ class TrajectoryPlanner:
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
+                    **({"queueAdvantage": True} if queue_side is not None and change and self.lane_changes[name] == queue_side else {}),
                     **({"openThroughLane": True} if keep_through and not need_gap and name == "change_right" else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
