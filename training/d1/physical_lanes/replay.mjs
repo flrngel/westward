@@ -1,3 +1,4 @@
+import {laneTrial} from './return_trial.mjs';
 import {continuation} from './continuation.mjs';
 import {decisionTrial} from './decision_trial.mjs';
 // Audit the archival physical scene before adding any detached training-only labels.
@@ -41,6 +42,16 @@ for(const [index,seg]of manifest.segments.entries()){
    // Absolute pose belongs to the detached evaluator and must not enter the model packet.
    if(plans.has(sim.frame)){
     const job=plans.get(sim.frame);if(job.exposureSHA256!==row.inputSHA256)throw Error('Unmatched exposure');const base=fork.snap(),same=fp();
+    if(job.type==='moving_queue_pair') {
+      if(![-1,1].includes(job.side)||job.pixels!==row.modelViewSHA256)throw Error('Unmatched photographed lane decision');
+      const arms={};const loc=rr.project(sim.ego.x,sim.ego.z,rr.index(job.station),-50,65);
+      for(const [name,side] of [['keep',0],['shift',job.side]]) {
+        arms[name]=laneTrial(sim,rr,loc.s,side,mod34,180);
+        fork.restore(base);if(fp()!==same)throw Error('A lane comparison altered its source');
+      }
+      writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify({job,frame:sim.frame,
+        exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,...arms}));
+    } else {
     const speedProfile=job.type==='path_range',pairedDecision=job.type==='d1_brake_advance';
     if(speedProfile && (job.steering.length!==10 || job.steering.some(v=>!Number.isFinite(v)||Math.abs(v)>1) || !Number.isFinite(job.target) || !Number.isFinite(job.nominal)))throw Error('Invalid speed trial');
     const keep=pairedDecision?decisionTrial(sim,rr,job,false,mod34):speedProfile?speedTrial(sim,job,false,mod34):trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
@@ -55,8 +66,9 @@ for(const [index,seg]of manifest.segments.entries()){
     }
     e=sim.ego;
     writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify(report));console.log('actual branches',seed,index,job.frame,keep.progress??keep.invalid,shift.progress??shift.invalid);
+    }
    }
-   samples=[];sim.command(row.command);while(sim.frame<row.operator.frame&&!sim.disabled&&!sim.arrived){sim.step(1/60);samples.push(vehicleSample(e,before,1/60));}
+   e=sim.ego; samples=[];sim.command(row.command);while(sim.frame<row.operator.frame&&!sim.disabled&&!sim.arrived){sim.step(1/60);samples.push(vehicleSample(e,before,1/60));}
    if(sim.frame!==row.operator.frame||Math.abs(e.odometer-row.operator.odometerM)>.00001||Math.abs(e.speed*2.23693629-row.operator.speedMph)>.00001)throw Error('Divergent applied receipt at '+sim.frame);
    count++;
    if(sim.frame>endFrame||maxFrames&&sim.frame>=maxFrames)break
