@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import duration_choices
+import wait_returns
 import fit_action_values as v
 import numpy as np
 from demonstrated_lanes import coverage
@@ -206,6 +207,7 @@ def run(
     traffic_only=False,
     test_physical_progress=False,
     duration_corpus=None,
+    wait_corpus=None,
     wait_only=False,
     transfer_wait=False,
     diagnostic_export=False,
@@ -233,6 +235,16 @@ def run(
         extra_dataset = out / "duration-dataset"
         duration_choices.build(duration_corpus, extra_dataset, corpus)
         sets["duration"] = v.demonstrations.extract(duration_corpus, extra_dataset)
+    if wait_corpus:
+        if not (wait_only and wheel_forecast):
+            raise ValueError(
+                "Measured wait returns require the native wait scope and a verified wheel forecast"
+            )
+        extra_dataset = out / "wait-dataset"
+        report_wait = wait_returns.build(wait_corpus, extra_dataset)
+        if min(report_wait["signedExposures"].values()) == 0:
+            raise ValueError("Insufficient signed wait outcomes on independent traffic")
+        sets["wait"] = v.demonstrations.extract(wait_corpus / "media", extra_dataset)
     lookup = None
     forecast_weights = {}
     forecast_digest = None
@@ -287,7 +299,9 @@ def run(
         control_features if control_history else features,
         per_observation=lookup,
     )
-    domains = {k: z for k, z in rows.items() if k not in ("controls", "duration")}
+    domains = {
+        k: z for k, z in rows.items() if k not in ("controls", "duration", "wait")
+    }
     splits = [
         {r["loc"][0] for k, sub in rows.items() if k != "anchors" for r in sub[s]}
         for s in ("train", "validation", "test")
@@ -332,9 +346,16 @@ def run(
                 raise ValueError("Empty recorded duration labels in a training fold")
             dm["demo"] = [(x, p, y, 0.5 * w, k) for x, p, y, w, k in [*dm["demo"], *dp]]
         hazards = [row for k in domains if k != "anchors" for row in selected(k)]
-        return v.solve(
-            dm, amount, reg, v.hazard_differences(hazards) if preserve_hazards else None
-        )
+        constraint = v.hazard_differences(hazards) if preserve_hazards else []
+        if wait_corpus:
+            measured = selected("wait")
+            ww = wait_returns.comparisons(measured)
+            if ww:
+                dm["demo"] = [
+                    (x, p, y, w * 0.5, k) for x, p, y, w, k in [*dm["demo"], *ww]
+                ]
+            constraint.extend(wait_returns.hazards(measured))
+        return v.solve(dm, amount, reg, constraint)
 
     def deployed(r, w, strength):
         return (
@@ -374,7 +395,19 @@ def run(
                 and temporal["corrected"] > temporal["regressed"]
                 and temporal["trajectoryErrorReductionM"] >= 0
             )
+        wait = None
+        if wait_corpus:
+            wait = wait_returns.grade(rows["wait"][split], w, strength, deployed)
+            safe = safe and not wait["newDanger"]
+            success = (
+                safe
+                and not ctl["regressed"]
+                and ctl["controlErrorReduction"] >= 0
+                and wait["corrected"] > wait["regressed"]
+                and wait["savedS"] > 0
+            )
         return {
+            "wait": wait,
             "duration": temporal,
             "controls": ctl,
             "domains": z,
@@ -387,6 +420,7 @@ def run(
         "eligibleForNativeComparison": False,
         "controls": {k: len(a) for k, a in rows["controls"].items()},
         "sampling": sources,
+        "physicalWaitCoverage": report_wait if wait_corpus else None,
         "durationCounts": {k: len(a) for k, a in rows["duration"].items()}
         if duration_corpus
         else None,
@@ -451,9 +485,13 @@ def run(
                     # Fit for physically measured releases. Every preservation and safety
                     # counter is also checked on a separate set before deployment.
                     key = (z["domains"]["model"]["meters"], *key)
-                if (z["passed"] or (wait_only and physical_screen(z))) and (
-                    best is None or key > best[0]
-                ):
+                if wait_corpus:
+                    t = z["wait"]
+                    key = (t["corrected"] - t["regressed"], t["savedS"], *key)
+                if (
+                    z["passed"]
+                    or (wait_only and not wait_corpus and physical_screen(z))
+                ) and (best is None or key > best[0]):
                     best = key, w, strength, amount, reg
     if best:
         _, w, strength, amount, reg = best
@@ -472,12 +510,14 @@ def run(
 
         report["eligibleForFreshPhysicalTest"] = bool(
             test_physical_progress
+            and not wait_corpus
             and all(physical_screen(a) for a in (q, frozen_validation))
         )
         # A diagnostic checkpoint is explicitly unpromoted. Its actual closed-loop
         # controls can be investigated on a new seed without counting it as a pass.
         report["diagnosticOnly"] = bool(
             diagnostic_export
+            and not wait_corpus
             and not q["passed"]
             and not report["eligibleForFreshPhysicalTest"]
             and wait_only
@@ -542,6 +582,7 @@ if __name__ == "__main__":
     parser.add_argument("--whole-route", action="store_true")
     parser.add_argument("--test-physical-progress", action="store_true")
     parser.add_argument("--duration-corpus", type=Path)
+    parser.add_argument("--wait-corpus", type=Path)
     parser.add_argument("--diagnostic-export", action="store_true")
     parser.add_argument("--transfer-wait", action="store_true")
     parser.add_argument("--wait-only", action="store_true")
