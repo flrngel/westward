@@ -50,3 +50,9 @@ The scripted lane follower and a native D1 driver can reach different outcomes f
 ```sh
 PYTHONPATH=. python training/d1/native_lane_returns.py "$CLIPS" "$LANE_CORPUS" "$NATIVE_RESULTS" "$REFERENCE_CHECKPOINT" --url "$LOCAL_SIMULATOR" --sections 4 --seconds 30
 ```
+
+### Native continuation returns
+
+A first lane choice can look good with the offline driving controller and lose ground when D1 makes the next decisions. The mixed fit uses two measured outcomes for each camera exposure. The physical controller runs for 65 seconds. The native comparison uses a different set of exposures and runs D1 for 60 seconds after its first assigned maneuver. Each pair starts with matching pixels, instruments and traffic. The dataset retains the actual new image and menu whenever the source camera replay differs. Unmatched forks contribute no label.
+
+Run `python training/d1/native_lane_fit.py PHYSICAL NATIVE OUTPUT REFERENCE` in the training environment. Each continuation type and each training seed within it receive equal weight in the losses. Validation and test retain separate reports for physical and native outcomes. The comparison credits a change only for progress over the maneuver the reference D1 actually selected. An unmeasured action, a new incident or a material loss holds the checkpoint back. This local test does not establish commute time.

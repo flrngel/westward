@@ -90,7 +90,7 @@ def relative(raw, h, s, p, n, rep):
     return vector(raw, s, h, p, n, rep)
 
 
-def fit(rows):
+def fit(rows, row_weights=None):
     hh = np.stack([h / max(1e-8, np.linalg.norm(h)) for _, h, *_ in rows]).astype("f8")
     center = hh.mean(0)
     _, _, v = np.linalg.svd(hh - center, full_matrices=False)
@@ -102,7 +102,7 @@ def fit(rows):
     }
     items = []
     sites = Counter(loc[:2] for *_, loc in rows)
-    for n, h, s, p, yy, loc in rows:
+    for index, (n, h, s, p, yy, loc) in enumerate(rows):
         for shift, q in yy.items():
             # Invalid or unfinished shifts have unknown utility. Use their failed
             # certification only for the separate completion estimate.
@@ -111,7 +111,12 @@ def fit(rows):
                     relative(shift, h, s, p, n, m),
                     float(not q["shift"]["valid"]),
                     q["delta"],
-                    1 / np.sqrt(sites[loc[:2]]) / len(yy),
+                    (
+                        row_weights[index]
+                        if row_weights is not None
+                        else 1 / np.sqrt(sites[loc[:2]])
+                    )
+                    / len(yy),
                 )
             )
     x = np.stack([r[0] for r in items])
