@@ -22,6 +22,7 @@ from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
 from drivers.local_vision.windshield_expansion import ExpansionHistory
+from drivers.local_vision.windshield_clearance import SilhouetteHistory, sweep_features
 from drivers.local_vision.lane_traffic import observed_choices
 from drivers.local_vision.memory_pressure import footprint, require_headroom
 from drivers.local_vision.road_scene import path_axes
@@ -280,6 +281,7 @@ def run(
     last_lane = -100
     future_lane = LaneHistory()
     observed_expansion = ExpansionHistory() if envelope else None
+    silhouettes = SilhouetteHistory() if envelope else None
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
@@ -317,6 +319,9 @@ def run(
                 optical = {}
                 if observed_expansion:
                     ob = row["observation"]
+                    sweep = silhouettes.update(
+                        ob["surround"]["tracks"], ob["vehicle"], k / 5
+                    )
                     optical = observed_expansion.update(
                         ob["surround"]["tracks"], ob["vehicle"], k / 5
                     )
@@ -330,6 +335,12 @@ def run(
                 if envelope and active and k % 3 == 0:
                     measurement = record_envelope(q, arc, row, rgb, command)
                     if measurement is not None:
+                        measurement["sweptNearEdges"] = {
+                            str(a["id"]): feat
+                            for a in row["roadScene"]["actors"]
+                            if a["id"] in sweep
+                            and (feat := sweep_features(sweep[a["id"]], a)) is not None
+                        }
                         measurement["windshieldExpansion"] = {
                             str(key): xx for key, xx in optical.items()
                         }
