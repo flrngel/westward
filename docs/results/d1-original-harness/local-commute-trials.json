@@ -253,6 +253,34 @@
         "candidateM": 476.2709409393283
       },
       "outcome": "The candidate stopped in a queue on Southwest Barnes Road. The focused gain did not transfer to arrival."
+    },
+    {
+      "round": 211,
+      "simulator": "0.13.272",
+      "head": "R196 native wait residual",
+      "checkpointDigest": "fc461f00abd133a8ad9ae191e13f4319de844036557380c699ccaee485fe1355",
+      "gateSHA256": "c5bc46f2531067813dba7e8249751c8ec8552def48ad3d87c87269d046e9d258",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 11116.468,
+      "remainingM": 3328.547,
+      "belowOneMphSeconds": 416.0,
+      "modelCalls": 4106,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "disabled": false,
+      "metObjective": false,
+      "pairedProgressGainM": [
+        379.199154650094,
+        -62.64052345427717,
+        -120.17405223964806
+      ],
+      "outcome": "The clean local gains did not establish a commute improvement. The episode deadline was reached on Southwest Walker Road."
     }
   ]
 }
