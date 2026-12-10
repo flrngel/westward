@@ -234,9 +234,20 @@ def rank(s):
     return s["demo"]["multiCorrectDelta"], s["demo"]["correctDelta"], gain
 
 
-def run(demo, data, physical, media, loops, anchor, westward, reference, out):
+def run(
+    demo,
+    data,
+    physical,
+    media,
+    loops,
+    anchor,
+    westward,
+    reference,
+    out,
+    motion_targets=False,
+):
     out.mkdir(parents=True, exist_ok=True)
-    demonstrations.build(demo, data)
+    demonstrations.build(demo, data, motion_targets=motion_targets)
     base = ManeuverAdapter(reference)
     pools = {
         "demo": demonstrations.extract(demo, data),
@@ -257,6 +268,7 @@ def run(demo, data, physical, media, loops, anchor, westward, reference, out):
     pairs = {k: comparisons(s["train"], k == "anchors") for k, s in transformed.items()}
     report = {
         "passed": False,
+        "motionTargets": motion_targets,
         "trainPairs": {k: len(v) for k, v in pairs.items()},
         "seeds": list(map(sorted, seeds)),
         "validationSearch": [],
@@ -336,5 +348,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--loop", dest="loops", action="append", type=Path, nargs=2, required=True
     )
+    parser.add_argument("--motion-targets", action="store_true")
     res = run(**vars(parser.parse_args()))
     print({k: v for k, v in res.items() if k != "validationSearch"})

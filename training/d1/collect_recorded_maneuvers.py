@@ -12,6 +12,7 @@ from pathlib import Path
 import cv2
 from collect_commitment_returns import drive, observe
 from collect_fresh_choices import CollectionPolicy
+from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
 from drivers.local_vision.memory_pressure import footprint, require_headroom
@@ -154,9 +155,14 @@ def run(page, corpus, seed, seconds):
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
+    last_motion = -100
     n = 0
-    with tape.open() as f, (output / "labels.partial").open("w") as sink:
-        for k, q in enumerate(read_source(f)):
+    with (
+        tape.open() as f,
+        (output / "labels.partial").open("w") as sink,
+        (output / "motion.partial").open("w") as motion,
+    ):
+        for k, (q, arc) in enumerate(source_windows(f)):
             if k >= 5 * seconds:
                 break
             if q["frame"] != 12 * k:
@@ -227,6 +233,36 @@ def run(page, corpus, seed, seconds):
                     sink.write(json.dumps(record) + "\n")
                     last_saved = k
                     stats["label " + name] += 1
+                if active and policy.model.image is not None and k - last_motion >= 5:
+                    label = teach(row, arc)
+                    if label is not None:
+                        im = policy.model.image
+                        pixels = hashlib.sha256(im.tobytes()).hexdigest()
+                        if pixels != row["modelViewSHA256"]:
+                            raise ValueError("Wrong native motion image")
+                        path = output / f"{k * 12:07}.png"
+                        if not path.exists():
+                            im.save(path)
+                        sample = {
+                            "input": {
+                                "seed": seed,
+                                "section": section(k),
+                                "frame": 12 * k,
+                                "menu": list(row["modelInput"]["feasiblePaths"]),
+                                "state": row["modelInput"],
+                                "query": row["modelQuery"],
+                                "image": str(path.relative_to(corpus)),
+                                "pixels": pixels,
+                            },
+                            "target": label,
+                            "audit": {
+                                "sourceFrame": q["frame"],
+                                "camera": hashlib.sha256(rgb).hexdigest(),
+                            },
+                        }
+                        motion.write(json.dumps(sample) + "\n")
+                        stats["directional " + label["direction"]] += 1
+                        last_motion = k
                 memory = synchronize(policy, row, q["command"], memory)
             else:
                 h = policy.harness
@@ -267,6 +303,7 @@ def run(page, corpus, seed, seconds):
     if n != 5 * seconds:
         raise ValueError("Incomplete timed source")
     (output / "labels.partial").replace(output / "labels.jsonl")
+    (output / "motion.partial").replace(output / "motion.jsonl")
     stats["ticks"] = n
     (output / "summary.json").write_text(
         json.dumps(

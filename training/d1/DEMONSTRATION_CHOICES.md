@@ -25,3 +25,7 @@ For demonstrations longer than the capture window, use the training browser as t
 PYTHONPATH=. python training/d1/capture_demonstration_bus.py "$CONTROL_TAPE" "$DEMO" --url "$LOCAL_SIMULATOR" --seed "$SEED" --seconds "$SECONDS_OF_LABELS"
 PYTHONPATH=. python training/d1/collect_recorded_maneuvers.py "$DEMO" --url "$LOCAL_SIMULATOR" --seed "$SEED" --seconds "$(jq -r .seconds "$DEMO/$SEED-browser-receipt.json")"
 ```
+
+An optional training target covers an expert approaching faster or slower than every offered path. The labeler integrates the car's own wheel and IMU samples at 0.2-second intervals and checks its one- and three-second positions against the recorded motion. It measures distance to the candidate lane at the same *location*, so a speed difference on a curve cannot by itself establish a different lane. All 15 positions must stay within 0.55 m of the spatial path. The direction of the speed difference must agree at one, two and three seconds. It excludes lane changes, imminent turns, occluded flanks, occupied crossings and a forward trajectory that crosses a required stop. A yield target also requires sustained measured deceleration. This supplies an action preference with lower weight than a matched trajectory. It awards no counterfactual travel distance.
+
+The collector writes the additional samples to `motion.jsonl`. Pass `--motion-targets` to the longitudinal trainer to include them, retaining at most one label per seed and frame. The ordinary measured-return and safety evaluations still run on separate traffic seeds.

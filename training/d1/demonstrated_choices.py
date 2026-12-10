@@ -21,7 +21,7 @@ from drivers.local_vision.memory_pressure import (
 SPLITS = {"train": (8421, 11003), "validation": (17389,), "test": (29443,)}
 
 
-def build(corpus, out):
+def build(corpus, out, *, motion_targets=False):
     out.mkdir(parents=True, exist_ok=True)
     for split, seeds in SPLITS.items():
         rows = []
@@ -76,6 +76,33 @@ def build(corpus, out):
                         "audit": a["audit"],
                     }
                 )
+            if motion_targets:
+                occupied = {(z["input"]["seed"], z["input"]["frame"]) for z in rows}
+                seen = set()
+                for line in (folder / "motion.jsonl").open():
+                    z = json.loads(line)
+                    r, y = z["input"], z["target"]
+                    key = (r["seed"], r["frame"])
+                    if (
+                        key in seen
+                        or r["seed"] != seed
+                        or r["frame"] != z["audit"]["sourceFrame"]
+                        or not eligible(r["menu"])
+                        or y["label"] not in r["menu"]
+                        or not 0 < y["weight"] <= 0.8
+                        or not 0 <= y["corridorErrorM"] <= 0.55
+                        or set(y["offeredMeters"]) != set(r["menu"])
+                    ):
+                        raise ValueError("Malformed or duplicate onboard motion target")
+                    seen.add(key)
+                    if key not in occupied:
+                        rows.append(z)
+                count = sum(
+                    receipt["stats"].get("directional " + k, 0)
+                    for k in ("above", "below")
+                )
+                if len(seen) != count:
+                    raise ValueError("Motion evidence incomplete")
         (out / f"{split}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     return {k: sum(1 for _ in (out / f"{k}.jsonl").open()) for k in SPLITS}
 
