@@ -90,7 +90,7 @@ def relative(raw, h, s, p, n, rep):
     return vector(raw, s, h, p, n, rep)
 
 
-def fit(rows, row_weights=None):
+def fit(rows, row_weights=None, forecast=None):
     hh = np.stack([h / max(1e-8, np.linalg.norm(h)) for _, h, *_ in rows]).astype("f8")
     center = hh.mean(0)
     _, _, v = np.linalg.svd(hh - center, full_matrices=False)
@@ -100,6 +100,8 @@ def fit(rows, row_weights=None):
         "basis": basis,
         "spread": np.maximum(1e-4, ((hh - center) @ basis).std(0)),
     }
+    if forecast is not None:
+        m.update(forecast)
     items = []
     sites = Counter(loc[:2] for *_, loc in rows)
     for index, (n, h, s, p, yy, loc) in enumerate(rows):
@@ -201,7 +203,7 @@ def passes(r):
     )
 
 
-def run(corpus, out, reference):
+def run(corpus, out, reference, forecast=None):
     dataset = out / "dataset"
     ns = build(corpus, dataset)
     report = {
@@ -219,7 +221,13 @@ def run(corpus, out, reference):
     sub = extract(corpus, dataset)
     base = ManeuverAdapter(reference)
     rows = {k: assemble(sub[k], base) for k in sub}
-    m = fit(rows["train"])
+    traffic = None
+    if forecast is not None:
+        from drivers.local_vision.lane_flow import pack
+
+        traffic = pack(json.loads(forecast.read_text()))
+        report["forecastSHA256"] = hashlib.sha256(forecast.read_bytes()).hexdigest()
+    m = fit(rows["train"], forecast=traffic)
     best = None
     report["validationSearch"] = []
     for risk in (0.12, 0.30, 0.5):
@@ -230,7 +238,18 @@ def run(corpus, out, reference):
                 {"maxUncertified": risk, "minimumProgressM": gain, "outcome": z}
             )
             key = (z["meters"], z["rescued"], z["sites"], -risk)
-            if passes(z) and (best is None or key > best[0]):
+            relative_ok = True
+            if traffic is not None:
+                from native_lane_fit import assess as relative_assess
+
+                rel = relative_assess(rows["validation"], m, False)
+                report["validationSearch"][-1]["relativeToReference"] = rel
+                relative_ok = (
+                    rel["newlyUnsafe"] == rel["unmeasured"] == 0
+                    and rel["metres"] > 12
+                    and rel["seeds"] >= 2
+                )
+            if relative_ok and passes(z) and (best is None or key > best[0]):
                 best = key, m["criteria"].copy(), z
     if best:
         _, m["criteria"], z = best
@@ -241,6 +260,16 @@ def run(corpus, out, reference):
             independent=test,
             passed=passes(test),
         )
+        if traffic is not None:
+            from native_lane_fit import assess as relative_assess
+
+            rel = relative_assess(rows["test"], m, False)
+            report["independentRelativeToReference"] = rel
+            report["passed"] &= (
+                rel["newlyUnsafe"] == rel["unmeasured"] == 0
+                and rel["metres"] > 12
+                and rel["seeds"] >= 2
+            )
         if report["passed"]:
             ck = out / "checkpoint"
             ck.mkdir(exist_ok=True)
@@ -273,4 +302,5 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     for name in ("corpus", "out", "reference"):
         a.add_argument(name, type=Path)
+    a.add_argument("--forecast", type=Path)
     run(**vars(a.parse_args()))

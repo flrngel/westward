@@ -64,3 +64,17 @@ A 65-second gain can disappear at the next signal or where a passing lane ends. 
 ```sh
 python training/d1/extend_lane_returns.py CLIPS PHYSICAL_CASES OUTPUT --url "$LOCAL_SIMULATOR"
 ```
+
+### Anticipating a queue
+
+The optional lane head can estimate the speed of a currently observed leader six to twelve seconds in the future. It reads current camera tracks, other visible traffic in the same lane, the front-gap history, vehicle instruments and the mapped stop-line distance. The estimate can change D1's relative preference between available lanes. It cannot authorize a lane change, enlarge a measured gap or change the controller's speed limit. A lane without an observed leader has unknown flow.
+
+For offline training only, the labeler matches a reconstructed leader to a uniquely separated, similarly aligned vehicle in the archived traffic reference. Seven reference samples, spaced two seconds apart, must show the same vehicle. If it disappears, that outcome is censored. Vehicle identities, world coordinates and future positions are excluded from the input. This procedure underrepresents cars that leave the field of view quickly.
+
+The local fit trained on seed 8421, selected on 17389, and evaluated once on 29443. On 125 retained passing-lane observations from 45 nonoverlapping time blocks, its mean absolute speed error was 2.35 m/s. The current-speed estimate had an error of 2.78 m/s. Among 58 moving leaders, the corresponding errors were 3.13 and 4.06 m/s. Seven of 31 developing queues were anticipated, with nine positive predictions. These observations come from one test seed. This measures a perception improvement. The optional decision checkpoint still needs a measured lane-choice benefit and a native drive.
+
+```sh
+python training/d1/lane_flow_dataset.py ARCHIVE FLOW_DATA
+python training/d1/fit_lane_flow.py FLOW_DATA FLOW_MODEL
+python training/d1/fit_lane_decisions.py PHYSICAL_CASES OUTPUT REFERENCE --forecast FLOW_MODEL/forecast.json
+```

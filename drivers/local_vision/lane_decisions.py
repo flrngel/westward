@@ -73,7 +73,12 @@ def vector(n, state, h, prior, names, model):
     through, _ = actions(names, state)
     denom = max(prior[names.index(t)] for t in through)
     logit = math.log(max(1e-8, prior[names.index(n)]) / max(1e-8, denom))
-    return features(n, state, compact(h, model), logit)
+    x = features(n, state, compact(h, model), logit)
+    if "flowNodes" in model:
+        from .lane_flow import comparison
+
+        x = np.r_[x, comparison(n, state, model)]
+    return x
 
 
 def risks_and_values(x, model):
