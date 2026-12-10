@@ -111,6 +111,15 @@ def arm(
                     "camera": hashlib.sha256(rgb).hexdigest(),
                     "maneuver": row["decisionInterval"]["maneuver"],
                     "modelCalled": row["decisionInterval"]["modelCalled"],
+                    "authority": row["decisionInterval"]["authority"],
+                    "feasible": list(row["modelInput"]["feasiblePaths"]),
+                    "constraint": row["modelInput"]["road"]["constraint"],
+                    "signal": row["modelInput"]["road"]["signalForOurApproach"],
+                    "denied": [
+                        [p["name"], p["reason"], p.get("conflict")]
+                        for p in row["roadScene"]["plans"]
+                        if not p["allowed"]
+                    ],
                 }
             )
             + "\n"
@@ -208,6 +217,7 @@ def check(
                 model.engine.adapter = shadow
                 search = {"startM": site, "calls": 0, "ticks": 0}
                 report["searched"].append(search)
+                prefix = []
                 for k in range(5 * search_seconds):
                     if k % 20 == 0:
                         bound()
@@ -229,6 +239,17 @@ def check(
                             save_source(
                                 out, source, rgb, initial["traffic"]["frame"], report
                             )
+                            if len(prefix) * 12 != initial["traffic"]["frame"]:
+                                raise ValueError(
+                                    "Incomplete control prefix before matched exposure"
+                                )
+                            path = out / "prefix.jsonl"
+                            path.write_text(
+                                "".join(json.dumps(v) + "\n" for v in prefix)
+                            )
+                            report["prefixSHA256"] = hashlib.sha256(
+                                path.read_bytes()
+                            ).hexdigest()
                             for key, adapter in (
                                 ("reference", base),
                                 ("candidate", alt),
@@ -275,6 +296,16 @@ def check(
                         finally:
                             page.evaluate("id=>rec.releaseTrainingView(id)", ident)
                     st = drive(page, cmd)
+                    prefix.append(
+                        {
+                            "frame": st["frame"] - 12,
+                            "camera": hashlib.sha256(rgb).hexdigest(),
+                            "maneuver": source["decisionInterval"]["maneuver"],
+                            "modelCalled": source["decisionInterval"]["modelCalled"],
+                            "command": cmd,
+                            "remainingM": st["remainingM"],
+                        }
+                    )
                     if any(st["incidents"]):
                         search["incidents"] = st["incidents"]
                         break
