@@ -90,11 +90,11 @@ def relative(raw, h, s, p, n, rep):
     return vector(raw, s, h, p, n, rep)
 
 
-def fit(rows, row_weights=None, forecast=None):
+def fit(rows, row_weights=None, forecast=None, basis_rank=None):
     hh = np.stack([h / max(1e-8, np.linalg.norm(h)) for _, h, *_ in rows]).astype("f8")
     center = hh.mean(0)
     _, _, v = np.linalg.svd(hh - center, full_matrices=False)
-    basis = v[: min(5, max(1, len(rows) // 10))].T.copy()
+    basis = v[: basis_rank or min(5, max(1, len(rows) // 10))].T.copy()
     m = {
         "center": center,
         "basis": basis,

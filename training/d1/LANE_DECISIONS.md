@@ -78,3 +78,7 @@ python training/d1/lane_flow_dataset.py ARCHIVE FLOW_DATA
 python training/d1/fit_lane_flow.py FLOW_DATA FLOW_MODEL
 python training/d1/fit_lane_decisions.py PHYSICAL_CASES OUTPUT REFERENCE --forecast FLOW_MODEL/forecast.json
 ```
+
+The selective lane checkpoint estimates failed completion for *both* alternatives. A failed or unobserved shift does not establish that staying is safe. Each member omits a different training seed, predicts the shift-minus-keep distance from the native D1 answer activation and the same camera/vehicle inputs, and certifies the receiving action separately. A new choice requires unanimous agreement on direction, minimum gain and completion risk. Otherwise the reference probabilities are returned unchanged. The head never changes a stop, recovery or yielding decision.
+
+After extracting the independent physical lane corpus, run `fit_selective_lane.py CORPUS FEATURES FLOW_JSON REFERENCE OUTPUT`. The report distinguishes an independent improvement from a neutral result that is eligible for a prospective native comparison. Neither is a measured commute improvement.

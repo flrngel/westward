@@ -88,6 +88,10 @@ def risks_and_values(x, model):
 
 
 def predict(names, h, state, prior, model):
+    if "memberWeights" in model:
+        from .selective_lane import predict as selective_predict
+
+        return selective_predict(names, h, state, prior, model)
     through, shifts = actions(names, state)
     if not through or not shifts:
         return prior
@@ -118,12 +122,17 @@ class LaneDecisions:
         with safe_open(path / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
-                meta.get("schema") != SCHEMA
+                meta.get("schema") not in (SCHEMA, "westward-selective-lane-decisions-v1")
                 or meta.get("parent") != hashlib.sha256(parent.read_bytes()).hexdigest()
             ):
                 raise ValueError("Incompatible lane choice weights")
             self.model = {k: f.get_tensor(k) for k in f.keys()}  # noqa: SIM118
         m = self.model
+        if meta["schema"] == "westward-selective-lane-decisions-v1":
+            from .selective_lane import validate
+
+            validate(m)
+            return
         if (
             m["weights"].shape != (len(m["mean"]) + 1, 2)
             or m["scale"].shape != m["mean"].shape
