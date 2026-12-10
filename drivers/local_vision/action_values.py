@@ -157,6 +157,33 @@ def reference_wait(names, prior, state):
     )
 
 
+def reference_slow(names, prior, state):
+    """Fit an optional residual for incumbent waits and slow following decisions only."""
+    if reference_wait(names, prior, state):
+        return True
+    chosen = names[int(np.argmax(prior))]
+    r = state["road"]
+    if chosen not in ("creep", "slow_for_traffic", "follow") or not traffic_pacing(
+        state
+    ):
+        return False
+    if (
+        state["vehicle"]["gear"] != "D"
+        or r.get("merging")
+        or r.get("plannedStopLineAheadM") is not None
+        or r["signalForOurApproach"] in ("red", "amber")
+    ):
+        return False
+    # A vehicle length of projected progress distinguishes two offered movements.
+    # No speed is assigned here. Native D1 can still select genuine braking.
+    opts = state["feasiblePaths"]
+    current = opts[chosen]["inThreeSecondsM"][1]
+    return any(
+        n in NAMES and n != "yield" and opts[n]["inThreeSecondsM"][1] - current >= 4.66
+        for n in names
+    )
+
+
 def probabilities(names, prior, adjustments):
     p = np.asarray(prior, dtype="f8")
     old = int(p.argmax())
@@ -211,15 +238,18 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
+            self.slow_only = meta.get("scope", "all") == "reference slow"
             self.wait_only = meta.get("scope", "all") == "reference wait"
             self.traffic_only = meta.get("scope", "all") in (
                 "traffic pacing",
                 "reference wait",
+                "reference slow",
             )
             if meta.get("scope", "all") not in (
                 "all",
                 "traffic pacing",
                 "reference wait",
+                "reference slow",
             ):
                 raise ValueError("Unknown pace adaptation scope")
             self.forecast = (
@@ -263,6 +293,7 @@ class LongitudinalChoices:
         if (
             (self.traffic_only and not traffic_pacing(state))
             or (self.wait_only and not reference_wait(names, p, state))
+            or (self.slow_only and not reference_slow(names, p, state))
             or not eligible(names)
             or names[int(np.argmax(p))] not in NAMES
         ):
