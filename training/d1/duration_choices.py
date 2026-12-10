@@ -77,7 +77,15 @@ def pairs(rows):
             d = float(np.log(max(1e-8, p[i]) / max(1e-8, p[j])))
             w = 1 / (len(labels) * np.sqrt(bins[(*loc[:2], loc[2] // 240)]))
             by[loc[0]] += w
-            out.append((r["x"][i] - r["x"][j], d, 0.97, w, loc[0]))
+            out.append(
+                (
+                    r["x"][i] - r["x"][j],
+                    d,
+                    0.97,
+                    w * r.get("trainingWeight", 1.0),
+                    loc[0],
+                )
+            )
     return [(x, p, y, w / (len(by) * by[k]), k) for x, p, y, w, k in out]
 
 

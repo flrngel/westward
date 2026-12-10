@@ -157,7 +157,9 @@ def pairs(rows):
                 i, j = a.index(name), a.index(other)
                 d = float(np.log(max(1e-8, p[i]) / max(1e-8, p[j])))
                 w = 1 / (len(yes) * len(no) * np.sqrt(bins[(*loc[:2], loc[2] // 240)]))
-                result.append((xx[i] - xx[j], d, 0.97, w, loc[0]))
+                result.append(
+                    (xx[i] - xx[j], d, 0.97, w * r.get("trainingWeight", 1.0), loc[0])
+                )
     by = Counter()
     for *_, w, k in result:
         by[k] += w
@@ -205,8 +207,12 @@ def run(
     test_physical_progress=False,
     duration_corpus=None,
     wait_only=False,
+    transfer_wait=False,
+    diagnostic_export=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
+    if transfer_wait and not wait_only:
+        raise ValueError("Wait transfer requires the reference wait scope")
     if wait_only and not (traffic_only and preserve_hazards):
         raise ValueError(
             "Reference-wait fitting requires the traffic scope and hazard constraints"
@@ -297,12 +303,26 @@ def run(
         return reference_wait(r["names"], r["p"], r["raw"][1])
 
     def fit(group, amount, reg):
-        selected = lambda k: [
-            r
-            for r in rows[k]["train"]
-            if (k == "anchors" or r["loc"][0] not in group)
-            and (not wait_only or applicable(r))
-        ]
+        def selected(k):
+            train = [
+                r
+                for r in rows[k]["train"]
+                if k == "anchors" or r["loc"][0] not in group
+            ]
+            if not wait_only:
+                return train
+            if not transfer_wait:
+                return [r for r in train if applicable(r)]
+            weighted = []
+            for r in train:
+                # Keep the original scope at inference. Only the training loss
+                # borrows other measured decisions, in proportion to D1's uncertainty.
+                p = r["p"]
+                mass = p[r["names"].index("yield")] / max(1e-9, max(p))
+                weight = 1.0 if applicable(r) else 0.12 + 0.35 * mass
+                weighted.append({**r, "trainingWeight": weight})
+            return weighted
+
         dm = {k: v.comparisons(selected(k), k == "anchors") for k in domains}
         dm["demo"] = pairs(selected("controls"))
         if duration_corpus:
@@ -373,6 +393,7 @@ def run(
         "controlHistory": control_history,
         "trafficPacingOnly": traffic_only,
         "referenceWaitOnly": wait_only,
+        "transferWaitEvidence": transfer_wait,
         "referenceWaitCounts": {
             k: sum(applicable(r) for r in sub["train"]) for k, sub in rows.items()
         }
@@ -453,7 +474,22 @@ def run(
             test_physical_progress
             and all(physical_screen(a) for a in (q, frozen_validation))
         )
-        if q["passed"] or report["eligibleForFreshPhysicalTest"]:
+        # A diagnostic checkpoint is explicitly unpromoted. Its actual closed-loop
+        # controls can be investigated on a new seed without counting it as a pass.
+        report["diagnosticOnly"] = bool(
+            diagnostic_export
+            and not q["passed"]
+            and not report["eligibleForFreshPhysicalTest"]
+            and wait_only
+            and all(
+                z["safe"] and not z["retentionReview"] for z in (q, frozen_validation)
+            )
+        )
+        if (
+            q["passed"]
+            or report["eligibleForFreshPhysicalTest"]
+            or report["diagnosticOnly"]
+        ):
             ck = out / "checkpoint"
             ck.mkdir(exist_ok=True)
             ref = ck / "maneuver-head.safetensors"
@@ -506,6 +542,8 @@ if __name__ == "__main__":
     parser.add_argument("--whole-route", action="store_true")
     parser.add_argument("--test-physical-progress", action="store_true")
     parser.add_argument("--duration-corpus", type=Path)
+    parser.add_argument("--diagnostic-export", action="store_true")
+    parser.add_argument("--transfer-wait", action="store_true")
     parser.add_argument("--wait-only", action="store_true")
     parser.add_argument("--traffic-only", action="store_true")
     parser.add_argument("--preserve-hazards", action="store_true")

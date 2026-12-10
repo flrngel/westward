@@ -137,7 +137,9 @@ def comparisons(rows, reference):
                 if reference
                 else r["y"]["weight"] * (2.0 if r["y"]["reason"] in SAFETY else 1.0)
             ) / ((len(a) - 1) * np.sqrt(bins[(*loc[:2], loc[2] // 240)]))
-            tr.append((x[ix] - x[j], prior, y, w, loc[0]))
+            tr.append(
+                (x[ix] - x[j], prior, y, w * r.get("trainingWeight", 1.0), loc[0])
+            )
     if not tr:
         return []
     by = Counter()
