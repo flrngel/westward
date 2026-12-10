@@ -1,5 +1,6 @@
 """Photograph actual checked D1 menus; supervise them from later measured motions only."""
 
+from verified_teacher_plan import header
 import argparse
 import hashlib
 import json
@@ -35,7 +36,7 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
         or sha(tape) != card["sourceTapeSHA256"]
     ):
         raise ValueError("Invalid teacher")
-    h = json.loads((corpus / f"camera-{seed}" / "summary.json").read_text())
+    h = header(corpus, seed)
     n = h["stats"]["ticks"]
     if pacing:
         from pacing_windows import schedule
@@ -251,4 +252,24 @@ if __name__ == "__main__":
     a.add_argument("--seconds", type=int)
     a.add_argument("--archive-scenes", action="store_true")
     a.add_argument("--pacing", action="store_true")
-    run(**vars(a.parse_args()))
+    args = a.parse_args()
+    if not args.archive_scenes:
+        run(**vars(args))
+    else:
+        import fcntl
+        from camera_plan_archive import reuse_complete
+
+        destination = args.out / str(args.seed)
+        destination.mkdir(parents=True, exist_ok=True)
+        with (destination / ".capture.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if reuse_complete(
+                args.corpus, args.out, args.seed, args.seconds, args.pacing
+            ):
+                print(
+                    "Reused verified real camera and wheel archive",
+                    args.seed,
+                    flush=True,
+                )
+            else:
+                run(**vars(args))

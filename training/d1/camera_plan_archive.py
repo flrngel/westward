@@ -1,5 +1,6 @@
 """Stream the exact pre-decision sensor packet and store the measured teacher future separately."""
 
+from verified_teacher_plan import header
 import gzip, hashlib, json
 from pathlib import Path
 from drivers.local_vision.road_scene import CODES
@@ -63,3 +64,81 @@ class CameraArchive:
     def close(self):
         self.input.close()
         self.labels.close()
+
+
+def reuse_complete(corpus, out, seed, seconds, pacing):
+    """Accept a previously captured sensor stream only after verifying its paired labels and clock."""
+    from teacher_queue_returns import sha
+    from demonstration_seeds import SEEDS
+    from collect_recorded_maneuvers import equal_bus
+    from motion_preferences import source_windows
+
+    if seed not in SEEDS:
+        raise ValueError("Evaluation traffic excluded")
+    d = out / str(seed)
+    stamp = d / "complete.json"
+    if not stamp.exists():
+        return False
+    card = json.loads(stamp.read_text())
+    ref = header(corpus, seed)
+    trip = json.loads((corpus / f"{seed}-browser-receipt.json").read_text())
+    src = corpus / f"{seed}-source.jsonl"
+    capture = card.get("cameraArchive")
+    with src.open("rb") as source:
+        rows = sum(1 for l in source)
+    if not (
+        capture
+        and card["model"] is None
+        and card["schedule"] == ref["coverage"]["tickMaskSHA256"]
+        and card["source"]
+        == ref["sourceTapeSHA256"]
+        == trip["sourceTapeSHA256"]
+        == sha(src)
+        and trip["reachedGoal"]
+        and not trip["incident"]
+        and (ref["sampling"] == "full-commute-pedal-transitions-v1") == pacing
+        and card["ticks"]
+        == min(
+            rows - 1,
+            ref["stats"]["ticks"],
+            5 * seconds if seconds else ref["stats"]["ticks"],
+        )
+    ):
+        return False
+    h = hashlib.sha256()
+    count = 0
+    last = -1
+    with (
+        gzip.open(d / "camera-choices.jsonl.gz", "rt") as obs,
+        gzip.open(d / "teacher-motion.jsonl.gz", "rt") as labels,
+        src.open() as original,
+    ):
+        current = None
+        aligned = source_windows(original)
+        for line, target in zip(obs, labels, strict=True):
+            h.update(line.encode())
+            q = json.loads(line)
+            y = json.loads(target)
+            fr = q["frame"]
+            while current is None or current["frame"] < fr:
+                current, arc = next(aligned)
+            if (
+                fr != current["frame"]
+                or fr <= last
+                or q["seed"] != seed
+                or fr != y["frame"]
+                or y["command"] != current["command"]
+                or not equal_bus(y["bus"], current["bus"])
+                or y["arc"] != arc
+                or q["pixels"] != y["pixels"]
+                or q["image"] != f"{fr:07}.png"
+                or not (d / q["image"]).is_file()
+            ):
+                raise ValueError("Unmatched completed observation and physical label")
+            count += 1
+            last = fr
+    if count != capture["count"] or h.hexdigest() != capture["sha256"]:
+        raise ValueError("Incomplete captured camera stream")
+    # Each consuming trainer separately verifies the RGB pixel digest for every
+    # selected image; reuse does not skip that check or publish training labels.
+    return True

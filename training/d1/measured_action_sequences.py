@@ -1,5 +1,6 @@
 """Match a persistent maneuver to repeated real controls along an independent expert trajectory."""
 
+from verified_teacher_plan import header
 import argparse
 import gzip
 import hashlib
@@ -114,7 +115,7 @@ def build(root, original, out, seed, first=None):
         card = json.loads((d / "complete.json").read_text())
         tape = original / f"{seed}-source.jsonl"
         trip = json.loads((original / f"{seed}-browser-receipt.json").read_text())
-        ref = json.loads((original / f"camera-{seed}/summary.json").read_text())
+        ref = header(original, seed)
         if not (
             card["cameraArchive"]
             and card["model"] is None
