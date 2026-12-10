@@ -8,7 +8,7 @@ from capture_demonstration_bus import BLOCK
 from playwright.sync_api import sync_playwright
 
 
-def run(url, source, output, seed, seconds, limit):
+def run(url, source, output, seed, seconds, limit, preview_seconds=0):
     if seed not in (8421, 11003, 17389, 29443) or not 0 <= seconds < limit <= 3000:
         raise ValueError("Unregistered source or invalid continuation")
     cc = [json.loads(l) for l in source.read_text().splitlines()][: seconds * 5]
@@ -35,7 +35,8 @@ def run(url, source, output, seed, seconds, limit):
                 ):
                     raise ValueError("Unsafe or truncated demonstration prefix")
             pg.evaluate(
-                "async s=>{window.search=await rec.createDemonstrationSearch(s)}", seed
+                "async v=>{window.search=await rec.createDemonstrationSearch(...v)}",
+                [seed, preview_seconds],
             )
             last = None
             while last is None or not last["done"] and last["seconds"] < limit:
@@ -56,6 +57,7 @@ def run(url, source, output, seed, seconds, limit):
                         **result,
                         "seed": seed,
                         "prefixSeconds": seconds,
+                        "queuePreviewSeconds": preview_seconds,
                         "authority": "privileged browser search; separate replay required",
                     },
                     indent=2,
@@ -72,4 +74,5 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     for n in ("seed", "seconds", "limit"):
         p.add_argument("--" + n, type=int, required=True)
+    p.add_argument("--preview-seconds", type=int, choices=(0, 24, 36), default=0)
     run(**vars(p.parse_args()))

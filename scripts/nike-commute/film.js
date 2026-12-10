@@ -215,9 +215,9 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           samples = [];
           return interval;
         },
-        async createDemonstrationSearch(seed) {
+        async createDemonstrationSearch(seed,previewSeconds=0) {
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
-          return search(s,trip,net,seed);
+          return search(s,trip,net,seed,previewSeconds);
         },
         async compareLane(side, approximateStation, reverse = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');

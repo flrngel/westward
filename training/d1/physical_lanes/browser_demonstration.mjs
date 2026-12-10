@@ -5,8 +5,8 @@ import {referenceGeometry,routeSignalCrossings} from '../../../scripts/nike-comm
 import {recorder} from './snapshot.mjs';
 import {road,trial} from './teacher_control.mjs';
 
-export function search(sim,trip,net,seed) {
-  if(![8421,11003,17389,29443].includes(seed)||sim.initialSeed!==seed||
+export function search(sim,trip,net,seed,previewSeconds=0) {
+  if(![0,24,36].includes(previewSeconds)||![8421,11003,17389,29443].includes(seed)||sim.initialSeed!==seed||
       sim.ego.collisions||sim.safety.current.counts.contacts||sim.disabled||sim.ego.motion!=='road')
     throw Error('Incomplete clean demonstration origin');
   const mods={vehicleProfiles,referenceGeometry,routeSignalCrossings};
@@ -18,6 +18,27 @@ export function search(sim,trip,net,seed) {
   let beam=[start],winner=start,cycles=0,done=false,attempts=0,lastAdvance=sim.frame,bestStation=station;
   const reasons={};
   const safe=q=>!q.invalid&&!q.collisions&&!q.contacts&&!q.disabled&&!q.red&&!q.off;
+  // Preview how a real queue responds before preferring the initially faster
+  // lane. Discard preview controls and restore the candidate after each arm.
+  function preview(node) {
+    if(!previewSeconds||node.arrived||r.turnAhead(node.s)<52)return 0;
+    const slots=[node.side,...(node.side ? [0] : [])];
+    if(!node.side&&![-1,1].some(side=>r.span(node.s,side)[1]>node.s+68))return 0;
+    let best=0;
+    try{
+      for(const slot of slots){
+        op.restore(node.snap);
+        let station=node.s,full=true;
+        for(let t=0;t<previewSeconds&&!sim.arrived;t+=12){
+          const q=trial(sim,r,station,slot,mods,12,0);
+          if(!safe(q)||(!sim.arrived&&q.frames!==720)){full=false;break;}
+          station+=q.progress;
+        }
+        best=Math.max(best,station-node.s+(full?1.5*sim.ego.speed:0));
+      }
+      return .65*best;
+    }finally{op.restore(node.snap);if(fingerprint()!==node.hash)throw Error('Queue preview changed its pre-control origin');}
+  }
   function advance() {
     if(done)throw Error('Finished teacher search');
     const pool=[];
@@ -60,6 +81,15 @@ export function search(sim,trip,net,seed) {
         }
       }
       if(!pool.length){done=true;return {done,why:'no safe continuation',reasons,cycles,seconds:winner.frame/60,station:winner.s};}
+      if(previewSeconds&&!nearTurn){
+        // Equivalent poses share a preview only when the complete traffic and
+        // floating-point state fingerprint agrees.
+        const seen=new Map();
+        for(const node of pool){
+          if(!seen.has(node.hash))seen.set(node.hash,preview(node));
+          node.score+=seen.get(node.hash);
+        }
+      }
       pool.sort((a,b)=>Number(b.arrived)-Number(a.arrived)||b.score-a.score);
       beam=[];
       if(nearTurn){for(const b of [0,-.46,.46]){
