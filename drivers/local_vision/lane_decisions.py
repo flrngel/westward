@@ -119,11 +119,16 @@ def predict(names, h, state, prior, model):
 
 class LaneDecisions:
     def __init__(self, path: Path, parent):
+        from .action_values import FILE as action_file
+
+        action = path / action_file
+        action_digest = hashlib.sha256(action.read_bytes()).hexdigest() if action.exists() else None
         with safe_open(path / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
                 meta.get("schema") not in (SCHEMA, "westward-selective-lane-decisions-v1")
                 or meta.get("parent") != hashlib.sha256(parent.read_bytes()).hexdigest()
+                or meta.get("longitudinalParent") != action_digest
             ):
                 raise ValueError("Incompatible lane choice weights")
             self.model = {k: f.get_tensor(k) for k in f.keys()}  # noqa: SIM118

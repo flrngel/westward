@@ -104,10 +104,10 @@ class ManeuverAdapter:
 
     def predict(self, names, hidden, state, prior):
         prob = self.reference(names, hidden, state, prior)
+        if self.action_values is not None:
+            prob = self.action_values.predict(names, hidden, state, prob)
         if self.lanes is not None and any(n in SHIFTS for n in names):
             return self.lanes.predict(names, hidden, state, prob)
-        if self.action_values is not None:
-            return self.action_values.predict(names, hidden, state, prob)
         return self.short.predict(names, hidden, state, prob) if self.short else prob
 
     def reference(self, names, hidden, state, prior):

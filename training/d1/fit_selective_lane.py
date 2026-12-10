@@ -12,6 +12,7 @@ from fit_lane_decisions import assemble, fit
 from native_lane_fit import assess
 from safetensors.numpy import save_file
 
+from drivers.local_vision.action_values import FILE as ACTION_FILE
 from drivers.local_vision.lane_decisions import FILE, predict
 from drivers.local_vision.lane_flow import pack
 from drivers.local_vision.maneuver_features import WEIGHTS
@@ -56,6 +57,10 @@ def run(corpus, features, forecast, reference, out):
     out.mkdir(exist_ok=True, parents=True)
     raw = extract(corpus, features)
     base = ManeuverAdapter(reference)
+    if base.lanes is not None or base.short is not None:
+        raise ValueError(
+            "Use a maneuver or longitudinal parent without an existing lane head"
+        )
     rows = {k: assemble(sub, base) for k, sub in raw.items()}
     disjoint = [{r[-1][0] for r in rows[k]} for k in ("train", "validation", "test")]
     if any(
@@ -101,10 +106,18 @@ def run(corpus, features, forecast, reference, out):
             ck.mkdir(exist_ok=True)
             ref = ck / WEIGHTS
             shutil.copy2(reference / WEIGHTS, ref)
+            parent_files = {}
+            if base.action_values is not None:
+                action = ck / ACTION_FILE
+                shutil.copy2(reference / ACTION_FILE, action)
+                parent_files["longitudinalParent"] = hashlib.sha256(
+                    action.read_bytes()
+                ).hexdigest()
             save_file(
                 {k: np.ascontiguousarray(v, "f8") for k, v in model.items()},
                 ck / FILE,
                 metadata={
+                    **parent_files,
                     "schema": "westward-selective-lane-decisions-v1",
                     "parent": hashlib.sha256(ref.read_bytes()).hexdigest(),
                 },
