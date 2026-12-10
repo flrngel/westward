@@ -321,6 +321,18 @@ def run(
                 if envelope and active and k % 3 == 0:
                     measurement = record_envelope(q, arc, row, rgb, command)
                     if measurement is not None:
+                        if policy.model.image is not None:
+                            im = policy.model.image
+                            pixels = hashlib.sha256(im.tobytes()).hexdigest()
+                            if pixels != row["modelViewSHA256"]:
+                                raise ValueError("Changed motion-envelope decision image")
+                            path = output / f"{q['frame']:07}.png"
+                            if not path.exists():
+                                im.save(path)
+                            measurement["decision"] = {
+                                "query": row["modelQuery"], "pixels": pixels,
+                                "image": str(path.relative_to(corpus)),
+                            }
                         envelopes.write(json.dumps(measurement) + "\n")
                         stats["motion envelopes"] += 1
                 stats["photos"] += 1

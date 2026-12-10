@@ -6,6 +6,7 @@ import math
 import numpy as np
 from control_preferences import force
 from motion_preferences import closest_distance
+from preview_duration import observed_ticks
 
 from drivers.local_vision.action_values import NAMES
 from drivers.local_vision.direct_policy import maneuver_command
@@ -25,7 +26,7 @@ def duration(speed, arc):
     return len(arc)
 
 
-def target(row, actual, arc, applied):
+def target(row, actual, arc, applied, *, preview_limited=False, commands=None):
     if not arc or len(arc) != 15:
         return
     s, o, scene = row["modelInput"], row["observation"], row["roadScene"]
@@ -45,6 +46,13 @@ def target(row, actual, arc, applied):
     if abs(v) < 0.15 and max(p[2] for p in arc) < 0.36:
         return
     ticks = duration(v, arc)
+    if preview_limited:
+        # Add a separate censored label only when the demonstrated speed change
+        # would otherwise extend past the end of all available lane previews.
+        usable = observed_ticks(arc[:ticks], scene["plans"])
+        if usable is None or v < 5:
+            return
+        ticks = usable
     if ticks < 3:
         return
     arc = arc[:ticks]
@@ -62,18 +70,19 @@ def target(row, actual, arc, applied):
         > 0.55
     ):
         return
-    commands = {
-        n: maneuver_command(
-            n,
-            p,
-            bus,
-            o["vision"],
-            o["routeEstimate"],
-            scene,
-            o["surround"]["cornerHazard"],
-        )
-        for n, p in plans.items()
-    }
+    if commands is None:
+        commands = {
+            n: maneuver_command(
+                n,
+                p,
+                bus,
+                o["vision"],
+                o["routeEstimate"],
+                scene,
+                o["surround"]["cornerHazard"],
+            )
+            for n, p in plans.items()
+        }
     if commands[row["decisionInterval"]["maneuver"]] != applied:
         raise ValueError("Changed first pedal law")
     ef = force(actual, v)
@@ -106,7 +115,9 @@ def target(row, actual, arc, applied):
     if not pairs:
         return
     return dict(
-        reason="observed time to change of acceleration",
+        reason="time to end of observed road preview"
+        if preview_limited
+        else "observed time to change of acceleration",
         pairs=pairs,
         seconds=round(ticks * 0.2, 1),
         errors=y,

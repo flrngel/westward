@@ -32,6 +32,9 @@ def record(q, arc, row, camera, applied):
         opts.append(
             {
                 "name": plan["name"],
+                "allowed": True,
+                "path": plan["path"],
+                "timed": plan["timed"],
                 "targetMps": plan["targetMps"],
                 "control": cmd,
                 "corridorErrorM": max(closest_distance(pt, plan["path"]) for pt in arc)
@@ -50,6 +53,8 @@ def record(q, arc, row, camera, applied):
     ):
         raise ValueError("Demonstrated travel is not aligned to the observation")
     return {
+        "schema": "westward.checked-motion.v2",
+        "selected": row["decisionInterval"]["maneuver"],
         "frame": q["frame"],
         "cameraSHA256": hashlib.sha256(camera).hexdigest(),
         "state": state,
@@ -65,7 +70,12 @@ def record(q, arc, row, camera, applied):
             for p in scene["plans"]
             if not p["allowed"]
         ],
-        "source": {"future1": arc[4], "future3": arc[14], "command": q["command"]},
+        "source": {
+            "future1": arc[4],
+            "future3": arc[14],
+            "arc": arc,
+            "command": q["command"],
+        },
         "nearStraight": max(abs(p[0]) for p in arc) <= 0.65
         and q["command"].get("indicator", "off") == "off",
     }
