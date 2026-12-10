@@ -1,5 +1,6 @@
 """Match a persistent maneuver to repeated real controls along an independent expert trajectory."""
 
+from camera_prehistory import CameraHistory, PAST_TICKS
 from verified_teacher_plan import header
 import argparse
 import gzip
@@ -134,6 +135,7 @@ def build(root, original, out, seed, first=None):
     stats = Counter()
     saved = -100000
     previous = -12
+    history = CameraHistory()
     with (
         gzip.open(d / "camera-choices.jsonl.gz", "rt") as fi,
         gzip.open(d / "teacher-motion.jsonl.gz", "rt") as fy,
@@ -153,6 +155,10 @@ def build(root, original, out, seed, first=None):
                 hist.clear()
             previous = fr
             stats["photos"] += 1
+            past = history.add(fr)
+            if past < PAST_TICKS:
+                stats["warmupPhotos"] += 1
+                continue
             item = exposure(q, y)
             if not item:
                 hist.clear()
@@ -168,6 +174,7 @@ def build(root, original, out, seed, first=None):
             target = sequence(hist)
             if not target:
                 continue
+            target["pastCameraTicks"] = past - len(hist) + 1
             camera = d / start["image"]
             with Image.open(camera) as im:
                 if (
@@ -204,6 +211,7 @@ def build(root, original, out, seed, first=None):
         photos=stats["photos"],
         windows=stats["windows"],
         partial=first is not None,
+        minimumPastTicks=PAST_TICKS,
         counts=dict(stats),
         source=dig.hexdigest(),
         output=sha(out / f"{seed}.jsonl"),
@@ -218,7 +226,12 @@ def merge(out):
             for seed in seeds:
                 card = json.loads((out / f"{seed}-receipt.json").read_text())
                 p = out / f"{seed}.jsonl"
-                if card["partial"] or card["output"] != sha(p) or card["windows"] <= 0:
+                if (
+                    card.get("minimumPastTicks") != PAST_TICKS
+                    or card["partial"]
+                    or card["output"] != sha(p)
+                    or card["windows"] <= 0
+                ):
                     raise ValueError("Partial fitting input")
                 with p.open() as src:
                     for l in src:

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import numpy as np
 from PIL import Image
+from camera_prehistory import CameraHistory, PAST_TICKS
 from camera_plan_archive import reuse_complete
 from control_preferences import force
 from drivers.local_vision.direct_policy import maneuver_command
@@ -88,6 +89,7 @@ def build(root, original, out, seed):
     d = root / str(seed)
     out.mkdir(parents=True, exist_ok=True)
     chosen = {}
+    history = CameraHistory()
     counts = Counter()
     with (
         gzip.open(d / "camera-choices.jsonl.gz", "rt") as obs,
@@ -95,8 +97,12 @@ def build(root, original, out, seed):
     ):
         for l, b in zip(obs, lab, strict=True):
             q, y = json.loads(l), json.loads(b)
-            t = measure(q, y)
             counts["photos"] += 1
+            past = history.add(q["frame"])
+            if past < PAST_TICKS:
+                counts["warmupPhotos"] += 1
+                continue
+            t = measure(q, y)
             if t is None:
                 continue
             counts["eligible"] += 1
@@ -121,7 +127,7 @@ def build(root, original, out, seed):
                         pixels=q["pixels"],
                         image=str(Path(str(seed)) / q["image"]),
                     ),
-                    target=t,
+                    target=dict(**t, pastCameraTicks=past),
                 ),
             )
     fout = out / f"{seed}.jsonl"
@@ -139,6 +145,7 @@ def build(root, original, out, seed):
     record = dict(
         seed=seed,
         partial=False,
+        minimumPastTicks=PAST_TICKS,
         windows=len(chosen),
         counts=dict(counts),
         output=sha(fout),
