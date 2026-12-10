@@ -146,7 +146,7 @@ def export(model, bundle, criteria):
     )
 
 
-def train(corpus, dataset, anchors, westward, reference, candidate, out):
+def train(corpus, dataset, anchors, westward, reference, candidate, out, loops=()):
     out.mkdir(parents=True, exist_ok=True)
     if (reference / "maneuver-head.safetensors").read_bytes() != (
         candidate / "maneuver-head.safetensors"
@@ -155,6 +155,14 @@ def train(corpus, dataset, anchors, westward, reference, candidate, out):
     base = ManeuverAdapter(reference)
     m = ManeuverAdapter(candidate)
     rr = extract(corpus, dataset)
+    source_counts = {"original": {k: len(v) for k, v in rr.items()}}
+    for i, (media, labels) in enumerate(loops):
+        extra = extract(media, labels)
+        occupied = {row[-1][0] for sub in rr.values() for row in sub}
+        if any(row[-1][0] in occupied for sub in extra.values() for row in sub):
+            raise ValueError("Overlapping traffic seeds in additional camera trials")
+        source_counts[f"additional{i}"] = {k: len(v) for k, v in extra.items()}
+        rr = {k: [*rr[k], *extra[k]] for k in rr}
     anchor = anchor_sets(anchors, westward)
     sets = [{r[-1][0] for r in rr[k]} for k in ("train", "validation", "test")]
     if any(
@@ -193,6 +201,7 @@ def train(corpus, dataset, anchors, westward, reference, candidate, out):
                     best = rs, st, s, a
     res = {
         "samples": len(rows),
+        "sources": source_counts,
         "trainSeeds": sorted(seeds),
         "validationSearch": log,
         "passed": False,
@@ -260,5 +269,8 @@ if __name__ == "__main__":
         "out",
     ):
         parser.add_argument(name, type=Path)
+    parser.add_argument(
+        "--loop", dest="loops", action="append", type=Path, nargs=2, default=[]
+    )
     result = train(**vars(parser.parse_args()))
     print({k: v for k, v in result.items() if k != "validationSearch"})
