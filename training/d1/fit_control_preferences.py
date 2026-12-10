@@ -7,6 +7,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+import duration_choices
 import fit_action_values as v
 import numpy as np
 from demonstrated_lanes import coverage
@@ -201,6 +202,7 @@ def run(
     preserve_hazards=False,
     traffic_only=False,
     test_physical_progress=False,
+    duration_corpus=None,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
@@ -213,6 +215,12 @@ def run(
     }
     for i, (c, d) in enumerate(loops):
         sets[f"loop{i}"] = v.extract(c, d)
+    if duration_corpus:
+        if not whole_route or not supplement:
+            raise ValueError("Duration training requires the verified combined corpus")
+        extra_dataset = out / "duration-dataset"
+        duration_choices.build(duration_corpus, extra_dataset, corpus)
+        sets["duration"] = v.demonstrations.extract(duration_corpus, extra_dataset)
     lookup = None
     forecast_weights = {}
     forecast_digest = None
@@ -267,7 +275,7 @@ def run(
         control_features if control_history else features,
         per_observation=lookup,
     )
-    domains = {k: z for k, z in rows.items() if k != "controls"}
+    domains = {k: z for k, z in rows.items() if k not in ("controls", "duration")}
     splits = [
         {r["loc"][0] for k, sub in rows.items() if k != "anchors" for r in sub[s]}
         for s in ("train", "validation", "test")
@@ -285,6 +293,12 @@ def run(
         ]
         dm = {k: v.comparisons(selected(k), k == "anchors") for k in domains}
         dm["demo"] = pairs(selected("controls"))
+        if duration_corpus:
+            # Give the short pedal evidence and longer motion evidence equal budgets.
+            dp = duration_choices.pairs(selected("duration"))
+            if not dp:
+                raise ValueError("Empty recorded duration labels in a training fold")
+            dm["demo"] = [(x, p, y, 0.5 * w, k) for x, p, y, w, k in [*dm["demo"], *dp]]
         hazards = [row for k in domains if k != "anchors" for row in selected(k)]
         return v.solve(
             dm, amount, reg, v.hazard_differences(hazards) if preserve_hazards else None
@@ -315,7 +329,20 @@ def run(
             and ctl["corrected"] > ctl["regressed"]
             and ctl["controlErrorReduction"] > 1.0
         )
+        temporal = None
+        if duration_corpus:
+            temporal = duration_choices.grade(
+                rows["duration"][split], w, strength, deployed
+            )
+            success = (
+                safe
+                and ctl["corrected"] >= ctl["regressed"]
+                and ctl["controlErrorReduction"] >= 0
+                and temporal["corrected"] > temporal["regressed"]
+                and temporal["trajectoryErrorReductionM"] >= 0
+            )
         return {
+            "duration": temporal,
             "controls": ctl,
             "domains": z,
             "retentionReview": audit,
@@ -327,6 +354,9 @@ def run(
         "eligibleForNativeComparison": False,
         "controls": {k: len(a) for k, a in rows["controls"].items()},
         "sampling": sources,
+        "durationCounts": {k: len(a) for k, a in rows["duration"].items()}
+        if duration_corpus
+        else None,
         "controlHistory": control_history,
         "trafficPacingOnly": traffic_only,
         "constrainedTrainingHazards": len(
@@ -352,6 +382,13 @@ def run(
                     z["controls"]["controlErrorReduction"],
                     -strength,
                 )
+                if duration_corpus:
+                    d = z["duration"]
+                    key = (
+                        d["corrected"] - d["regressed"],
+                        d["trajectoryErrorReductionM"],
+                        *key,
+                    )
                 if z["passed"] and (best is None or key > best[0]):
                     best = key, w, strength, amount, reg
     if best:
@@ -374,6 +411,11 @@ def run(
             y = result["controls"]
             return (
                 result["safe"]
+                and (
+                    not result["duration"]
+                    or result["duration"]["corrected"]
+                    >= result["duration"]["regressed"]
+                )
                 and not result["retentionReview"]
                 and not y["regressed"]
                 and y["controlErrorReduction"] >= 0
@@ -434,6 +476,7 @@ if __name__ == "__main__":
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
     parser.add_argument("--test-physical-progress", action="store_true")
+    parser.add_argument("--duration-corpus", type=Path)
     parser.add_argument("--traffic-only", action="store_true")
     parser.add_argument("--preserve-hazards", action="store_true")
     parser.add_argument("--wheel-forecast", type=Path)
