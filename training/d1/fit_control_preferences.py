@@ -7,6 +7,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+import pacing_examples
 import duration_choices
 import wait_returns
 import fit_action_values as v
@@ -210,6 +211,7 @@ def run(
     traffic_only=False,
     test_physical_progress=False,
     duration_corpus=None,
+    pacing_corpus=None,
     wait_corpus=None,
     wait_only=False,
     include_slow=False,
@@ -245,12 +247,26 @@ def run(
     }
     for i, (c, d) in enumerate(loops):
         sets[f"loop{i}"] = v.extract(c, d)
+    if pacing_corpus and not duration_corpus:
+        raise ValueError(
+            "Supplemental transitions require the original duration controls"
+        )
+    pacing_coverage = None
     if duration_corpus:
         if not whole_route or not supplement:
             raise ValueError("Duration training requires the verified combined corpus")
         extra_dataset = out / "duration-dataset"
         duration_choices.build(duration_corpus, extra_dataset, corpus)
         sets["duration"] = v.demonstrations.extract(duration_corpus, extra_dataset)
+        if pacing_corpus:
+            path = out / "pacing-dataset"
+            pacing_coverage = pacing_examples.build(
+                pacing_corpus, path, corpus, extra_dataset
+            )
+            additions = v.demonstrations.extract(pacing_corpus, path)
+            sets["duration"] = {
+                sp: [*rr, *additions[sp]] for sp, rr in sets["duration"].items()
+            }
     if wait_corpus:
         if not (wait_only and wheel_forecast):
             raise ValueError(
@@ -448,6 +464,7 @@ def run(
         if duration_corpus
         else None,
         "controlHistory": control_history,
+        "additionalPacingCoverage": pacing_coverage,
         "trafficPacingOnly": traffic_only,
         "throughTrafficOnly": through_only,
         "referenceWaitOnly": wait_only and not include_slow,
@@ -614,6 +631,7 @@ if __name__ == "__main__":
     parser.add_argument("--whole-route", action="store_true")
     parser.add_argument("--test-physical-progress", action="store_true")
     parser.add_argument("--duration-corpus", type=Path)
+    parser.add_argument("--pacing-corpus", type=Path)
     parser.add_argument("--wait-corpus", type=Path)
     parser.add_argument("--diagnostic-export", action="store_true")
     parser.add_argument("--green-queue", action="store_true")

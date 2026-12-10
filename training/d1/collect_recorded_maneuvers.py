@@ -19,6 +19,7 @@ from demonstrated_lanes import label as measured_lane_choice
 from demonstration_seeds import SEEDS
 from motion_envelope import record as record_envelope
 from motion_preferences import source_windows, teach
+from pacing_windows import schedule as pacing_schedule
 from playwright.sync_api import sync_playwright
 
 from drivers.local_vision.windshield_expansion import ExpansionHistory
@@ -242,6 +243,7 @@ def run(
     control_targets=False,
     duration_targets=False,
     envelope=False,
+    pacing_events=False,
 ):
     if seed not in SEEDS:
         raise ValueError("Unregistered training traffic")
@@ -266,10 +268,18 @@ def run(
     policy = CollectionPolicy(plan, random.Random(seed))
     policy.decision_input_schema = "road"
     policy.model = PreviousControl()
-    event_windows = event_windows or focused
+    if pacing_events and (not duration_targets or focused):
+        raise ValueError(
+            "Pacing histories require their own duration collection schedule"
+        )
+    event_windows = event_windows or focused or pacing_events
     policy.planner.compare_visible_lanes = event_windows
     mask, window_plan = (
-        coverage(tape, 5 * seconds, focused=focused) if event_windows else (None, None)
+        pacing_schedule(tape, 5 * seconds)
+        if pacing_events
+        else coverage(tape, 5 * seconds, focused=focused)
+        if event_windows
+        else (None, None)
     )
     if event_windows:
         with tape.open() as source:
@@ -494,6 +504,22 @@ def run(
                     and k - last_duration >= 3
                 ):
                     target = duration_target(row, q["command"], arc, command)
+                    if pacing_events and not target:
+                        for bend, clipped in (
+                            (False, True),
+                            (True, False),
+                            (True, True),
+                        ):
+                            target = duration_target(
+                                row,
+                                q["command"],
+                                arc,
+                                command,
+                                measured_bend=bend,
+                                preview_limited=clipped,
+                            )
+                            if target:
+                                break
                     if target:
                         im = policy.model.image
                         sha = hashlib.sha256(im.tobytes()).hexdigest()
@@ -676,7 +702,9 @@ def run(
                 "stats": stats,
                 "sourceTapeSHA256": digest,
                 "cameraEvidenceSHA256": raw.hexdigest(),
-                "sampling": "stratified-onboard-events-v1"
+                "sampling": "full-commute-pedal-transitions-v1"
+                if pacing_events
+                else "stratified-onboard-events-v1"
                 if focused
                 else "onboard-event-windows-v1"
                 if event_windows
@@ -700,6 +728,7 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int, required=True)
     p.add_argument("--envelope", action="store_true")
+    p.add_argument("--pacing-events", action="store_true")
     p.add_argument("--focused", action="store_true")
     p.add_argument("--duration-targets", action="store_true")
     p.add_argument("--control-targets", action="store_true")
@@ -728,6 +757,7 @@ if __name__ == "__main__":
                 args.control_targets,
                 args.duration_targets,
                 args.envelope,
+                args.pacing_events,
             )
         finally:
             browser.close()
