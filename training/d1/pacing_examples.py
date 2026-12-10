@@ -17,7 +17,10 @@ def build(corpus, out, primary, existing):
             for l in f:
                 r = json.loads(l)
                 i = r["input"]
-                before[i["seed"], i["frame"]] = r["audit"]["camera"]
+                before[i["seed"], i["frame"]] = (
+                    r["audit"]["camera"],
+                    i["state"]["vehicle"],
+                )
         counts = Counter()
         seen = set()
         with (out / (split + ".jsonl")).open("w") as dest:
@@ -84,8 +87,13 @@ def build(corpus, out, primary, existing):
                         if key in before:
                             # A new sensor history may legitimately have different reconstruction
                             # for a repeated raw exposure. Never count either frame twice.
-                            if before[key] != r["audit"]["camera"]:
-                                raise ValueError("Repeated raw exposure changed")
+                            camera, vehicle = before[key]
+                            if vehicle != i["state"]["vehicle"]:
+                                raise ValueError(
+                                    "Repeated physical vehicle measurement changed"
+                                )
+                            if camera != r["audit"]["camera"]:
+                                counts["repeated frame with different pixels"] += 1
                             counts["repeated frame omitted"] += 1
                             continue
                         im = Path(i["image"])
