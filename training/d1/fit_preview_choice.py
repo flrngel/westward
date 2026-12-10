@@ -27,6 +27,12 @@ def corpus(teacher, causal, data, reference, physical_only, native_tutors=False)
             or NAME not in item["menu"]
         ):
             raise ValueError("Wrong training observation")
+        if native_tutors and not item["state"]["feasiblePaths"][NAME].get("paceRange"):
+            if origin != "physical":
+                raise ValueError(
+                    "Tutor source lacks its registered intermediate profile"
+                )
+            return
         src = root / item["image"]
         name = f"{origin}-{item['seed']}-{item['section']}-{item['frame']}.png"
         link = data / name

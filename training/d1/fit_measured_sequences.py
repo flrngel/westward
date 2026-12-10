@@ -44,7 +44,13 @@ def grade(rs, m):
         )
         if t["fromRest"] and t["futureTravelM"] < 0.55 and adv > 1:
             c["newFalseStarts"] += 1
-        if t["futureTravelM"] > 2.5 and j == "yield" and i != "yield":
+        if (
+            t["futureTravelM"] > 2.5
+            and j == "yield"
+            and i != "yield"
+            and t["nextSpeedMps"] >= s["vehicle"]["wheelSpeedMps"] - 0.12
+            and (j, i) not in d
+        ):
             c["newHolds"] += 1
     return dict(c)
 
