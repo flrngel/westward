@@ -12,6 +12,7 @@ from pathlib import Path
 import cv2
 from collect_commitment_returns import drive, observe
 from collect_fresh_choices import CollectionPolicy
+from control_preferences import target as control_target
 from demonstrated_lanes import LaneHistory, coverage
 from demonstrated_lanes import label as measured_lane_choice
 from demonstration_seeds import SEEDS
@@ -227,7 +228,15 @@ def record_intent(
     )
 
 
-def run(page, corpus, seed, seconds, event_windows=False, focused=False):
+def run(
+    page,
+    corpus,
+    seed,
+    seconds,
+    event_windows=False,
+    focused=False,
+    control_targets=False,
+):
     if seed not in SEEDS:
         raise ValueError("Unregistered training traffic")
     output = corpus / f"camera-{seed}"
@@ -256,6 +265,7 @@ def run(page, corpus, seed, seconds, event_windows=False, focused=False):
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
+    last_control = -100
     last_motion = -100
     n = 0
     with (
@@ -264,6 +274,7 @@ def run(page, corpus, seed, seconds, event_windows=False, focused=False):
         (output / "intent.partial").open("w") as intents,
         (output / "labels.partial").open("w") as sink,
         (output / "motion.partial").open("w") as motion,
+        (output / "controls.partial").open("w") as controls,
     ):
         for k, (q, arc) in enumerate(source_windows(f)):
             if k >= 5 * seconds:
@@ -280,7 +291,7 @@ def run(page, corpus, seed, seconds, event_windows=False, focused=False):
                 if not equal_bus(bus, q["bus"]):
                     raise ValueError(f"Onboard source changed at {k}")
                 policy.model.image = None
-                _, _, _, row = policy.decide(rgb, bus)
+                command, _, _, row = policy.decide(rgb, bus)
                 raw.update(rgb)
                 # Supervision is computed only after the observation, menu and history exist.
                 ds = supervise(row, q["evaluator"])
@@ -337,6 +348,41 @@ def run(page, corpus, seed, seconds, event_windows=False, focused=False):
                     sink.write(json.dumps(record) + "\n")
                     last_saved = k
                     stats["label " + name] += 1
+                if (
+                    control_targets
+                    and active
+                    and policy.model.image is not None
+                    and k - last_control >= 5
+                ):
+                    measured = control_target(row, q["command"], arc, command)
+                    if measured:
+                        im = policy.model.image
+                        pixels = hashlib.sha256(im.tobytes()).hexdigest()
+                        if pixels != row["modelViewSHA256"]:
+                            raise ValueError("Wrong actuator decision image")
+                        dest = output / f"{k * 12:07}.png"
+                        if not dest.exists():
+                            im.save(dest)
+                        case = {
+                            "input": {
+                                "seed": seed,
+                                "section": section(k),
+                                "frame": q["frame"],
+                                "menu": list(row["modelInput"]["feasiblePaths"]),
+                                "state": row["modelInput"],
+                                "query": row["modelQuery"],
+                                "pixels": pixels,
+                                "image": str(dest.relative_to(corpus)),
+                            },
+                            "target": measured,
+                            "audit": {
+                                "sourceFrame": q["frame"],
+                                "camera": hashlib.sha256(rgb).hexdigest(),
+                            },
+                        }
+                        controls.write(json.dumps(case) + "\n")
+                        stats["control preferences"] += 1
+                        last_control = k
                 if active and policy.model.image is not None and k - last_motion >= 5:
                     label = teach(row, arc)
                     if label is not None:
@@ -468,6 +514,10 @@ def run(page, corpus, seed, seconds, event_windows=False, focused=False):
         raise ValueError("Incomplete timed source")
     (output / "labels.partial").replace(output / "labels.jsonl")
     (output / "motion.partial").replace(output / "motion.jsonl")
+    if control_targets:
+        (output / "controls.partial").replace(output / "controls.jsonl")
+    else:
+        (output / "controls.partial").unlink()
     (output / "intent.partial").replace(output / "intent.jsonl")
     (output / "lanes.partial").replace(output / "lanes.jsonl")
     stats["ticks"] = n
@@ -486,6 +536,7 @@ def run(page, corpus, seed, seconds, event_windows=False, focused=False):
                 else "chronological-onboard-v1",
                 "coverage": window_plan,
                 "goalSeedExcluded": True,
+                "measuredControlPreferences": control_targets,
                 "seconds": seconds,
             },
             indent=2,
@@ -500,6 +551,7 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int, required=True)
     p.add_argument("--focused", action="store_true")
+    p.add_argument("--control-targets", action="store_true")
     p.add_argument("--event-windows", action="store_true")
     args = p.parse_args()
     with sync_playwright() as pw:
@@ -522,6 +574,7 @@ if __name__ == "__main__":
                 args.seconds,
                 args.event_windows,
                 args.focused,
+                args.control_targets,
             )
         finally:
             browser.close()
