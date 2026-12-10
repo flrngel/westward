@@ -29,7 +29,20 @@ def build(corpus, out, *, motion_targets=False):
             folder = corpus / f"camera-{seed}"
             receipt = json.loads((folder / "summary.json").read_text())
             ticks = receipt["stats"]["ticks"]
-            if receipt.get("sampling") == "chronological-onboard-v1":
+            tape = corpus / f"{seed}-source.jsonl"
+            if receipt.get("sampling") == "onboard-event-windows-v1":
+                from demonstrated_lanes import coverage
+
+                _, plan = coverage(tape, ticks)
+                saved = receipt["coverage"]
+                complete = (
+                    ticks == 5 * receipt["seconds"]
+                    and ticks > 0
+                    and saved["photos"] == plan["photos"] == receipt["stats"]["photos"]
+                    and saved["tickMaskSHA256"] == plan["tickMaskSHA256"]
+                    and bool(receipt.get("cameraEvidenceSHA256"))
+                )
+            elif receipt.get("sampling") == "chronological-onboard-v1":
                 blocks, tail = divmod(ticks, 450)
                 complete = (
                     ticks == 5 * receipt["seconds"]
@@ -41,7 +54,6 @@ def build(corpus, out, *, motion_targets=False):
                 complete = ticks == 3000
             if not receipt["teacherOnly"] or receipt["seed"] != seed or not complete:
                 raise ValueError("Incomplete demonstrated section")
-            tape = corpus / f"{seed}-source.jsonl"
             if (
                 hashlib.sha256(tape.read_bytes()).hexdigest()
                 != receipt["sourceTapeSHA256"]

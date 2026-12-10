@@ -12,6 +12,8 @@ from pathlib import Path
 import cv2
 from collect_commitment_returns import drive, observe
 from collect_fresh_choices import CollectionPolicy
+from demonstrated_lanes import coverage
+from demonstrated_lanes import label as measured_lane_choice
 from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
@@ -139,7 +141,7 @@ def photographed(k):
     return k % 450 < 125
 
 
-def run(page, corpus, seed, seconds):
+def run(page, corpus, seed, seconds, event_windows=False):
     if seed not in (8421, 11003, 17389, 29443):
         raise ValueError("Unregistered training traffic")
     output = corpus / f"camera-{seed}"
@@ -151,7 +153,16 @@ def run(page, corpus, seed, seconds):
     policy = CollectionPolicy(plan, random.Random(seed))
     policy.decision_input_schema = "road"
     policy.model = PreviousControl()
+    policy.planner.compare_visible_lanes = event_windows
+    mask, window_plan = coverage(tape, 5 * seconds) if event_windows else (None, None)
+    if event_windows:
+        with tape.open() as source:
+            indicators = [
+                json.loads(l)["command"].get("indicator", "off") for l in source
+            ]
     stats = Counter()
+    warm = 0
+    last_lane = -100
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
@@ -159,6 +170,7 @@ def run(page, corpus, seed, seconds):
     n = 0
     with (
         tape.open() as f,
+        (output / "lanes.partial").open("w") as lanes,
         (output / "labels.partial").open("w") as sink,
         (output / "motion.partial").open("w") as motion,
     ):
@@ -171,7 +183,8 @@ def run(page, corpus, seed, seconds):
                 require_headroom()
                 if footprint(os.getpid()) > 4 * 1024**3:
                     raise MemoryError("Camera collection exceeded four GiB")
-            if photographed(k):
+            if bool(mask[k]) if event_windows else photographed(k):
+                warm += 1
                 rgb, bus = observe(page)
                 if not equal_bus(bus, q["bus"]):
                     raise ValueError(f"Onboard source changed at {k}")
@@ -183,7 +196,7 @@ def run(page, corpus, seed, seconds):
                 err, name = ds[0]
                 fx, fz = q["evaluator"]["future3"][:2]
                 px, pz = row["modelInput"]["feasiblePaths"][name]["inThreeSecondsM"]
-                active = k < 450 or k % 450 >= 20
+                active = k < warm or warm > 20
                 stats["photos"] += 1
                 stats["moving"] += fz > 6
                 stats["representableMoving"] += (
@@ -263,6 +276,46 @@ def run(page, corpus, seed, seconds):
                         motion.write(json.dumps(sample) + "\n")
                         stats["directional " + label["direction"]] += 1
                         last_motion = k
+                if active and event_windows:
+                    paths = row["modelInput"]["feasiblePaths"]
+                    stats["lane offered"] += any(
+                        p.get("observedTraffic") for p in paths.values()
+                    )
+                    stats["indicator"] += indicators[k] != "off"
+                    if policy.model.image is not None and k - last_lane >= 5:
+                        y = measured_lane_choice(row, arc, indicators[k : k + 15])
+                        if y is not None:
+                            im = policy.model.image
+                            pixels = hashlib.sha256(im.tobytes()).hexdigest()
+                            if pixels != row["modelViewSHA256"]:
+                                raise ValueError("Wrong native lane montage")
+                            path = output / f"{k * 12:07}.png"
+                            if not path.exists():
+                                im.save(path)
+                            lanes.write(
+                                json.dumps(
+                                    {
+                                        "input": {
+                                            "seed": seed,
+                                            "section": section(k),
+                                            "frame": k * 12,
+                                            "menu": list(paths),
+                                            "state": row["modelInput"],
+                                            "query": row["modelQuery"],
+                                            "image": str(path.relative_to(corpus)),
+                                            "pixels": pixels,
+                                        },
+                                        "target": y,
+                                        "audit": {
+                                            "camera": hashlib.sha256(rgb).hexdigest(),
+                                            "sourceFrame": q["frame"],
+                                        },
+                                    }
+                                )
+                                + "\n"
+                            )
+                            stats["lane " + y["choice"]] += 1
+                            last_lane = k
                 memory = synchronize(policy, row, q["command"], memory)
             else:
                 h = policy.harness
@@ -273,7 +326,14 @@ def run(page, corpus, seed, seconds):
                     h.route.integrate(b)
                     h.time += 1 / 60
                 h.route.observe(state[-1]["wheelSpeedMps"])
-                if k % 450 == 449:
+                warm = 0
+                if (
+                    mask is not None
+                    and k + 1 < len(mask)
+                    and mask[k + 1]
+                    or mask is None
+                    and k % 450 == 449
+                ):
                     policy.intent.active = {}
                     policy.recent_context = []
                     memory = None, 0
@@ -304,6 +364,7 @@ def run(page, corpus, seed, seconds):
         raise ValueError("Incomplete timed source")
     (output / "labels.partial").replace(output / "labels.jsonl")
     (output / "motion.partial").replace(output / "motion.jsonl")
+    (output / "lanes.partial").replace(output / "lanes.jsonl")
     stats["ticks"] = n
     (output / "summary.json").write_text(
         json.dumps(
@@ -313,7 +374,10 @@ def run(page, corpus, seed, seconds):
                 "stats": stats,
                 "sourceTapeSHA256": digest,
                 "cameraEvidenceSHA256": raw.hexdigest(),
-                "sampling": "chronological-onboard-v1",
+                "sampling": "onboard-event-windows-v1"
+                if event_windows
+                else "chronological-onboard-v1",
+                "coverage": window_plan,
                 "goalSeedExcluded": True,
                 "seconds": seconds,
             },
@@ -328,6 +392,7 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int, required=True)
+    p.add_argument("--event-windows", action="store_true")
     args = p.parse_args()
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", args=["--use-angle=metal"])
@@ -342,6 +407,6 @@ if __name__ == "__main__":
                 """async s=>{const {run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed:s})}""",
                 args.seed,
             )
-            run(page, args.corpus, args.seed, args.seconds)
+            run(page, args.corpus, args.seed, args.seconds, args.event_windows)
         finally:
             browser.close()
