@@ -121,11 +121,22 @@ def arm(
     }
 
 
-def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
+def check(
+    url,
+    seed,
+    sites,
+    search_seconds,
+    seconds,
+    reference,
+    candidate,
+    out,
+    deployment=False,
+):
     if seed == 61583 or not sites or min(search_seconds, seconds) <= 0:
         raise ValueError("Choose a separate traffic seed and a positive duration")
     out.mkdir(parents=True, exist_ok=True)
     report = {
+        "comparison": "deployed-three-arm" if deployment else "shared-menu-heads",
         "seed": seed,
         "sites": sites,
         "seconds": seconds,
@@ -168,7 +179,7 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                 report["sharedLaneChoiceMenu"] = pol.planner.compare_visible_lanes
                 pol.model = model
                 pol.decision_input_schema = "road"
-                model.engine.adapter = shadow
+                model.engine.adapter = alt if deployment else shadow
                 search = {"startM": site, "calls": 0, "ticks": 0}
                 report["searched"].append(search)
                 for k in range(5 * search_seconds):
@@ -180,7 +191,66 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                     cmd, _, _, source = pol.decide(rgb, bus)
                     search["ticks"] += 1
                     search["calls"] += int(source["decisionInterval"]["modelCalled"])
-                    if shadow.diverged:
+                    # A deployment comparison includes the candidate's camera-checked lane
+                    # menu. Replay each native policy from the same pre-decision state.
+                    variants = []
+                    maneuver = source["decisionInterval"]["maneuver"]
+
+                    def replay_input(head, enabled, before=before, rgb=rgb, bus=bus):
+                        probe = copy_driver(before, model)
+                        probe.planner.compare_visible_lanes = enabled
+                        model.engine.adapter = head
+                        try:
+                            return probe.decide(rgb, bus)[3]
+                        finally:
+                            model.engine.adapter = alt
+
+                    if deployment:
+                        paths = source["modelInput"]["feasiblePaths"]
+                        offered = any(
+                            n in ("change_left", "change_right")
+                            and "observedTraffic" in v
+                            for n, v in paths.items()
+                        )
+                        if source["decisionInterval"]["modelCalled"] and offered:
+                            search["nativeLaneOffers"] = (
+                                search.get("nativeLaneOffers", 0) + 1
+                            )
+                            original = replay_input(
+                                base, getattr(base, "lanes", None) is not None
+                            )
+                            if original["decisionInterval"]["maneuver"] != maneuver:
+                                variants = [
+                                    (
+                                        "reference",
+                                        base,
+                                        getattr(base, "lanes", None) is not None,
+                                        original,
+                                    ),
+                                    (
+                                        "referenceWithMenu",
+                                        base,
+                                        True,
+                                        replay_input(base, True),
+                                    ),
+                                    ("candidate", alt, True, source),
+                                ]
+                    elif shadow.diverged:
+                        variants = [
+                            (
+                                "reference",
+                                base,
+                                before.planner.compare_visible_lanes,
+                                source,
+                            ),
+                            (
+                                "candidate",
+                                alt,
+                                before.planner.compare_visible_lanes,
+                                source,
+                            ),
+                        ]
+                    if variants:
                         ident = page.evaluate("rec.saveTrainingView()")
                         try:
                             initial = page.evaluate("rec.trialState()")
@@ -189,17 +259,15 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                                 firstExposure=hashlib.sha256(rgb).hexdigest(),
                                 arms={},
                             )
-                            for key, adapter in (
-                                ("reference", base),
-                                ("candidate", alt),
-                            ):
+                            for key, adapter, menu, first_row in variants:
+                                before.planner.compare_visible_lanes = menu
                                 with (out / (key + ".jsonl")).open("w") as f:
                                     report["arms"][key] = arm(
                                         page,
                                         before,
                                         model,
                                         adapter,
-                                        source,
+                                        first_row,
                                         ident,
                                         rgb,
                                         bus,
@@ -207,9 +275,26 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                                         seconds,
                                         f,
                                     )
-                            a, b = report["arms"].values()
+                                if (
+                                    deployment
+                                    and report["arms"][key]["firstManeuver"]
+                                    != first_row["decisionInterval"]["maneuver"]
+                                ):
+                                    raise ValueError(
+                                        "Native policy failed to reproduce its own first decision"
+                                    )
+                            a, b = (
+                                report["arms"]["reference"],
+                                report["arms"]["candidate"],
+                            )
+                            if deployment:
+                                c = report["arms"]["referenceWithMenu"]
+                                report["menuDeltaM"] = c["progressM"] - a["progressM"]
+                                report["weightsDeltaM"] = (
+                                    b["progressM"] - c["progressM"]
+                                )
                             if (
-                                a["firstManeuver"]
+                                (b if deployment else a)["firstManeuver"]
                                 != source["decisionInterval"]["maneuver"]
                                 or a["firstManeuver"] == b["firstManeuver"]
                                 or min(a["calls"], b["calls"]) < 1
@@ -242,6 +327,11 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("out", type=Path)
+    p.add_argument(
+        "--deployment",
+        action="store_true",
+        help="Compare the shipped parent, the parent with the checked lane menu, and the trained deployment.",
+    )
     p.add_argument("--url", required=True)
     p.add_argument("--reference", required=True, type=Path)
     p.add_argument("--candidate", required=True, type=Path)
