@@ -14,7 +14,13 @@ from demonstration_seeds import splits as traffic_splits
 from fit_seed_consensus import predict, review_stopped_maneuvers
 from safetensors.numpy import save_file
 
-from drivers.local_vision.action_values import CONSENSUS_SCHEMA, FILE
+from drivers.local_vision.action_values import (
+    CONSENSUS_SCHEMA,
+    CONTROL_SCHEMA,
+    FILE,
+    control_features,
+    features,
+)
 from drivers.local_vision.maneuver_head import ManeuverAdapter
 
 
@@ -186,6 +192,7 @@ def run(
     loops,
     whole_route=False,
     supplement=None,
+    control_history=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
@@ -198,7 +205,9 @@ def run(
     }
     for i, (c, d) in enumerate(loops):
         sets[f"loop{i}"] = v.extract(c, d)
-    rows, rep = v.transform(sets, base)
+    rows, rep = v.transform(
+        sets, base, control_features if control_history else features
+    )
     domains = {k: z for k, z in rows.items() if k != "controls"}
     splits = [
         {r["loc"][0] for k, sub in rows.items() if k != "anchors" for r in sub[s]}
@@ -249,6 +258,7 @@ def run(
         "eligibleForNativeComparison": False,
         "controls": {k: len(a) for k, a in rows["controls"].items()},
         "sampling": sources,
+        "controlHistory": control_history,
         "omittedSeeds": [seeds[i::5] for i in range(5)],
         "validation": [],
     }
@@ -290,7 +300,7 @@ def run(
                 },
                 ck / FILE,
                 metadata={
-                    "schema": CONSENSUS_SCHEMA,
+                    "schema": CONTROL_SCHEMA if control_history else CONSENSUS_SCHEMA,
                     "parent": hashlib.sha256(ref.read_bytes()).hexdigest(),
                 },
             )
@@ -315,6 +325,7 @@ if __name__ == "__main__":
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
+    parser.add_argument("--control-history", action="store_true")
     parser.add_argument("--supplement", type=Path)
     parser.add_argument("--loops", nargs=2, type=Path, action="append", default=[])
     run(**vars(parser.parse_args()))

@@ -70,6 +70,60 @@ def features(name, state, visual, prior):
     ]
 
 
+def control_features(name, state, visual, prior):
+    """Represent how each offered speed would change the car's recent observed motion."""
+    from .trajectory_planner import SERVICE_DECEL, pedal_acceleration
+
+    v, t = state["vehicle"], state["temporal"]
+    speed = max(0.0, v["wheelSpeedMps"])
+    target = state["feasiblePaths"][name]["targetMph"] * 0.44704
+    # Nominal demand only. The downstream servo still applies all signal and headway bounds.
+    demand = -SERVICE_DECEL if name == "yield" else pedal_acceleration(speed, target)
+    accel = np.clip(v.get("longitudinalAccelMps2", 0), -9, 5)
+    drag = 0.92 + 0.0024 * speed**2 - 9.81 * np.sin(np.deg2rad(v.get("pitchDeg", 0)))
+    current = v.get("throttle", 0) * (
+        0.92 + 4.8 * max(0.18, 1 - speed / 54)
+    ) - 8.5 * v.get("brake", 0)
+    effort = demand + drag
+    previous = t.get("previousManeuver")
+    history = [e for e in t.get("recent", []) if 0.4 <= e.get("secondsAgo", 0) <= 2]
+    past = max(history, key=lambda e: e["secondsAgo"], default={})
+    dt = past.get("secondsAgo", 1)
+    trend = np.clip(
+        (speed - past.get("speedMph", speed / 0.44704) * 0.44704) / dt, -9, 5
+    )
+    gap = t.get("frontGapM")
+    change = (
+        np.clip((gap - past["gapM"]) / dt, -12, 12)
+        if gap is not None and past.get("gapM") is not None
+        else 0
+    )
+    accelerating, braking = max(demand, 0), max(-demand, 0)
+    moving = min(1.0, speed / 2.0)
+    return np.r_[
+        features(name, state, visual, prior),
+        abs(demand - accel),
+        abs(effort - current),
+        max(0, current - effort),
+        max(0, effort - current),
+        abs(demand - trend),
+        demand * trend,
+        demand * accel,
+        accelerating * change,
+        braking * change,
+        accelerating * v.get("brake", 0),
+        braking * v.get("throttle", 0),
+        accelerating * (1 - moving),
+        braking * (1 - moving),
+        (name == previous) * min(t.get("intentAgeS") or 0, 6),
+        (name == previous) * abs(demand - accel),
+        accelerating * float(previous == "yield"),
+        braking * float(previous == "yield"),
+        accelerating * drag,
+        braking * drag,
+    ]
+
+
 def probabilities(names, prior, adjustments):
     p = np.asarray(prior, dtype="f8")
     old = int(p.argmax())
@@ -87,6 +141,9 @@ def probabilities(names, prior, adjustments):
 CONSENSUS_SCHEMA = "westward-longitudinal-seed-consensus-v1"
 
 
+CONTROL_SCHEMA = "westward-d1-control-history-consensus-v1"
+
+
 def vote(names, prior, x, weights, strength):
     if weights.ndim == 1:
         return probabilities(names, prior, strength * np.clip(x @ weights, -8, 8))
@@ -102,7 +159,7 @@ class LongitudinalChoices:
         with safe_open(directory / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
-                meta["schema"] not in (SCHEMA, CONSENSUS_SCHEMA)
+                meta["schema"] not in (SCHEMA, CONSENSUS_SCHEMA, CONTROL_SCHEMA)
                 or meta["parent"]
                 != hashlib.sha256(
                     (directory / "maneuver-head.safetensors").read_bytes()
@@ -111,6 +168,9 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
+            self.features = (
+                control_features if meta["schema"] == CONTROL_SCHEMA else features
+            )
             self.data = {
                 k: f.get_tensor(k)
                 for k in (
@@ -142,7 +202,11 @@ class LongitudinalChoices:
         h = h / max(1e-8, np.linalg.norm(h))
         v = np.clip((h - m["hiddenMean"]) @ m["basis"] / m["hiddenScale"], -4, 4)
         f = np.stack(
-            [features(n, state, v, p[i]) for i, n in enumerate(names) if n in NAMES]
+            [
+                self.features(n, state, v, p[i])
+                for i, n in enumerate(names)
+                if n in NAMES
+            ]
         )
         z = np.clip((f - m["mean"]) / m["scale"], -4, 4)
         return vote(names, p, z, m["weight"], m["strength"][0])
