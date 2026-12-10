@@ -244,6 +244,18 @@ def run(
     tape = corpus / f"{seed}-source.jsonl"
     with tape.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
+    if control_targets:
+        full = json.loads((corpus / f"{seed}-browser-receipt.json").read_text())
+        if (
+            full["seed"] != seed
+            or not full["reachedGoal"]
+            or full["incident"]
+            or full["sourceTapeSHA256"] != digest
+            or seconds > full["seconds"]
+        ):
+            raise ValueError(
+                "Control labels require the verified tape of a completed clean drive"
+            )
     plan = page.evaluate("seed=>rec.resetTrial({seed,station:0})", seed)
     policy = CollectionPolicy(plan, random.Random(seed))
     policy.decision_input_schema = "road"
