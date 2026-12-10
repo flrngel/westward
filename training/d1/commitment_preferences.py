@@ -7,6 +7,7 @@ import numpy as np
 from control_preferences import force
 from motion_preferences import closest_distance
 from preview_duration import observed_ticks
+from observed_bends import follows_bend
 
 from drivers.local_vision.action_values import NAMES
 from drivers.local_vision.direct_policy import maneuver_command
@@ -26,7 +27,16 @@ def duration(speed, arc):
     return len(arc)
 
 
-def target(row, actual, arc, applied, *, preview_limited=False, commands=None):
+def target(
+    row,
+    actual,
+    arc,
+    applied,
+    *,
+    preview_limited=False,
+    commands=None,
+    measured_bend=False,
+):
     if not arc or len(arc) != 15:
         return
     s, o, scene = row["modelInput"], row["observation"], row["roadScene"]
@@ -56,7 +66,12 @@ def target(row, actual, arc, applied, *, preview_limited=False, commands=None):
     if ticks < 3:
         return
     arc = arc[:ticks]
-    if min(p[1] for p in arc) < -0.05 or max(abs(p[0]) for p in arc) > 0.65:
+    if min(p[1] for p in arc) < -0.05:
+        return
+    if measured_bend:
+        if not follows_bend(arc, scene["plans"]):
+            return
+    elif max(abs(p[0]) for p in arc) > 0.65:
         return
     plans = {p["name"]: p for p in scene["plans"] if p["allowed"] and p["name"] in menu}
     if set(plans) != set(menu):
@@ -115,7 +130,9 @@ def target(row, actual, arc, applied, *, preview_limited=False, commands=None):
     if not pairs:
         return
     return dict(
-        reason="time to end of observed road preview"
+        reason="measured motion along the observed bend"
+        if measured_bend
+        else "time to end of observed road preview"
         if preview_limited
         else "observed time to change of acceleration",
         pairs=pairs,

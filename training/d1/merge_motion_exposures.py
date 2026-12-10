@@ -12,7 +12,7 @@ from commitment_preferences import target
 from demonstration_seeds import splits
 
 
-def label(row):
+def label(row, *, measured_bends=False):
     if row["schema"] != "westward.checked-motion.v2":
         raise ValueError("Missing the complete checked paths and delivered controls")
     opts = row["options"]
@@ -28,7 +28,9 @@ def label(row):
         "modelInput": s,
         "decisionInterval": {"maneuver": row["selected"]},
     }
-    for clipped in (False, True):
+    for bend, clipped in [(False, False), (False, True)] + (
+        [(True, False), (True, True)] if measured_bends else []
+    ):
         y = target(
             r,
             source["command"],
@@ -36,6 +38,7 @@ def label(row):
             cmds[row["selected"]],
             commands=cmds,
             preview_limited=clipped,
+            measured_bend=bend,
         )
         if y:
             return y
@@ -52,7 +55,7 @@ def link(src, dst):
         dst.symlink_to(src.resolve())
 
 
-def run(envelopes, reference, out):
+def run(envelopes, reference, out, measured_bends=False):
     stats = {}
     for part, seeds in splits(True).items():
         counts = Counter()
@@ -98,7 +101,7 @@ def run(envelopes, reference, out):
                 if "decision" not in row:
                     continue
                 fr = row["frame"]
-                y = label(row)
+                y = label(row, measured_bends=measured_bends)
                 if not y:
                     continue
                 pic = row["decision"]
@@ -149,4 +152,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("envelopes", "reference", "out"):
         p.add_argument(k, type=Path)
+    p.add_argument("--measured-bends", action="store_true")
     run(**vars(p.parse_args()))
