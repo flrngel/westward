@@ -12,7 +12,7 @@ from pathlib import Path
 import cv2
 from collect_commitment_returns import copy_driver, drive, observe
 from collect_fresh_choices import CollectionPolicy
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from drivers.local_vision.memory_pressure import (
     FOOTPRINT_LIMIT,
@@ -303,7 +303,21 @@ def collect(url, corpus, sites, out, seconds, seed):
                 dst = out / f"{seed}-{site['section']}-{site['frame']}.json"
                 if dst.exists():
                     continue
-                result = site_run(page, corpus, site, dst, seconds)
+                try:
+                    result = site_run(page, corpus, site, dst, seconds)
+                except BrowserError as err:
+                    # A different historical actor may change the route before this
+                    # frame. Keep that missing exposure explicit, then reset the next site.
+                    key = "Checkpoint replay diverged at frame "
+                    if key not in str(err):
+                        raise
+                    frame = int(str(err).split(key, 1)[1].split()[0])
+                    result = {
+                        "site": site,
+                        "excluded": "historical controls did not reproduce",
+                        "firstDivergentFrame": frame,
+                    }
+
                 dst.write_text(json.dumps(result) + "\n")
                 print(
                     dst.name,
