@@ -21,6 +21,7 @@ from motion_envelope import record as record_envelope
 from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
+from drivers.local_vision.windshield_expansion import ExpansionHistory
 from drivers.local_vision.lane_traffic import observed_choices
 from drivers.local_vision.memory_pressure import footprint, require_headroom
 from drivers.local_vision.road_scene import path_axes
@@ -278,6 +279,7 @@ def run(
     warm = 0
     last_lane = -100
     future_lane = LaneHistory()
+    observed_expansion = ExpansionHistory() if envelope else None
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
@@ -312,6 +314,13 @@ def run(
                 policy.model.image = None
                 command, _, _, row = policy.decide(rgb, bus)
                 raw.update(rgb)
+                optical = {}
+                if observed_expansion:
+                    ob = row["observation"]
+                    optical = observed_expansion.update(
+                        ob["surround"]["tracks"], ob["vehicle"], k / 5
+                    )
+
                 # Supervision is computed only after the observation, menu and history exist.
                 ds = supervise(row, q["evaluator"])
                 err, name = ds[0]
@@ -321,16 +330,64 @@ def run(
                 if envelope and active and k % 3 == 0:
                     measurement = record_envelope(q, arc, row, rgb, command)
                     if measurement is not None:
+                        measurement["windshieldExpansion"] = {
+                            str(key): xx for key, xx in optical.items()
+                        }
+                        # Only sensor estimates are kept here. Absolute actor measurements have
+                        # a separate, hash-checked evaluator file which is never a policy input.
+                        measurement["blockedMotion"] = [
+                            {
+                                k: p.get(k)
+                                for k in (
+                                    "name",
+                                    "conflict",
+                                    "timed",
+                                    "path",
+                                    "targetMps",
+                                )
+                            }
+                            for p in row["roadScene"]["plans"]
+                            if p.get("conflict")
+                            and not p["allowed"]
+                            and p["name"]
+                            in ("follow", "proceed", "creep", "slow_for_traffic")
+                        ]
+                        ids = {
+                            p["conflict"]["actor"] for p in measurement["blockedMotion"]
+                        }
+                        tracks = {
+                            t["id"]: t
+                            for t in ob["surround"]["tracks"]
+                            if t["id"] in ids
+                        }
+                        measurement["conflictingWindshields"] = {
+                            str(tid): {
+                                "track": track,
+                                "images": [
+                                    [round(k / 5 - time, 3), boxes]
+                                    for time, _, _, boxes in (
+                                        policy.harness.surround.tracks.get(tid, {}).get(
+                                            "windshield"
+                                        )
+                                        or ()
+                                    )
+                                ],
+                            }
+                            for tid, track in tracks.items()
+                        }
                         if policy.model.image is not None:
                             im = policy.model.image
                             pixels = hashlib.sha256(im.tobytes()).hexdigest()
                             if pixels != row["modelViewSHA256"]:
-                                raise ValueError("Changed motion-envelope decision image")
+                                raise ValueError(
+                                    "Changed motion-envelope decision image"
+                                )
                             path = output / f"{q['frame']:07}.png"
                             if not path.exists():
                                 im.save(path)
                             measurement["decision"] = {
-                                "query": row["modelQuery"], "pixels": pixels,
+                                "query": row["modelQuery"],
+                                "pixels": pixels,
                                 "image": str(path.relative_to(corpus)),
                             }
                         envelopes.write(json.dumps(measurement) + "\n")
