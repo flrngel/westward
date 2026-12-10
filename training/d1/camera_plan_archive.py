@@ -49,7 +49,12 @@ class CameraArchive:
             surface=["".join(CODES[i] for i in row) for row in grid],
             changing=changing,
         )
-        text = json.dumps(record, separators=(",", ":"), allow_nan=False, default=sensor_scalar) + "\n"
+        text = (
+            json.dumps(
+                record, separators=(",", ":"), allow_nan=False, default=sensor_scalar
+            )
+            + "\n"
+        )
         self.input.write(text)
         self.digest.update(text.encode())
         self.last = self.frame
@@ -73,7 +78,7 @@ class CameraArchive:
         self.labels.close()
 
 
-def reuse_complete(corpus, out, seed, seconds, pacing, *, clock=None):
+def reuse_complete(corpus, out, seed, seconds, pacing, *, clock=None, odometry=None):
     """Accept a previously captured sensor stream only after verifying its paired labels and clock."""
     from teacher_queue_returns import sha
     from demonstration_seeds import SEEDS
@@ -88,6 +93,8 @@ def reuse_complete(corpus, out, seed, seconds, pacing, *, clock=None):
         return False
     card = json.loads(stamp.read_text())
     if clock is not None and card.get("instrumentClock") != clock:
+        return False
+    if odometry is not None and card.get("odometry") != odometry:
         return False
     ref = header(corpus, seed)
     trip = json.loads((corpus / f"{seed}-browser-receipt.json").read_text())

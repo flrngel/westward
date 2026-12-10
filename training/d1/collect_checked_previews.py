@@ -25,7 +25,17 @@ from drivers.local_vision.learned_preview import PreviewForest, FILE
 from drivers.local_vision.memory_pressure import footprint, require_headroom
 
 
-def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False):
+def run(
+    corpus,
+    ck,
+    out,
+    seed,
+    url,
+    seconds,
+    archive_scenes=False,
+    pacing=False,
+    odometry=None,
+):
     if seed not in SEEDS:
         raise ValueError("Independent demonstrations only")
     tape = corpus / f"{seed}-source.jsonl"
@@ -73,6 +83,10 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
             )
             p = CollectionPolicy(nav, random.Random(seed))
             p.decision_input_schema = "road"
+            if odometry:
+                from drivers.local_vision.inertial_calibration import CalibratedGyro
+
+                p.harness.inertial_calibration = CalibratedGyro(odometry)
             p.model = PreviousControl()
             p.learned_preview = None if arch else PreviewForest(ck / FILE)
             if arch:
@@ -102,6 +116,7 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
                     )
                     for q, _ in src[k:j]:
                         p.harness.ingest_instruments(q["bus"])
+                        p.harness.applied_rack_request = 450.0 * q["command"]["steer"]
                         p.harness.route.observe(q["bus"][-1]["wheelSpeedMps"])
                         p.model.indicator = q["command"].get("indicator", "off")
                     if j < n and mask[j]:
@@ -211,6 +226,7 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
                         counts["model exposures"] += 1
                 memory = synchronize(p, row, q["command"], memory)
                 p.model.indicator = q["command"].get("indicator", "off")
+                p.harness.applied_rack_request = 450.0 * q["command"]["steer"]
                 post = drive(pg, q["command"])
                 if (
                     any(post["incidents"])
@@ -233,6 +249,7 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
                 ticks=n,
                 schedule=plan["tickMaskSHA256"],
                 instrumentClock="continuous-60hz-v1",
+                odometry=sha(odometry) if odometry else "original",
                 cameraArchive=(
                     dict(count=arch.n, sha256=arch.digest.hexdigest()) if arch else None
                 ),
@@ -250,6 +267,7 @@ if __name__ == "__main__":
     a.add_argument("--url", required=True)
     a.add_argument("--seconds", type=int)
     a.add_argument("--archive-scenes", action="store_true")
+    a.add_argument("--odometry", type=Path)
     a.add_argument("--pacing", action="store_true")
     args = a.parse_args()
     if not args.archive_scenes:
@@ -263,7 +281,13 @@ if __name__ == "__main__":
         with (destination / ".capture.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if reuse_complete(
-                args.corpus, args.out, args.seed, args.seconds, args.pacing, clock="continuous-60hz-v1"
+                args.corpus,
+                args.out,
+                args.seed,
+                args.seconds,
+                args.pacing,
+                clock="continuous-60hz-v1",
+                odometry=sha(args.odometry) if args.odometry else "original",
             ):
                 print(
                     "Reused verified real camera and wheel archive",

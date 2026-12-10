@@ -196,6 +196,10 @@ class SensorPolicy:
         self.following_calibration = None
         self.learned_preview = None
         if adapter:
+            from .inertial_calibration import WEIGHTS as IMU_WEIGHTS, CalibratedGyro
+            imu = Path(checkpoint) / IMU_WEIGHTS
+            if imu.is_file():
+                self.harness.inertial_calibration = CalibratedGyro(imu)
             from .learned_preview import FILE as PREVIEW_FILE, PreviewForest
             learned = Path(checkpoint) / PREVIEW_FILE
             if learned.is_file():
@@ -217,7 +221,10 @@ class SensorPolicy:
 
     def decide(self, jpeg, samples):
         packet = self.harness.observe(jpeg, samples)
-        return self._decide_packet(jpeg, packet)
+        out = self._decide_packet(jpeg, packet)
+        if getattr(self.harness, "inertial_calibration", None) is not None:
+            self.harness.applied_rack_request = 450.0 * out[0]["steer"]
+        return out
 
     def _decide_packet(self, jpeg, packet, original=None):
         vehicle, vision, nav = packet["vehicle"], packet["vision"], packet["routeEstimate"]

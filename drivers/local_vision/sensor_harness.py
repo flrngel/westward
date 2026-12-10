@@ -146,12 +146,17 @@ class RouteEstimate:
     def inertial_pose(self):
         return self.x - self.map_dx, self.z - self.map_dz, self.heading
 
-    def integrate(self, bus):
+    def integrate(self, bus, *, measured_yaw=None, side_mode=0):
         speed = bus["wheelSpeedMps"]
-        yaw_rate = math.radians(bus["yawRateDegS"])
+        yaw_rate = math.radians(bus["yawRateDegS"] if measured_yaw is None else measured_yaw)
         self.side += (bus["lateralAccelMps2"] - speed * yaw_rate) * DT
         if abs(speed) < 0.03:
             self.side = 0.0
+        if side_mode and 0.03 <= speed < 2.99:
+            self.side = 1.38 * yaw_rate
+        if (side_mode == 2 and speed > 2.99 and abs(yaw_rate) < 0.015
+                and abs(bus["rackDeg"]) < 2.5 and abs(bus["lateralAccelMps2"]) < 0.2):
+            self.side += 0.10 * (1.38 * yaw_rate - self.side)
         mid = self.heading + yaw_rate * DT / 2
         self.x += (math.sin(mid) * speed + math.cos(mid) * self.side) * DT
         self.z += (math.cos(mid) * speed - math.sin(mid) * self.side) * DT
@@ -285,6 +290,8 @@ class SensorHarness:
         self.brake_observations = BrakeObservations()
         self.time = 0.0
         self.started = False
+        self.inertial_calibration = None
+        self.applied_rack_request = 0.0
         self.last_near = None
         self.recent_ranges = []
         self.provisional_range = False
@@ -294,9 +301,14 @@ class SensorHarness:
         """Apply each physical interval once, including during gaps in camera sampling."""
         if not samples or any(set(sample) != SENSOR_KEYS for sample in samples):
             raise ValueError("Unexpected vehicle instrument packet")
-        for sample in samples:
+        calibration = getattr(self, "inertial_calibration", None)
+        yaw = calibration.packet(samples, self.applied_rack_request) if calibration else None
+        for k, sample in enumerate(samples):
             if self.started:
-                self.route.integrate(sample)
+                if calibration:
+                    self.route.integrate(sample, measured_yaw=yaw[k], side_mode=calibration.side_mode)
+                else:
+                    self.route.integrate(sample)
                 self.time += DT
             self.started = True
 
