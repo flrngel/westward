@@ -2,7 +2,11 @@ import argparse, json, zipfile, random
 from collections import Counter
 from pathlib import Path
 from build import view
-from drivers.local_vision.action_values import traffic_pacing, NAMES
+from drivers.local_vision.action_values import (
+    traffic_pacing,
+    NAMES,
+    observed_green_queue,
+)
 from drivers.local_vision.direct_policy import maneuver_command
 
 p = argparse.ArgumentParser(
@@ -10,6 +14,11 @@ p = argparse.ArgumentParser(
 )
 p.add_argument("d", type=Path, help="Segmented native drive archive")
 p.add_argument("root", type=Path, help="Output directory")
+p.add_argument(
+    "--green-queue",
+    action="store_true",
+    help="Collect rolling queues under a directly observed green indication",
+)
 args = p.parse_args()
 root, d = args.root, args.d
 root.mkdir(exist_ok=True, parents=True)
@@ -52,10 +61,11 @@ for seed, budget in [(8421, 120), (17389, 55), (29443, 55)]:
             else:
                 stat = None
             if (
-                fr - last < 540
+                fr - last < (180 if args.green_queue else 540)
+                or (args.green_queue and not observed_green_queue(i))
                 or not r["decisionInterval"]["modelCalled"]
                 or v < -0.01
-                or v > 3.0
+                or v > (5.0 if args.green_queue else 3.0)
                 or i["vehicle"]["gear"] != "D"
                 or s["signalForOurApproach"] in ("red", "amber")
                 or s["plannedStopLineAheadM"] is not None
@@ -64,7 +74,11 @@ for seed, budget in [(8421, 120), (17389, 55), (29443, 55)]:
                 or abs(sc["laneOffsetFromItineraryM"]) > 1.2
             ):
                 continue
-            if ch not in ("yield", "creep") and (stat is None or fr - stat < 180):
+            if (
+                not args.green_queue
+                and ch not in ("yield", "creep")
+                and (stat is None or fr - stat < 180)
+            ):
                 continue
             offers = [
                 p

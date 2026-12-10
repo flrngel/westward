@@ -172,6 +172,31 @@ def reference_wait(names, prior, state):
     )
 
 
+def observed_green_queue(state):
+    """A release model for a slow queue at a freshly observed governing green indication."""
+    if not through_traffic(state):
+        return False
+    road, v = state["road"], state["vehicle"]
+    age, gap = road.get("signalObservationAgeS"), state["temporal"].get("frontGapM")
+    return bool(
+        road.get("signalForOurApproach") == road.get("observedAspect") == "green"
+        and age is not None
+        and 0 <= age <= 0.25
+        and any(
+            h.get("aspect") == "green" and h.get("views")
+            for h in road.get("governingHeads", [])
+        )
+        and not road.get("visibleCrosswalk")
+        and gap is not None
+        and 0 < gap <= 30
+        and 0 <= v["wheelSpeedMps"] <= 5
+    )
+
+
+def green_queue_wait(names, prior, state):
+    return observed_green_queue(state) and reference_wait(names, prior, state)
+
+
 def reference_slow(names, prior, state):
     """Fit an optional residual for incumbent waits and slow following decisions only."""
     if reference_wait(names, prior, state):
@@ -253,6 +278,7 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
+            self.green_queue_only = meta.get("scope") == "observed green queue"
             self.through_only = meta.get("scope", "all") == "through traffic"
             self.slow_only = meta.get("scope", "all") == "reference slow"
             self.wait_only = meta.get("scope", "all") == "reference wait"
@@ -261,6 +287,7 @@ class LongitudinalChoices:
                 "reference wait",
                 "reference slow",
                 "through traffic",
+                "observed green queue",
             )
             if meta.get("scope", "all") not in (
                 "all",
@@ -268,6 +295,7 @@ class LongitudinalChoices:
                 "reference wait",
                 "reference slow",
                 "through traffic",
+                "observed green queue",
             ):
                 raise ValueError("Unknown pace adaptation scope")
             self.forecast = (
@@ -312,6 +340,7 @@ class LongitudinalChoices:
             (self.traffic_only and not traffic_pacing(state))
             or (self.through_only and not through_traffic(state))
             or (self.wait_only and not reference_wait(names, p, state))
+            or (self.green_queue_only and not green_queue_wait(names, p, state))
             or (self.slow_only and not reference_slow(names, p, state))
             or not eligible(names)
             or names[int(np.argmax(p))] not in NAMES

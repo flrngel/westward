@@ -24,6 +24,7 @@ from drivers.local_vision.action_values import (
     traffic_pacing,
     through_traffic,
     reference_wait,
+    green_queue_wait,
     reference_slow,
     FILE,
     control_features,
@@ -214,12 +215,17 @@ def run(
     include_slow=False,
     through_only=False,
     transfer_wait=False,
+    green_queue=False,
     diagnostic_export=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     if through_only and not (traffic_only and preserve_hazards and not wait_only):
         raise ValueError(
             "A through-lane residual requires the general protected traffic scope"
+        )
+    if green_queue and (not wait_only or include_slow):
+        raise ValueError(
+            "A green-queue decision requires a native wait and fresh governing signal"
         )
     if include_slow and not wait_only:
         raise ValueError("Expanded pacing requires the reference wait scope")
@@ -324,9 +330,13 @@ def run(
     np.random.default_rng(169013).shuffle(seeds)
 
     def applicable(r):
-        return (reference_slow if include_slow else reference_wait)(
-            r["names"], r["p"], r["raw"][1]
-        )
+        return (
+            green_queue_wait
+            if green_queue
+            else reference_slow
+            if include_slow
+            else reference_wait
+        )(r["names"], r["p"], r["raw"][1])
 
     def fit(group, amount, reg):
         def selected(k):
@@ -443,6 +453,7 @@ def run(
         "referenceWaitOnly": wait_only and not include_slow,
         "referenceSlowOrWait": include_slow,
         "transferWaitEvidence": transfer_wait,
+        "observedGreenQueueOnly": green_queue,
         "referenceWaitCounts": {
             k: sum(applicable(r) for r in sub["train"]) for k, sub in rows.items()
         }
@@ -561,7 +572,9 @@ def run(
                 },
                 ck / FILE,
                 metadata={
-                    "scope": "reference slow"
+                    "scope": "observed green queue"
+                    if green_queue
+                    else "reference slow"
                     if include_slow
                     else "reference wait"
                     if wait_only
@@ -603,6 +616,7 @@ if __name__ == "__main__":
     parser.add_argument("--duration-corpus", type=Path)
     parser.add_argument("--wait-corpus", type=Path)
     parser.add_argument("--diagnostic-export", action="store_true")
+    parser.add_argument("--green-queue", action="store_true")
     parser.add_argument("--transfer-wait", action="store_true")
     parser.add_argument("--wait-only", action="store_true")
     parser.add_argument("--include-slow", action="store_true")
