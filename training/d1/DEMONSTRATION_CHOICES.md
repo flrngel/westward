@@ -17,3 +17,11 @@ PYTHONPATH=. python training/d1/fit_action_values.py "$DEMO" "$FEATURES" "$PHYSI
 ```
 
 Matching file versions matters. An earlier demonstration run used archived traffic code. Its ego instruments still agreed at 65 seconds, but the live browser had an extra vehicle in the rear camera's field of view. Those labels were excluded. The current builder imports the same traffic code as the browser and checks actor identities independently of the wheel and IMU samples.
+
+
+For demonstrations longer than the capture window, use the training browser as the source of motion and traffic witnesses. The browser replays the complete tape, even if fewer labeled seconds are requested. At each decision, a one-second and a three-second target are integrated from future wheel and IMU samples. The last six seconds before an incident are also excluded. The receipt separates actual arrival from a safe partial drive. A second replay must reproduce the source instruments and nearby traffic before its camera examples can enter training.
+
+```sh
+PYTHONPATH=. python training/d1/capture_demonstration_bus.py "$CONTROL_TAPE" "$DEMO" --url "$LOCAL_SIMULATOR" --seed "$SEED" --seconds "$SECONDS_OF_LABELS"
+PYTHONPATH=. python training/d1/collect_recorded_maneuvers.py "$DEMO" --url "$LOCAL_SIMULATOR" --seed "$SEED" --seconds "$(jq -r .seconds "$DEMO/$SEED-browser-receipt.json")"
+```
