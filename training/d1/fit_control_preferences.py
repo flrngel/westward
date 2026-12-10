@@ -21,6 +21,7 @@ from drivers.local_vision.action_values import (
     FORECAST_SCHEMA,
     trajectory_features,
     traffic_pacing,
+    reference_wait,
     FILE,
     control_features,
     features,
@@ -203,8 +204,13 @@ def run(
     traffic_only=False,
     test_physical_progress=False,
     duration_corpus=None,
+    wait_only=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
+    if wait_only and not (traffic_only and preserve_hazards):
+        raise ValueError(
+            "Reference-wait fitting requires the traffic scope and hazard constraints"
+        )
     dataset = out / "dataset"
     controls, sources = measured_controls(corpus, dataset, whole_route, supplement)
     base = ManeuverAdapter(reference)
@@ -287,9 +293,15 @@ def run(
     seeds = sorted(splits[0])
     np.random.default_rng(169013).shuffle(seeds)
 
+    def applicable(r):
+        return reference_wait(r["names"], r["p"], r["raw"][1])
+
     def fit(group, amount, reg):
         selected = lambda k: [
-            r for r in rows[k]["train"] if k == "anchors" or r["loc"][0] not in group
+            r
+            for r in rows[k]["train"]
+            if (k == "anchors" or r["loc"][0] not in group)
+            and (not wait_only or applicable(r))
         ]
         dm = {k: v.comparisons(selected(k), k == "anchors") for k in domains}
         dm["demo"] = pairs(selected("controls"))
@@ -307,7 +319,8 @@ def run(
     def deployed(r, w, strength):
         return (
             r["p"]
-            if traffic_only and not traffic_pacing(r["raw"][1])
+            if (traffic_only and not traffic_pacing(r["raw"][1]))
+            or (wait_only and not applicable(r))
             else predict(r, w, strength)
         )
 
@@ -359,6 +372,12 @@ def run(
         else None,
         "controlHistory": control_history,
         "trafficPacingOnly": traffic_only,
+        "referenceWaitOnly": wait_only,
+        "referenceWaitCounts": {
+            k: sum(applicable(r) for r in sub["train"]) for k, sub in rows.items()
+        }
+        if wait_only
+        else None,
         "constrainedTrainingHazards": len(
             v.hazard_differences(
                 [row for k in domains if k != "anchors" for row in rows[k]["train"]]
@@ -370,6 +389,24 @@ def run(
         "omittedSeeds": [seeds[i::5] for i in range(5)],
         "validation": [],
     }
+
+    def physical_screen(result):
+        m = result["domains"]["model"]
+        y = result["controls"]
+        return (
+            result["safe"]
+            and (
+                not result["duration"]
+                or result["duration"]["corrected"] >= result["duration"]["regressed"]
+            )
+            and not result["retentionReview"]
+            and not y["regressed"]
+            and y["controlErrorReduction"] >= 0
+            and m["correctDelta"] > 0
+            and m["meters"] > 4.66
+            and m["changes"] >= 2
+        )
+
     best = None
     for amount in (0.25, 0.48):
         for reg in (0.008, 0.05):
@@ -389,7 +426,13 @@ def run(
                         d["trajectoryErrorReductionM"],
                         *key,
                     )
-                if z["passed"] and (best is None or key > best[0]):
+                if wait_only:
+                    # Fit for physically measured releases. Every preservation and safety
+                    # counter is also checked on a separate set before deployment.
+                    key = (z["domains"]["model"]["meters"], *key)
+                if (z["passed"] or (wait_only and physical_screen(z))) and (
+                    best is None or key > best[0]
+                ):
                     best = key, w, strength, amount, reg
     if best:
         _, w, strength, amount, reg = best
@@ -405,24 +448,6 @@ def run(
         frozen_validation = next(
             x[3] for x in report["validation"] if x[:3] == report["selected"]
         )
-
-        def physical_screen(result):
-            m = result["domains"]["model"]
-            y = result["controls"]
-            return (
-                result["safe"]
-                and (
-                    not result["duration"]
-                    or result["duration"]["corrected"]
-                    >= result["duration"]["regressed"]
-                )
-                and not result["retentionReview"]
-                and not y["regressed"]
-                and y["controlErrorReduction"] >= 0
-                and m["correctDelta"] > 0
-                and m["meters"] > 4.66
-                and m["changes"] >= 2
-            )
 
         report["eligibleForFreshPhysicalTest"] = bool(
             test_physical_progress
@@ -445,7 +470,11 @@ def run(
                 },
                 ck / FILE,
                 metadata={
-                    "scope": "traffic pacing" if traffic_only else "all",
+                    "scope": "reference wait"
+                    if wait_only
+                    else "traffic pacing"
+                    if traffic_only
+                    else "all",
                     "schema": FORECAST_SCHEMA
                     if wheel_forecast
                     else CONTROL_SCHEMA
@@ -477,6 +506,7 @@ if __name__ == "__main__":
     parser.add_argument("--whole-route", action="store_true")
     parser.add_argument("--test-physical-progress", action="store_true")
     parser.add_argument("--duration-corpus", type=Path)
+    parser.add_argument("--wait-only", action="store_true")
     parser.add_argument("--traffic-only", action="store_true")
     parser.add_argument("--preserve-hazards", action="store_true")
     parser.add_argument("--wheel-forecast", type=Path)

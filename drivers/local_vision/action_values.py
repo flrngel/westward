@@ -143,6 +143,20 @@ def traffic_pacing(state):
     return True
 
 
+def reference_wait(names, prior, state):
+    """A dedicated D1 head for offered alternatives to the reference model's wait."""
+    if names[int(np.argmax(prior))] != "yield" or not traffic_pacing(state):
+        return False
+    r = state["road"]
+    return (
+        state["vehicle"]["gear"] == "D"
+        and not r.get("merging")
+        and r.get("plannedStopLineAheadM") is None
+        and r["signalForOurApproach"] not in ("red", "amber")
+        and any(n in NAMES and n != "yield" for n in names)
+    )
+
+
 def probabilities(names, prior, adjustments):
     p = np.asarray(prior, dtype="f8")
     old = int(p.argmax())
@@ -197,8 +211,16 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
-            self.traffic_only = meta.get("scope", "all") == "traffic pacing"
-            if meta.get("scope", "all") not in ("all", "traffic pacing"):
+            self.wait_only = meta.get("scope", "all") == "reference wait"
+            self.traffic_only = meta.get("scope", "all") in (
+                "traffic pacing",
+                "reference wait",
+            )
+            if meta.get("scope", "all") not in (
+                "all",
+                "traffic pacing",
+                "reference wait",
+            ):
                 raise ValueError("Unknown pace adaptation scope")
             self.forecast = (
                 WheelForecast(
@@ -240,6 +262,7 @@ class LongitudinalChoices:
     def predict(self, names, h, state, p):
         if (
             (self.traffic_only and not traffic_pacing(state))
+            or (self.wait_only and not reference_wait(names, p, state))
             or not eligible(names)
             or names[int(np.argmax(p))] not in NAMES
         ):
