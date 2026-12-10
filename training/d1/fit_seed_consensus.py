@@ -18,7 +18,18 @@ def predict(row, w, strength):
     return vote(row["names"], row["p"], row["x"], w, strength)
 
 
-def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops):
+def run(
+    demo_data,
+    corpus,
+    physical,
+    media,
+    anchor,
+    westward,
+    parent,
+    out,
+    loops,
+    realized_returns=False,
+):
     base = ManeuverAdapter(parent)
     sets = {
         "demo": values.demonstrations.extract(corpus, demo_data),
@@ -43,6 +54,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
             k: values.comparisons(
                 [r for r in sub["train"] if k == "anchors" or r["loc"][0] not in group],
                 k == "anchors",
+                realized_returns,
             )
             for k, sub in rows.items()
         }
@@ -52,6 +64,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
         "passed": False,
         "eligibleForNativeComparison": False,
         "excludedPerMember": held,
+        "realizedReturns": realized_returns,
         "validationSearch": [],
     }
     best = None
@@ -179,4 +192,5 @@ if __name__ == "__main__":
     a.add_argument(
         "--loop", dest="loops", action="append", nargs=2, type=Path, required=True
     )
+    a.add_argument("--realized-returns", action="store_true")
     print(run(**vars(a.parse_args()))["eligibleForNativeComparison"])

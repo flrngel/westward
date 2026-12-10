@@ -117,7 +117,28 @@ def transform(pool, base, outcome_basis=False):
     return out, rep
 
 
-def comparisons(rows, reference):
+def realized_preference(target, first, second, prior):
+    # Both branches were physically run. Equal progress supplies no reason
+    # to override the native policy. Use signed *later* progress, including
+    # when a brief initial advance disappeared or reversed.
+    gain = target.get("continuedGainM")
+    if (
+        gain is None
+        or target["reason"] in SAFETY
+        or (first == "yield") == (second == "yield")
+    ):
+        return None
+    seconds = float(target.get("measuredHorizonTicks", 120)) / 5
+    deadband = max(0.4, seconds / 24)
+    gain = float(gain) * (-1 if first == "yield" else 1)
+    excess = np.sign(gain) * max(0.0, abs(gain) - deadband)
+    strength = min(1.0, abs(excess) / max(1.0, 0.23 * seconds))
+    return float(
+        (1 - strength) * expit(prior) + strength * (0.98 if excess > 0 else 0.02)
+    )
+
+
+def comparisons(rows, reference, realized_returns=False):
     tr = []
     bins = Counter((q["loc"][0], q["loc"][1], q["loc"][2] // 240) for q in rows)
     for r in rows:
@@ -133,6 +154,10 @@ def comparisons(rows, reference):
                 continue
             prior = np.log(max(1e-8, p[ix]) / max(1e-8, p[j]))
             y = expit(prior) if reference else 0.97 + 0.03 * expit(prior)
+            if realized_returns and not reference and len(a) == len(r["names"]) == 2:
+                measured = realized_preference(r["y"], a[ix], a[j], prior)
+                if measured is not None:
+                    y = measured
             w = (
                 1.0
                 if reference
@@ -250,6 +275,7 @@ def run(
     out,
     motion_targets=False,
     outcome_basis=False,
+    realized_returns=False,
 ):
     out.mkdir(parents=True, exist_ok=True)
     demonstrations.build(demo, data, motion_targets=motion_targets)
@@ -270,11 +296,12 @@ def run(
     ):
         raise ValueError("Training and evaluation seeds overlap")
     transformed, rep = transform(pools, base, outcome_basis=outcome_basis)
-    pairs = {k: comparisons(s["train"], k == "anchors") for k, s in transformed.items()}
+    pairs = {k: comparisons(s["train"], k == "anchors", realized_returns) for k, s in transformed.items()}
     report = {
         "passed": False,
         "motionTargets": motion_targets,
         "outcomeBasis": outcome_basis,
+        "realizedReturns": realized_returns,
         "trainPairs": {k: len(v) for k, v in pairs.items()},
         "seeds": list(map(sorted, seeds)),
         "validationSearch": [],
@@ -356,5 +383,6 @@ if __name__ == "__main__":
     )
     parser.add_argument("--motion-targets", action="store_true")
     parser.add_argument("--outcome-basis", action="store_true")
+    parser.add_argument("--realized-returns", action="store_true")
     res = run(**vars(parser.parse_args()))
     print({k: v for k, v in res.items() if k != "validationSearch"})
