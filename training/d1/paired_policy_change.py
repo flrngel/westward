@@ -204,6 +204,11 @@ def check(
             model = SensorPolicy(
                 plan, checkpoint=reference, decision_input_schema="road"
             ).model
+            from drivers.local_vision.inertial_calibration import WEIGHTS as IMU_FILE, CalibratedGyro
+            imu_ref, imu_alt = reference / IMU_FILE, candidate / IMU_FILE
+            if imu_ref.exists() != imu_alt.exists() or (imu_ref.exists() and imu_ref.read_bytes() != imu_alt.read_bytes()):
+                raise ValueError("A maneuver-only comparison requires identical vehicle sensor calibration")
+            imu = CalibratedGyro(imu_ref) if imu_ref.exists() else None
             base = model.engine.adapter
             alt = ManeuverAdapter(candidate)
             shadow = Shadow(base, alt)
@@ -212,6 +217,7 @@ def check(
                     "v=>rec.resetTrial(v)", {"seed": seed, "station": site}
                 )
                 pol = CollectionPolicy(plan, random.Random(seed))
+                pol.harness.inertial_calibration = imu
                 pol.model = model
                 pol.decision_input_schema = "road"
                 model.engine.adapter = shadow
