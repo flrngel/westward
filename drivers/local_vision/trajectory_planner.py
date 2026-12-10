@@ -6,6 +6,7 @@ import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
 from .lane_motion import predict_tracks
+from .lane_traffic import observed_choices
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
@@ -443,6 +444,7 @@ def turn_past_queue(vision, actors, preview, apex, speed, rack):
 class TrajectoryPlanner:
     def __init__(self):
         self.lane_side = 0
+        self.compare_visible_lanes = False
         self.change_from = None
         self.slow_lead_since = None
         self.lane_change_time = -1000.0
@@ -771,6 +773,15 @@ class TrajectoryPlanner:
             and (line is None or line > 18)
             and (intersection is None or not -6 < intersection["distanceM"] < 18)
         )
+        # Leave optional queue choice to the trained maneuver head. Every offered
+        # change still needs legal paint, a rear gap, a swept body and stopping room.
+        window = {}
+        if (self.compare_visible_lanes and not self.lane_side and self.change_from is None
+                and room_to_change and not (block or occluded_sides or self.tight_flank or turn_lane)
+                and 1.4 < speed <= cap + 1.2 and not stop_required
+                and (line is None or line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
+                and not (upcoming and upcoming["distanceM"] < 100)):
+            window = observed_choices(lane, options, actors, speed, pitch)
         # At the exit crossing of a signalized junction the receiving lane
         # can be the only paved way forward. Keep checking both tire tracks,
         # the rear gap and every swept actor for a walking-speed merge.
@@ -806,7 +817,7 @@ class TrajectoryPlanner:
                 # the same queue even with kilometres until the next turn.
                 sides = [0] if need_gap or close_to_turn or lane_end is not None else []
             else:
-                sides = [-1, 1] if need_gap and not close_to_turn else []
+                sides = [-1, 1] if need_gap and not close_to_turn else list(window)
             for side in sides:
                 shift = lane_offset(options, side, 22)
                 if shift is None or abs(path_axes(lane, 0)[0] + shift) < 1.1:
@@ -825,12 +836,12 @@ class TrajectoryPlanner:
                            and abs(a["at"][0] - target_x) < 2.35 for a in actors):
                         continue
                 name = "change_right" if side > self.lane_side else "change_left"
-                if side and pace_limited:
+                if side and (pace_limited or side in window):
                     if line is not None and 0 < line < 35:
                         continue
                     # Require a genuine longitudinal advantage, including
                     # bodies projecting into the receiving corridor on a bend.
-                    if any(0 < a["at"][1] < min(38., gap+6) and
+                    if any(0 < a["at"][1] < min(38., (gap if gap is not None else 32.)+6) and
                            abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
                         continue
                 self.lane_changes[name] = side
@@ -1172,6 +1183,7 @@ class TrajectoryPlanner:
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
+                    **({"laneTraffic": window[self.lane_changes[name]]} if change and self.lane_changes[name] in window else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )

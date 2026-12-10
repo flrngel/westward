@@ -112,6 +112,7 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
+            self.planner.compare_visible_lanes = self.model.engine.adapter.lanes is not None
 
     def restore(self, state):
         self.planner.restore(state)
@@ -432,6 +433,11 @@ class SensorPolicy:
                     "until there is space for your whole vehicle beyond it."
                 )
         for name, plan in allowed.items():
+            if "laneTraffic" in plan:
+                inputs["feasiblePaths"][name]["observedTraffic"] = plan["laneTraffic"]
+                criteria[name] = ("Change into the checked " + plan["indicator"]
+                                  + " lane if its visible traffic will make better progress. "
+                                  "A lane with no tracked vehicle may still contain unseen traffic.")
             if "slowerLeadM" in plan:
                 side = plan["indicator"]
                 inputs["feasiblePaths"][name]["overtake"] = dict(

@@ -9,6 +9,7 @@ from mlx_vlm.models.d1_lfm3_vl.d1 import SystemOne
 from mlx_vlm.models.d1_lfm3_vl.prompt import Choice
 
 from .drive import MODEL, REVISION
+from .lane_decisions import FILE as LANE_FILE, SHIFTS, LaneDecisions
 from .action_values import FILE as ACTION_FILE, LongitudinalChoices, eligible as action_eligible
 from .short_preference import (
     FILE as SHORT_FILE,
@@ -67,6 +68,7 @@ class ManeuverAdapter:
             LANE_SCHEMA: v5_representation,
             LEGACY_SCHEMA: legacy_representation,
         }[meta["schema"]]
+        self.lanes = LaneDecisions(path, path / WEIGHTS) if (path / LANE_FILE).is_file() else None
         self.short = ShortPreference(path) if (path / SHORT_FILE).is_file() else None
         self.action_values = LongitudinalChoices(path) if (path / ACTION_FILE).is_file() else None
         if self.short and self.action_values:
@@ -98,10 +100,12 @@ class ManeuverAdapter:
             self.heads[tuple(names)] = centers, weights
 
     def uses(self, names):
-        return names in self.heads or (self.short is not None and short_applies(names)) or (self.action_values is not None and action_eligible(names))
+        return (self.lanes is not None and any(n in SHIFTS for n in names)) or names in self.heads or (self.short is not None and short_applies(names)) or (self.action_values is not None and action_eligible(names))
 
     def predict(self, names, hidden, state, prior):
         prob = self.reference(names, hidden, state, prior)
+        if self.lanes is not None and any(n in SHIFTS for n in names):
+            return self.lanes.predict(names, hidden, state, prob)
         if self.action_values is not None:
             return self.action_values.predict(names, hidden, state, prob)
         return self.short.predict(names, hidden, state, prob) if self.short else prob
