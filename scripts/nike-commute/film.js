@@ -215,6 +215,15 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           samples = [];
           return interval;
         },
+        trainingTrafficPose() {
+          // Detached motion labels. This method is absent from the native driving recorder.
+          const e=s.ego;
+          return {frame:s.frame,observer:[e.x,e.z,e.yaw],actors:s.actors.filter(a=>
+            Math.abs(a.y-e.y)<5 && Math.hypot(a.x-e.x,a.z-e.z)<100).map(a=>{
+            const shape=vehicleFootprint(a.kind);
+            return [a.id,a.kind,a.x,a.z,a.yaw,shape?.width??.55,shape?.length??.55];
+          })};
+        },
         async createDemonstrationSearch(seed) {
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
           return search(s,trip,net,seed);
