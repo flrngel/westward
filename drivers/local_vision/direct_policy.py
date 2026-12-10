@@ -102,6 +102,8 @@ def maneuver_command(choice, plan, vehicle, vision, nav, scene, corner):
         steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
     uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
     acceleration = pedal_acceleration(abs(speed), abs(target))
+    if choice == "track_lane":
+        acceleration = plan["firstAccelerationMps2"]
     if choice == "yield":
         ttc = vision["timeToContactS"]
         imminent = (ttc is not None and 0 <= ttc < 1.25) or any(
@@ -192,6 +194,12 @@ class SensorPolicy:
         )
         self.model = load(path)[0]
         self.following_calibration = None
+        self.learned_preview = None
+        if adapter:
+            from .learned_preview import FILE as PREVIEW_FILE, PreviewForest
+            learned = Path(checkpoint) / PREVIEW_FILE
+            if learned.is_file():
+                self.learned_preview = PreviewForest(learned)
         if adapter:
             from .visible_lead_forecast import FILE, LeadClearance
             info = Path(checkpoint) / FILE
@@ -616,6 +624,28 @@ class SensorPolicy:
                                   trigger=trigger, frontGapM=vision["frontGapM"], closingMps=closing,
                                   timeToContactS=vision["timeToContactS"],
                                   recent=[dict(secondsAgo=round(now-t, 2), **v) for t, v in self.recent_context])
+        preview_model = getattr(self, "learned_preview", None)
+        if preview_model is not None:
+            from .learned_preview import checked
+            fitted = checked(preview_model, inputs, scene, packet, grid, self.planner.change_from is not None or bool(self.planner.tight_flank))
+            if fitted is not None:
+                name = fitted["name"]
+                allowed[name] = fitted
+                scene["plans"].append(fitted)
+                inputs["feasiblePaths"][name] = dict(
+                    targetMph=round(fitted["targetMps"] / MPS_PER_MPH, 1),
+                    inThreeSecondsM=fitted["timed"][-1][1:],
+                    fasterTrafficApproachingFromBehind=False,
+                    previewSpeedsMph=[round(k / MPS_PER_MPH, 1) for k in fitted["forecastSpeedMps"]],
+                    routeLane="remains in the current lane",
+                    brakingFallback="vehicle stops within the verified corridor",
+                )
+                query["maneuver"]["criteria"][name] = (
+                    "Follow the checked speed profile within the present lane. The projected car body "
+                    "and its braking fallback both clear the observed traffic."
+                )
+                forced, context, trigger = self.intent.event(now, inputs, urgent, vision["frontGapM"], vision["timeToContactS"])
+                inputs["temporal"]["trigger"] = trigger
         answers, preference, scores = {}, None, {}
         if forced:
             choice = "yield"
