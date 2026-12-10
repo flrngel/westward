@@ -128,9 +128,7 @@ def run(corpus, out, url, seed):
                     ]
                     pg.evaluate(SKIP, batch)
                     for q in src[k:j]:
-                        for b in q["bus"]:
-                            h.harness.route.integrate(b)
-                            h.harness.time += 1 / 60
+                        h.harness.ingest_instruments(q["bus"])
                         h.harness.route.observe(q["bus"][-1]["wheelSpeedMps"])
                         h.model.indicator = q["command"].get("indicator", "off")
                     warm = 0

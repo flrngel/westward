@@ -638,9 +638,7 @@ def run(
                 state = page.evaluate("rec.takeTrainingInstruments()")
                 if not equal_bus(state, q["bus"]):
                     raise ValueError(f"Skipped motion has different instruments at {k}")
-                for b in state:
-                    h.route.integrate(b)
-                    h.time += 1 / 60
+                h.ingest_instruments(state)
                 h.route.observe(state[-1]["wheelSpeedMps"])
                 warm = 0
                 if (

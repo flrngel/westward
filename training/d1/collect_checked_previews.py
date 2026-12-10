@@ -101,9 +101,7 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
                         ],
                     )
                     for q, _ in src[k:j]:
-                        for sample in q["bus"]:
-                            p.harness.route.integrate(sample)
-                            p.harness.time += 1 / 60
+                        p.harness.ingest_instruments(q["bus"])
                         p.harness.route.observe(q["bus"][-1]["wheelSpeedMps"])
                         p.model.indicator = q["command"].get("indicator", "off")
                     if j < n and mask[j]:
@@ -234,6 +232,7 @@ def run(corpus, ck, out, seed, url, seconds, archive_scenes=False, pacing=False)
                 model=None if arch else sha(ck / FILE),
                 ticks=n,
                 schedule=plan["tickMaskSHA256"],
+                instrumentClock="continuous-60hz-v1",
                 cameraArchive=(
                     dict(count=arch.n, sha256=arch.digest.hexdigest()) if arch else None
                 ),
@@ -264,7 +263,7 @@ if __name__ == "__main__":
         with (destination / ".capture.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if reuse_complete(
-                args.corpus, args.out, args.seed, args.seconds, args.pacing
+                args.corpus, args.out, args.seed, args.seconds, args.pacing, clock="continuous-60hz-v1"
             ):
                 print(
                     "Reused verified real camera and wheel archive",

@@ -73,7 +73,7 @@ class CameraArchive:
         self.labels.close()
 
 
-def reuse_complete(corpus, out, seed, seconds, pacing):
+def reuse_complete(corpus, out, seed, seconds, pacing, *, clock=None):
     """Accept a previously captured sensor stream only after verifying its paired labels and clock."""
     from teacher_queue_returns import sha
     from demonstration_seeds import SEEDS
@@ -87,6 +87,8 @@ def reuse_complete(corpus, out, seed, seconds, pacing):
     if not stamp.exists():
         return False
     card = json.loads(stamp.read_text())
+    if clock is not None and card.get("instrumentClock") != clock:
+        return False
     ref = header(corpus, seed)
     trip = json.loads((corpus / f"{seed}-browser-receipt.json").read_text())
     src = corpus / f"{seed}-source.jsonl"

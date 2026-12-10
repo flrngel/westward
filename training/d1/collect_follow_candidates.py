@@ -170,9 +170,7 @@ def collect(corpus, checkpoint, out, seed, seconds, url):
                         bus = pg.evaluate("rec.takeTrainingInstruments()")
                         if not equal_bus(bus, q["bus"]):
                             raise ValueError("Changed skipped wheels")
-                        for t in bus:
-                            p.harness.route.integrate(t)
-                            p.harness.time += 1 / 60
+                        p.harness.ingest_instruments(bus)
                         p.harness.route.observe(bus[-1]["wheelSpeedMps"])
                         if k + 1 < len(mask) and mask[k + 1]:
                             p.intent.active = {}

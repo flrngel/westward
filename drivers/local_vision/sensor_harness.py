@@ -290,7 +290,8 @@ class SensorHarness:
         self.provisional_range = False
         self.rear_face = RearFaceTracker()
 
-    def observe(self, jpeg, samples):
+    def ingest_instruments(self, samples):
+        """Apply each physical interval once, including during gaps in camera sampling."""
         if not samples or any(set(sample) != SENSOR_KEYS for sample in samples):
             raise ValueError("Unexpected vehicle instrument packet")
         for sample in samples:
@@ -298,6 +299,9 @@ class SensorHarness:
                 self.route.integrate(sample)
                 self.time += DT
             self.started = True
+
+    def observe(self, jpeg, samples):
+        self.ingest_instruments(samples)
         bus = samples[-1]
         cameras = camera_views(jpeg)
         self.cameras = cameras
