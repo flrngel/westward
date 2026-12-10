@@ -226,7 +226,7 @@ def record_intent(
     )
 
 
-def run(page, corpus, seed, seconds, event_windows=False):
+def run(page, corpus, seed, seconds, event_windows=False, focused=False):
     if seed not in (8421, 11003, 17389, 29443):
         raise ValueError("Unregistered training traffic")
     output = corpus / f"camera-{seed}"
@@ -238,8 +238,11 @@ def run(page, corpus, seed, seconds, event_windows=False):
     policy = CollectionPolicy(plan, random.Random(seed))
     policy.decision_input_schema = "road"
     policy.model = PreviousControl()
+    event_windows = event_windows or focused
     policy.planner.compare_visible_lanes = event_windows
-    mask, window_plan = coverage(tape, 5 * seconds) if event_windows else (None, None)
+    mask, window_plan = (
+        coverage(tape, 5 * seconds, focused=focused) if event_windows else (None, None)
+    )
     if event_windows:
         with tape.open() as source:
             indicators = [
@@ -475,7 +478,9 @@ def run(page, corpus, seed, seconds, event_windows=False):
                 "stats": stats,
                 "sourceTapeSHA256": digest,
                 "cameraEvidenceSHA256": raw.hexdigest(),
-                "sampling": "onboard-event-windows-v1"
+                "sampling": "stratified-onboard-events-v1"
+                if focused
+                else "onboard-event-windows-v1"
                 if event_windows
                 else "chronological-onboard-v1",
                 "coverage": window_plan,
@@ -493,6 +498,7 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int, required=True)
+    p.add_argument("--focused", action="store_true")
     p.add_argument("--event-windows", action="store_true")
     args = p.parse_args()
     with sync_playwright() as pw:
@@ -508,6 +514,13 @@ if __name__ == "__main__":
                 """async s=>{const {run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed:s})}""",
                 args.seed,
             )
-            run(page, args.corpus, args.seed, args.seconds, args.event_windows)
+            run(
+                page,
+                args.corpus,
+                args.seed,
+                args.seconds,
+                args.event_windows,
+                args.focused,
+            )
         finally:
             browser.close()

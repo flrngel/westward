@@ -17,7 +17,7 @@ def spans(flags, minimum):
             yield group[0][0], group[-1][0] + 1
 
 
-def coverage(tape, n):
+def coverage(tape, n, focused=False):
     # These windows select exposures for offline labeling. The event that
     # selected a window is never included in the policy observation.
     states = []
@@ -49,7 +49,36 @@ def coverage(tape, n):
     tags.extend(
         (b, b, "restart") for a, b in spans([v < 0.25 for v, *_ in states], 10) if b < n
     )
-    for a, b, _ in tags:
+    if focused:
+        # Cover all parts of the trip with a fixed number of separate windows.
+        # Capping each event type keeps long stationary queues from consuming
+        # the full camera budget. Keep eight seconds after a signaled pass.
+        def spread(items, limit):
+            if not items:
+                return []
+            indices = (
+                np.linspace(0, len(items) - 1, min(len(items), limit))
+                .round()
+                .astype(int)
+            )
+            return [items[i] for i in indices]
+
+        selected = []
+        for key, limit in [("left", 3), ("right", 3), ("restart", 3), ("turn", 3)]:
+            selected.extend(spread([v for v in tags if v[2] == key], limit))
+        cruises = [
+            (a, a + 2, "cruise")
+            for a, b in spans(
+                [v > 5 and abs(w) < 2 and i == "off" for v, w, i in states], 75
+            )
+        ]
+        selected.extend(spread(cruises, 3))
+        tags = sorted(selected)
+        mask = bytearray(n)
+        for a, b, _ in tags:
+            begin, end = max(0, a - 48), min(n, min(b, a + 28) + 48)
+            mask[begin:end] = bytes([1]) * (end - begin)
+    for a, b, _ in [] if focused else tags:
         begin, end = max(0, a - 30), min(n, b + 25)
         mask[begin:end] = bytes([1]) * (end - begin)
     return mask, {

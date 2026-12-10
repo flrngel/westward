@@ -30,10 +30,17 @@ def build(corpus, out, *, motion_targets=False):
             receipt = json.loads((folder / "summary.json").read_text())
             ticks = receipt["stats"]["ticks"]
             tape = corpus / f"{seed}-source.jsonl"
-            if receipt.get("sampling") == "onboard-event-windows-v1":
+            if receipt.get("sampling") in (
+                "onboard-event-windows-v1",
+                "stratified-onboard-events-v1",
+            ):
                 from demonstrated_lanes import coverage
 
-                _, plan = coverage(tape, ticks)
+                _, plan = coverage(
+                    tape,
+                    ticks,
+                    focused=receipt["sampling"] == "stratified-onboard-events-v1",
+                )
                 saved = receipt["coverage"]
                 complete = (
                     ticks == 5 * receipt["seconds"]
