@@ -215,6 +215,10 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           samples=[];
           return packet;
         },
+        async continueTrainingLane() {
+          const {continueStraight}=await import('../../training/d1/physical_lanes/browser_fork.mjs');
+          return continueStraight(s,trip,net);
+        },
         async compareLane(side, approximateStation, reverse = false, seconds = 65, lift = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
         return compare(s, trip, net, side, approximateStation, reverse, seconds, lift);

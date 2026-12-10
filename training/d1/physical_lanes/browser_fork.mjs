@@ -21,3 +21,14 @@ export function compare(sim,trip,net,side,approximateStation,reverse=false,secon
   }
   return {frame:sim.frame,station:c.s,...results};
 }
+
+// Offline tail for a recorded D1 choice. The caller restores the original
+// decision snapshot before replaying the next arm.
+export function continueStraight(sim,trip,net) {
+  const mods={referenceGeometry,routeSignalCrossings,vehicleProfiles};
+  const rr=road(onboardItinerary(trip.route,trip.start,net),trip.start);
+  const approx=rr.p.at(-1)[0]-sim.remaining();
+  const c=rr.project(sim.ego.x,sim.ego.z,rr.index(approx),-70,70);
+  if (c.dist>1.25) return {invalid:'continuation begins outside the itinerary lane'};
+  return laneTrial(sim,rr,c.s,0,mods,180,false,true);
+}

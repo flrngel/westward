@@ -1,5 +1,5 @@
 // Detached 65-second lane trials with a checked return before a lane ends.
-export function laneTrial(sim,road,startStation,side,mod,seconds=13,lift=false){
+export function laneTrial(sim,road,startStation,side,mod,seconds=13,lift=false,aligned=false){
  const {vehicleProfiles,referenceGeometry,routeSignalCrossings}=mod;
  const audit=routeSignalCrossings(sim);const e=sim.ego; const startFrame=sim.frame,originalCount=sim.safety.current.counts.contacts;let red=0,off=0,minimumRear=120,minimumFront=120,redStop=false,previouslyClear=false;
  const cap=(x,a,b)=>Math.max(a,Math.min(b,x));let center=road.project(e.x,e.z,road.index(startStation),-8,8),start=center.s,idx=center.ix,endSpan=road.span(start,side),width=endSpan[2];
@@ -10,10 +10,11 @@ export function laneTrial(sim,road,startStation,side,mod,seconds=13,lift=false){
  // Time to shared road positions is offline supervision. Keep the original
  // 65-second receipt identical so an existing camera fork can be verified.
  const milestones=[],detailed=seconds===180;
+ const firstMark=aligned?25*(1+Math.floor(start/25)):start+25;
  let paceAtStart=e.speed;
  for(let k=0;k<Math.ceil(seconds*5)&&!sim.disabled&&!sim.arrived&&!e.collisions;k++){
   center=road.project(e.x,e.z,idx,-7,12);idx=center.ix;const st=center.s;const v=Math.max(0,e.speed);
-  if(detailed){while(st-start>=(milestones.length+1)*25)milestones.push(k/5);}
+  if(detailed){while(aligned?st>=firstMark+milestones.length*25:st-start>=(milestones.length+1)*25)milestones.push(k/5);}
   if(side&&!returned&&st>endSpan[1]-3){return {invalid:'left a taper before returning'}}
   if(side&&!returned&&settled && endSpan[1]-st<Math.max(36.,v*6.5+v*v/7.)){
    let slot=true;
@@ -56,5 +57,5 @@ export function laneTrial(sim,road,startStation,side,mod,seconds=13,lift=false){
   for(let j=0;j<12&&!sim.disabled&&!sim.arrived;j++){sim.step(1/60);const events=[];audit(events);red+=events.filter(q=>q.aspect==='red').length;off+=e.motion==='road'?0:1;}
  }
  center=road.project(e.x,e.z,idx,-8,13);
- return {...(detailed?{milestones}:{}),progress:center.s-start,endSpeed:e.speed,settled,settleAt,returned,mergeWait,frames:sim.frame-startFrame,collisions:e.collisions,contacts:sim.safety.current.counts.contacts-originalCount,red,off,disabled:sim.disabled,minimumFront,minimumRear};
+ return {...(aligned?{firstMark,endStationM:center.s,atGoal:sim.arrived}:{}),...(detailed?{milestones}:{}),progress:center.s-start,endSpeed:e.speed,settled,settleAt,returned,mergeWait,frames:sim.frame-startFrame,collisions:e.collisions,contacts:sim.safety.current.counts.contacts-originalCount,red,off,disabled:sim.disabled,minimumFront,minimumRear};
 }
