@@ -42,13 +42,15 @@ class KeepLane:
         }
 
 
-def run_clip(page, raw, dst, continuation_seconds):
+def run_clip(page, raw, dst, continuation_seconds, three_minute=False):
     seed, idx = raw["seed"], raw["case"]
     if seed not in SEEDS:
         raise ValueError("Unregistered physical traffic seed")
     dst.mkdir(parents=True, exist_ok=True)
     receipt = dst / "receipt.json"
     if receipt.is_file():
+        if bool(json.loads(receipt.read_text()).get("threeMinute")) != three_minute:
+            raise ValueError("Different lane outcome horizon in this destination")
         return
     plan = page.evaluate(
         "s=>rec.resetTrial(s)", {"seed": seed, "station": raw["originStation"]}
@@ -95,6 +97,7 @@ def run_clip(page, raw, dst, continuation_seconds):
             before = page.evaluate("rec.trialState()")
             nav = row["observation"]["routeEstimate"]
             alternatives = {}
+            lasting = {}
             for name in candidates:
                 side = 1 if name == "change_right" else -1
                 call = [side, nav["stationM"]]
@@ -115,6 +118,18 @@ def run_clip(page, raw, dst, continuation_seconds):
                     raise ValueError(
                         "Changing the alternative altered the keep-lane branch"
                     )
+                if three_minute:
+                    onward = page.evaluate("v=>rec.compareLane(...v,false,180)", call)
+                    again = page.evaluate("v=>rec.compareLane(...v,true,180)", call)
+                    if (
+                        onward != again
+                        or before != page.evaluate("rec.trialState()")
+                        or onward["frame"] != 12 * t
+                    ):
+                        raise ValueError(
+                            "The three-minute branches did not restore the camera source state"
+                        )
+                    lasting[name] = onward
                 alternatives[name] = forward
                 seen[name] = (t, last_od)
             case = dst / f"{t * 12:05}"
@@ -144,6 +159,18 @@ def run_clip(page, raw, dst, continuation_seconds):
                 },
             }
             (case / "case.json").write_text(json.dumps(sample))
+            if three_minute:
+                long_receipt = {
+                    "matched": True,
+                    "seed": seed,
+                    "section": idx,
+                    "frame": 12 * t,
+                    "pixels": sample["input"]["pixels"],
+                    "camera": sample["audit"]["camera"],
+                    "horizonSeconds": 180,
+                    "arms": lasting,
+                }
+                (case / "long.json").write_text(json.dumps(long_receipt) + "\n")
             stats["cases"] += 1
         if t >= len(raw["command"]) and stats["cases"] >= 4:
             break
@@ -160,6 +187,7 @@ def run_clip(page, raw, dst, continuation_seconds):
                 "seed": seed,
                 "site": idx,
                 "actualCameraSHA256": fingerprint.hexdigest(),
+                "threeMinute": three_minute,
                 "stats": stats,
             }
         )
@@ -167,7 +195,7 @@ def run_clip(page, raw, dst, continuation_seconds):
     print(seed, idx, dict(stats), flush=True)
 
 
-def run(url, source, out, continuation_seconds):
+def run(url, source, out, continuation_seconds, three_minute=False):
     if not 0 <= continuation_seconds <= 60:
         raise ValueError("Expected a continuation between zero and sixty seconds")
     cv2.setNumThreads(1)
@@ -189,7 +217,11 @@ def run(url, source, out, continuation_seconds):
                 key=lambda p: tuple(reversed(list(map(int, p.stem.split("-"))))),
             ):
                 run_clip(
-                    pg, json.loads(f.read_text()), out / f.stem, continuation_seconds
+                    pg,
+                    json.loads(f.read_text()),
+                    out / f.stem,
+                    continuation_seconds,
+                    three_minute,
                 )
         finally:
             b.close()
@@ -201,4 +233,9 @@ if __name__ == "__main__":
     p.add_argument("source", type=Path)
     p.add_argument("out", type=Path)
     p.add_argument("--continuation-seconds", type=int, default=0)
+    p.add_argument(
+        "--three-minute",
+        action="store_true",
+        help="Measure both futures immediately at the live camera source, including post-prefix decisions.",
+    )
     run(**vars(p.parse_args()))
