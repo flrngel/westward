@@ -2,8 +2,15 @@
 
 from verified_teacher_plan import header
 import gzip, hashlib, json
+import numpy as np
 from pathlib import Path
 from drivers.local_vision.road_scene import CODES
+
+
+def sensor_scalar(value):
+    if isinstance(value, (np.bool_, np.integer, np.floating)):
+        return value.item()
+    raise TypeError(f"Unexpected camera field type {type(value).__name__}")
 
 
 class CameraArchive:
@@ -42,7 +49,7 @@ class CameraArchive:
             surface=["".join(CODES[i] for i in row) for row in grid],
             changing=changing,
         )
-        text = json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n"
+        text = json.dumps(record, separators=(",", ":"), allow_nan=False, default=sensor_scalar) + "\n"
         self.input.write(text)
         self.digest.update(text.encode())
         self.last = self.frame
