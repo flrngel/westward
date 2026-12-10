@@ -100,6 +100,8 @@ class PreviewForest:
             a[k] for k in ("feature", "cut", "children", "value")
         )
         self.ids = np.arange(len(self.feature))
+        self.braking_horizon = "recedingHorizonV1" in a
+        self.queue_approach = "queueApproachV1" in a
         if (
             self.feature.ndim != 2
             or self.cut.shape != self.feature.shape
@@ -131,6 +133,17 @@ class PreviewForest:
 
 
 def checked(model, st, scene, ob, grid, changing=False):
+    plan = _checked(model, st, scene, ob, grid, changing)
+    if plan is not None or not getattr(model, "queue_approach", False):
+        return plan
+    from .queue_approach import approach
+
+    boundary = approach(scene, ob, st)
+    if boundary:
+        return _checked(model, st, scene, ob, grid, changing, boundary)
+
+
+def _checked(model, st, scene, ob, grid, changing, boundary=None):
     """Evaluate both the proposed motion and a full service stop from the next exposure."""
     import math
     from .road_scene import cell_at, path_axes, ROAD, WHITE
@@ -140,24 +153,26 @@ def checked(model, st, scene, ob, grid, changing=False):
     vehicle, vision, nav = ob["vehicle"], ob["vision"], ob["routeEstimate"]
     speed = vehicle["wheelSpeedMps"]
     if (
-        not 0.25 < speed < 17.0
+        (not 0.25 < speed < 17.0 and boundary is None)
         or changing
-        or scene["stopPositionM"] is not None
-        or scene["crosswalk"]
+        or (scene["stopPositionM"] is not None and boundary is None)
+        or (scene["crosswalk"] and boundary is None)
         or scene["occludedSides"]
         or ob["surround"]["cornerHazard"]
         or scene.get("laneEndAheadM") is not None
         or (
-            scene.get("junction")
+            boundary is None
+            and scene.get("junction")
             and -7 < scene["junction"]["distanceM"] < max(20, 3.4 * speed + 5)
         )
         or nav["crossTrackM"] > 2.8
         or (nav.get("nextTurn") or {}).get("distanceM", 200) < max(20, 3.4 * speed + 5)
         or (
-            scene["signal"].get("mappedLineM") is not None
+            boundary is None
+            and scene["signal"].get("mappedLineM") is not None
             and scene["signal"]["mappedLineM"] < max(20, 3.4 * speed + 5)
         )
-        or scene["signal"]["aspect"] in ("red", "amber")
+        or (scene["signal"]["aspect"] in ("red", "amber") and boundary is None)
         or vision.get("rearBrakeFaces")
         or vision.get("trackedRearPanel")
         or (
@@ -166,12 +181,27 @@ def checked(model, st, scene, ob, grid, changing=False):
         )
     ):
         return None
-    if scene["rule"] and not any(
-        k in scene["rule"]
-        for k in ("conflicts with the forward path", "slow for predicted")
+    if (
+        boundary is None
+        and scene["rule"]
+        and not any(
+            k in scene["rule"]
+            for k in ("conflicts with the forward path", "slow for predicted")
+        )
     ):
         return None
     straight = next((a for a in scene["plans"] if a["name"] == "proceed"), None)
+    if boundary is not None and scene["stopPositionM"] is not None:
+        straight = next(
+            (
+                a
+                for a in scene["plans"]
+                if a["allowed"]
+                and a["name"]
+                in ("approach_stop", "approach_crosswalk", "approach_junction")
+            ),
+            None,
+        )
     if straight is None or (
         not straight["allowed"] and straight.get("reason") != "path occupied"
     ):
@@ -220,17 +250,35 @@ def checked(model, st, scene, ob, grid, changing=False):
     ):
         return None
 
-    def sweep(fallback):
+    def sweep(fallback, until=None):
         pose = (0.0, 0.0, 0.0, vehicle["rackDeg"])
         v = speed
         distance = 0.0
         full = []
         first = None
+        speeds = []
         # Continue the recovery through a stationary dwell even for a fast initial car.
         horizon = max(3.0, 0.2 + speed / 3.2 + 1.0) if fallback else 3.0
+        if until is not None:
+            horizon = max(3.0, until + (speed + until * 3.55) / 3.2 + 0.5)
         for k in range(1, math.ceil(horizon * 10) + 1):
             t = k * 0.1
             target = float(np.interp(t, [0, 0.6, 1.6, 3], [speed, *goals]))
+            limit = (
+                (
+                    boundary["brakeLimit"]
+                    if fallback or until == 0.2
+                    else boundary["limit"]
+                )
+                if boundary
+                else math.inf
+            )
+            if math.isfinite(limit):
+                from .trajectory_planner import signal_speed_after_step
+
+                target = min(
+                    target, signal_speed_after_step(limit - distance, max(0.0, v), 0.1)
+                )
             if gap is not None:
                 g = gap + lead * (t - 0.1) - distance
                 if g <= 2.7:
@@ -240,11 +288,13 @@ def checked(model, st, scene, ob, grid, changing=False):
                     following_target(cap, v, lead, g),
                     following_speed_after_step(v, g, lead, 0.1),
                 )
-            if fallback and k > 2:
+            if (until is not None and t > until + 1e-6) or (fallback and k > 2):
                 target = 0.0
             nv = max(0.0, v - 0.32, min(target, v + 0.355))
             step = (v + nv) * 0.05
             distance += step
+            if math.isfinite(limit) and distance + 3.0 > limit:
+                return
             if distance + 2.33 > min(32.0, p["path"][-1][1]):
                 return
             pose = roll_forward(pose, path, v, step, 0.1)
@@ -262,8 +312,11 @@ def checked(model, st, scene, ob, grid, changing=False):
             full.append((t, px, pz, h))
             if k == 2:
                 first = (nv - speed) / 0.2
+            speeds.append(nv)
             v = nv
-        if fallback and v > 0.05:
+            if until is not None and t >= 3.0 and nv <= 1e-6:
+                break
+        if (fallback or until is not None) and v > 0.05:
             return
         # Available camera forecasts span three seconds. Later fallback positions must have
         # already stopped inside that interval, rather than assuming distant traffic stands still.
@@ -278,15 +331,62 @@ def checked(model, st, scene, ob, grid, changing=False):
             return
         if forecast_intersection([q for q in full if q[0] <= 3.001], scene["actors"]):
             return
-        return full, first
+        if until is not None:
+            from .braking_horizon import later_stop_clear
+
+            if not later_stop_clear(full, scene["actors"]):
+                return
+        return full, first, speeds
 
     proposal = sweep(False)
-    if not proposal:
-        return None
-    timed, accel = proposal
-    if accel <= -0.3 or timed[-1][2] < p["timed"][-1][2] + 0.7 or not sweep(True):
+    good_long = (
+        proposal
+        and proposal[1] > -0.3
+        and proposal[0][-1][2] >= p["timed"][-1][2] + 0.7
+        and sweep(True)
+    )
+    extra = {}
+    if good_long:
+        timed, accel, actual_speeds = proposal
+        if boundary:
+            goals = np.array([actual_speeds[i] for i in (5, 15, 29)])
+            extra = dict(
+                approachKind=boundary["kind"],
+                stoppingBoundaryM=(
+                    boundary["limit"] if math.isfinite(boundary["limit"]) else None
+                ),
+            )
+    elif boundary is None and getattr(model, "braking_horizon", False) and speed >= 6:
+        from .braking_horizon import ahead_of_reference
+
+        for hold in (1.6, 1.2, 0.8, 0.6):
+            curve = sweep(False, until=hold)
+            if (
+                not curve
+                or curve[1] < 0
+                or not ahead_of_reference(curve[0], curve[2], hold, scene["plans"])
+            ):
+                continue
+            # Test stopping now as well as after the proposed motion. Side traffic may
+            # clear the later braking path while intersecting the earlier fallback.
+            immediate = sweep(False, until=0.2)
+            if not immediate:
+                continue
+            timed, accel, physical_speeds = curve
+            extra = dict(
+                continueThroughS=hold,
+                allStoppedAtS=timed[-1][0],
+                stopForwardM=timed[-1][2],
+            )
+            timed = timed[:30]
+            goals = np.array([physical_speeds[i] for i in (5, 15, 29)])
+            break
+        else:
+            return None
+    else:
         return None
     return dict(
+        **extra,
         name="track_lane",
         allowed=True,
         targetLaneSide=p["targetLaneSide"] if "targetLaneSide" in p else 0,
@@ -318,6 +418,27 @@ def describe(inputs, query, fitted):
         routeLane="remains in the current lane",
         brakingFallback="vehicle stops within the verified corridor",
     )
+    if "approachKind" in fitted:
+        inputs["feasiblePaths"][name].update(
+            approach=fitted["approachKind"],
+            stoppingBoundaryM=fitted["stoppingBoundaryM"],
+        )
+        query["maneuver"]["criteria"][name] = (
+            "Use the measured in-lane approach speed. Observe the controlling signal, "
+            "the space behind the leader and the projected stop before any required boundary."
+        )
+        return
+    if "continueThroughS" in fitted:
+        inputs["feasiblePaths"][name].update(
+            continueThroughS=fitted["continueThroughS"],
+            stoppedByS=round(fitted["allStoppedAtS"], 2),
+            stopDistanceM=round(fitted["stopForwardM"], 2),
+        )
+        query["maneuver"]["criteria"][name] = (
+            "Continue on the observed lane for the stated short interval. The speed profile "
+            "includes a complete service stop if further camera clearance is unavailable."
+        )
+        return
     query["maneuver"]["criteria"][name] = (
         "Follow the checked speed profile within the present lane. The projected car body "
         "and its braking fallback both clear the observed traffic."

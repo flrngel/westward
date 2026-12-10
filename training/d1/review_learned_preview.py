@@ -49,7 +49,8 @@ def review(archive, checkpoint, out, seed):
                     sc,
                     ob,
                     grid,
-                    r["plannerState"].get("changeFrom") is not None,
+                    r["plannerState"].get("changeFrom") is not None
+                    or bool(r["plannerState"].get("tightFlank")),
                 )
                 stats["ticks"] += 1
                 if p is None:
