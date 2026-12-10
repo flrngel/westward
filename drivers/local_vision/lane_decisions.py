@@ -88,6 +88,10 @@ def risks_and_values(x, model):
 
 
 def predict(names, h, state, prior, model):
+    if "switchWeights" in model:
+        from .lasting_switch import predict as switched
+
+        return switched(names, h, state, prior, model)
     if "memberWeights" in model:
         from .selective_lane import predict as selective_predict
 
@@ -122,17 +126,29 @@ class LaneDecisions:
         from .action_values import FILE as action_file
 
         action = path / action_file
-        action_digest = hashlib.sha256(action.read_bytes()).hexdigest() if action.exists() else None
+        action_digest = (
+            hashlib.sha256(action.read_bytes()).hexdigest() if action.exists() else None
+        )
         with safe_open(path / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
-                meta.get("schema") not in (SCHEMA, "westward-selective-lane-decisions-v1")
+                meta.get("schema")
+                not in (
+                    SCHEMA,
+                    "westward-selective-lane-decisions-v1",
+                    "westward-reciprocal-lane-return-v1",
+                )
                 or meta.get("parent") != hashlib.sha256(parent.read_bytes()).hexdigest()
                 or meta.get("longitudinalParent") != action_digest
             ):
                 raise ValueError("Incompatible lane choice weights")
             self.model = {k: f.get_tensor(k) for k in f.keys()}  # noqa: SIM118
         m = self.model
+        if meta["schema"] == "westward-reciprocal-lane-return-v1":
+            from .lasting_switch import validate
+
+            validate(m)
+            return
         if meta["schema"] == "westward-selective-lane-decisions-v1":
             from .selective_lane import validate
 
