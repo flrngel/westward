@@ -83,6 +83,56 @@ def build(corpus, dataset, whole_route=False):
                     raise ValueError("Truncated control corpus")
 
 
+def measured_controls(corpus, dataset, whole_route, supplement=None):
+    """Join camera schedules on their verified teacher tape without repeating physical moments."""
+    build(corpus, dataset, whole_route)
+    primary = v.demonstrations.extract(corpus, dataset)
+    if supplement is None:
+        return primary, None
+    if not whole_route:
+        raise ValueError("Supplementary windows require the complete primary route")
+    extra = dataset.parent / "regular-dataset"
+    build(supplement, extra)
+    other = v.demonstrations.extract(supplement, extra)
+    receipt = {}
+    for split, seeds in traffic_splits().items():
+        for seed in seeds:
+            a, b = [
+                json.loads((r / f"camera-{seed}" / "summary.json").read_text())
+                for r in (corpus, supplement)
+            ]
+            ticks = b["stats"]["ticks"]
+            blocks, tail = divmod(ticks, 450)
+            if (
+                a["sourceTapeSHA256"] != b["sourceTapeSHA256"]
+                or not b["cameraEvidenceSHA256"]
+                or b["sampling"] != "chronological-onboard-v1"
+                or ticks != 3000
+                or b["stats"]["photos"] != 125 * blocks + min(tail, 125)
+            ):
+                raise ValueError(
+                    "Regular camera windows differ from the registered teacher"
+                )
+        key = lambda r: (r[-1][0], r[-1][2])
+        seen = {key(r) for r in primary[split]}
+        additions = [r for r in other[split] if key(r) not in seen]
+        receipt[split] = {
+            "fullRoute": len(primary[split]),
+            "newRegular": len(additions),
+            "sameFrameDiscarded": len(other[split]) - len(additions),
+            "teacherHashes": {
+                str(seed): json.loads(
+                    (corpus / f"camera-{seed}" / "summary.json").read_text()
+                )["sourceTapeSHA256"]
+                for seed in traffic_splits(True)[split]
+            },
+        }
+        primary[split].extend(additions)
+        if len({key(r) for r in primary[split]}) != len(primary[split]):
+            raise ValueError("Repeated teacher traffic moment")
+    return primary, receipt
+
+
 def pairs(rows):
     result = []
     bins = Counter((r["loc"][0], r["loc"][1], r["loc"][2] // 240) for r in rows)
@@ -126,14 +176,23 @@ def gains(rr, w, strength):
 
 
 def run(
-    corpus, out, physical, media, anchor, west, reference, loops, whole_route=False
+    corpus,
+    out,
+    physical,
+    media,
+    anchor,
+    west,
+    reference,
+    loops,
+    whole_route=False,
+    supplement=None,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
-    build(corpus, dataset, whole_route)
+    controls, sources = measured_controls(corpus, dataset, whole_route, supplement)
     base = ManeuverAdapter(reference)
     sets = {
-        "controls": v.demonstrations.extract(corpus, dataset),
+        "controls": controls,
         "physical": v.extract(media, physical),
         "anchors": v.anchors(anchor, west),
     }
@@ -189,6 +248,7 @@ def run(
     report = {
         "eligibleForNativeComparison": False,
         "controls": {k: len(a) for k, a in rows["controls"].items()},
+        "sampling": sources,
         "omittedSeeds": [seeds[i::5] for i in range(5)],
         "validation": [],
     }
@@ -255,5 +315,6 @@ if __name__ == "__main__":
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
+    parser.add_argument("--supplement", type=Path)
     parser.add_argument("--loops", nargs=2, type=Path, action="append", default=[])
     run(**vars(parser.parse_args()))
