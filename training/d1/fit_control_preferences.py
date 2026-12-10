@@ -22,6 +22,7 @@ from drivers.local_vision.action_values import (
     FORECAST_SCHEMA,
     trajectory_features,
     traffic_pacing,
+    through_traffic,
     reference_wait,
     reference_slow,
     FILE,
@@ -211,10 +212,15 @@ def run(
     wait_corpus=None,
     wait_only=False,
     include_slow=False,
+    through_only=False,
     transfer_wait=False,
     diagnostic_export=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
+    if through_only and not (traffic_only and preserve_hazards and not wait_only):
+        raise ValueError(
+            "A through-lane residual requires the general protected traffic scope"
+        )
     if include_slow and not wait_only:
         raise ValueError("Expanded pacing requires the reference wait scope")
     if transfer_wait and not wait_only:
@@ -329,6 +335,8 @@ def run(
                 for r in rows[k]["train"]
                 if k == "anchors" or r["loc"][0] not in group
             ]
+            if through_only:
+                train = [r for r in train if through_traffic(r["raw"][1])]
             if not wait_only:
                 return train
             if not transfer_wait:
@@ -366,6 +374,7 @@ def run(
             r["p"]
             if (traffic_only and not traffic_pacing(r["raw"][1]))
             or (wait_only and not applicable(r))
+            or (through_only and not through_traffic(r["raw"][1]))
             else predict(r, w, strength)
         )
 
@@ -430,6 +439,7 @@ def run(
         else None,
         "controlHistory": control_history,
         "trafficPacingOnly": traffic_only,
+        "throughTrafficOnly": through_only,
         "referenceWaitOnly": wait_only and not include_slow,
         "referenceSlowOrWait": include_slow,
         "transferWaitEvidence": transfer_wait,
@@ -555,6 +565,8 @@ def run(
                     if include_slow
                     else "reference wait"
                     if wait_only
+                    else "through traffic"
+                    if through_only
                     else "traffic pacing"
                     if traffic_only
                     else "all",
@@ -594,6 +606,7 @@ if __name__ == "__main__":
     parser.add_argument("--transfer-wait", action="store_true")
     parser.add_argument("--wait-only", action="store_true")
     parser.add_argument("--include-slow", action="store_true")
+    parser.add_argument("--through-only", action="store_true")
     parser.add_argument("--traffic-only", action="store_true")
     parser.add_argument("--preserve-hazards", action="store_true")
     parser.add_argument("--wheel-forecast", type=Path)

@@ -143,6 +143,21 @@ def traffic_pacing(state):
     return True
 
 
+def through_traffic(state):
+    """Longitudinal teacher targets have no authority over a planned or active lane transfer."""
+    return (
+        traffic_pacing(state)
+        and state["vehicle"]["gear"] == "D"
+        and not state["road"].get("merging")
+        and not any(
+            n in state["feasiblePaths"]
+            for n in ("change_left", "change_right", "abort_change")
+        )
+        and state["temporal"].get("previousManeuver")
+        not in ("change_left", "change_right", "abort_change")
+    )
+
+
 def reference_wait(names, prior, state):
     """A dedicated D1 head for offered alternatives to the reference model's wait."""
     if names[int(np.argmax(prior))] != "yield" or not traffic_pacing(state):
@@ -238,18 +253,21 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
+            self.through_only = meta.get("scope", "all") == "through traffic"
             self.slow_only = meta.get("scope", "all") == "reference slow"
             self.wait_only = meta.get("scope", "all") == "reference wait"
             self.traffic_only = meta.get("scope", "all") in (
                 "traffic pacing",
                 "reference wait",
                 "reference slow",
+                "through traffic",
             )
             if meta.get("scope", "all") not in (
                 "all",
                 "traffic pacing",
                 "reference wait",
                 "reference slow",
+                "through traffic",
             ):
                 raise ValueError("Unknown pace adaptation scope")
             self.forecast = (
@@ -292,6 +310,7 @@ class LongitudinalChoices:
     def predict(self, names, h, state, p):
         if (
             (self.traffic_only and not traffic_pacing(state))
+            or (self.through_only and not through_traffic(state))
             or (self.wait_only and not reference_wait(names, p, state))
             or (self.slow_only and not reference_slow(names, p, state))
             or not eligible(names)
