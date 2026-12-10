@@ -43,9 +43,17 @@ for(const [index,seg]of manifest.segments.entries()){
    // Absolute pose belongs to the detached evaluator and must not enter the model packet.
    if(plans.has(sim.frame)){
     const job=plans.get(sim.frame);if(job.exposureSHA256!==row.inputSHA256)throw Error('Unmatched exposure');const base=fork.snap(),same=fp();
-    if(job.type==='native_wait'){
+    if(job.type==='native_wait'||job.type==='learned_lane_preview'){
       if(job.pixels!==row.modelViewSHA256)throw Error('Different wait exposure');
-      const runs=waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same);
+      let occupied=0;
+      if(job.type==='learned_lane_preview'){
+        const loc=rr.project(e.x,e.z,rr.index(job.station),-40,55);
+        if(Math.abs(loc.side)>1.15) {
+          const side=Math.sign(loc.side),span=rr.span(loc.s,side);
+          if(span[1]>loc.s&&Math.abs(loc.side-side*span[2])<1.15)occupied=side;
+        }
+      }
+      const runs=waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same,occupied);
       writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify({job,exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,runs}));
     }else if(job.type==='d1_student_teacher'){
       if(job.pixels!==row.modelViewSHA256)throw Error('Different decision image');

@@ -632,18 +632,8 @@ class SensorPolicy:
                 name = fitted["name"]
                 allowed[name] = fitted
                 scene["plans"].append(fitted)
-                inputs["feasiblePaths"][name] = dict(
-                    targetMph=round(fitted["targetMps"] / MPS_PER_MPH, 1),
-                    inThreeSecondsM=fitted["timed"][-1][1:],
-                    fasterTrafficApproachingFromBehind=False,
-                    previewSpeedsMph=[round(k / MPS_PER_MPH, 1) for k in fitted["forecastSpeedMps"]],
-                    routeLane="remains in the current lane",
-                    brakingFallback="vehicle stops within the verified corridor",
-                )
-                query["maneuver"]["criteria"][name] = (
-                    "Follow the checked speed profile within the present lane. The projected car body "
-                    "and its braking fallback both clear the observed traffic."
-                )
+                from .learned_preview import describe
+                describe(inputs, query, fitted)
                 forced, context, trigger = self.intent.event(now, inputs, urgent, vision["frontGapM"], vision["timeToContactS"])
                 inputs["temporal"]["trigger"] = trigger
         answers, preference, scores = {}, None, {}
