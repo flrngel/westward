@@ -5,8 +5,12 @@ import {referenceGeometry,routeSignalCrossings} from '../../../scripts/nike-comm
 import {recorder} from './snapshot.mjs';
 import {road,trial} from './teacher_control.mjs';
 
+import registry from './demonstration_seeds.json' with {type:'json'};
+const allowed = new Set(Object.values(registry).flat());
+if(allowed.has(61583)||allowed.size!==Object.values(registry).flat().length)throw Error('Invalid independent demonstration splits');
+
 export function search(sim,trip,net,seed) {
-  if(![8421,11003,17389,29443].includes(seed)||sim.initialSeed!==seed||
+  if(!allowed.has(seed)||sim.initialSeed!==seed||
       sim.ego.collisions||sim.safety.current.counts.contacts||sim.disabled||sim.ego.motion!=='road')
     throw Error('Incomplete clean demonstration origin');
   const mods={vehicleProfiles,referenceGeometry,routeSignalCrossings};

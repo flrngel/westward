@@ -5,11 +5,12 @@ import json
 from pathlib import Path
 
 from capture_demonstration_bus import BLOCK
+from demonstration_seeds import SEEDS
 from playwright.sync_api import sync_playwright
 
 
 def run(url, source, output, seed, seconds, limit):
-    if seed not in (8421, 11003, 17389, 29443) or not 0 <= seconds < limit <= 3000:
+    if seed not in SEEDS or not 0 <= seconds < limit <= 3000:
         raise ValueError("Unregistered source or invalid continuation")
     cc = [json.loads(l) for l in source.read_text().splitlines()][: seconds * 5]
     if len(cc) != seconds * 5:

@@ -14,6 +14,7 @@ from collect_commitment_returns import drive, observe
 from collect_fresh_choices import CollectionPolicy
 from demonstrated_lanes import LaneHistory, coverage
 from demonstrated_lanes import label as measured_lane_choice
+from demonstration_seeds import SEEDS
 from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
@@ -227,7 +228,7 @@ def record_intent(
 
 
 def run(page, corpus, seed, seconds, event_windows=False, focused=False):
-    if seed not in (8421, 11003, 17389, 29443):
+    if seed not in SEEDS:
         raise ValueError("Unregistered training traffic")
     output = corpus / f"camera-{seed}"
     output.mkdir(parents=True, exist_ok=True)

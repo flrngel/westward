@@ -6,10 +6,12 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from demonstrated_choices import SPLITS, build
+from demonstrated_choices import build
+from demonstration_seeds import splits
 
 
-def combine(roots, output):
+def combine(roots, output, *, extended=False):
+    assignments = splits(extended)
     # Earlier roots take precedence, so a corrected lane measurement wins at
     # an overlapping frame. A second trajectory with the same seed is a
     # different drive and must be processed as a separate experiment.
@@ -17,18 +19,18 @@ def combine(roots, output):
         raise ValueError("Expected distinct sampling schedules")
     media = output / "media"
     media.mkdir(parents=True, exist_ok=True)
-    combined = {name: {} for name in SPLITS}
+    combined = {name: {} for name in assignments}
     hashes = {}
     stats = Counter()
     for i, root in enumerate(roots):
         member = output / f"schedule-{i}"
-        build(root, member, motion_targets=True)
+        build(root, member, motion_targets=True, extended=extended)
         alias = media / f"s{i}"
         if alias.is_symlink() and alias.resolve() != root.resolve():
             raise ValueError("This media alias points to a different capture")
         if not alias.exists():
             alias.symlink_to(root.resolve(), target_is_directory=True)
-        for split, seeds in SPLITS.items():
+        for split, seeds in assignments.items():
             for seed in seeds:
                 source = json.loads((root / f"{seed}-browser-receipt.json").read_text())
                 capture = json.loads((root / f"camera-{seed}/summary.json").read_text())
@@ -77,6 +79,7 @@ def combine(roots, output):
         digests[split] = hashlib.sha256(b).hexdigest()
     receipt = {
         "sourceTapeSHA256": hashes,
+        "seeds": assignments,
         "counts": dict(stats),
         "datasetSHA256": digests,
     }
@@ -88,5 +91,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("output", type=Path)
     p.add_argument("roots", nargs="+", type=Path)
+    p.add_argument(
+        "--extended",
+        action="store_true",
+        help="Include both additional registered training seeds in every schedule",
+    )
     a = p.parse_args()
-    print(json.dumps(combine(a.roots, a.output)))
+    print(json.dumps(combine(a.roots, a.output, extended=a.extended)))

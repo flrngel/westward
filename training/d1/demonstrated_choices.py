@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from check_focus import frozen_model
+from demonstration_seeds import splits
 from local_fit import capture, infer
 
 from drivers.local_vision.action_values import NAMES, eligible
@@ -18,12 +19,12 @@ from drivers.local_vision.memory_pressure import (
     require_headroom,
 )
 
-SPLITS = {"train": (8421, 11003), "validation": (17389,), "test": (29443,)}
+SPLITS = splits()
 
 
-def build(corpus, out, *, motion_targets=False):
+def build(corpus, out, *, motion_targets=False, extended=False):
     out.mkdir(parents=True, exist_ok=True)
-    for split, seeds in SPLITS.items():
+    for split, seeds in splits(extended).items():
         rows = []
         for seed in seeds:
             folder = corpus / f"camera-{seed}"

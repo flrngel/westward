@@ -7,6 +7,7 @@ import math
 from collections import deque
 from pathlib import Path
 
+from demonstration_seeds import SEEDS
 from playwright.sync_api import sync_playwright
 
 BLOCK = """cc=>{
@@ -50,7 +51,7 @@ def local_motion(entry, x, z, h):
 
 
 def capture(pg, tape, output, seed, seconds):
-    if seed not in (8421, 11003, 17389, 29443) or seconds < 1:
+    if seed not in SEEDS or seconds < 1:
         raise ValueError("Choose a demonstration seed")
     cc = [json.loads(l) for l in tape.read_text().splitlines() if l.strip()]
     it = pg.evaluate("s=>rec.resetTrial({seed:s,station:0})", seed)
