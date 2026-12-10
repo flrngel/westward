@@ -20,6 +20,7 @@ from demonstration_seeds import SEEDS
 from motion_envelope import record as record_envelope
 from motion_preferences import source_windows, teach
 from pacing_windows import schedule as pacing_schedule
+from pacing_shards import claim as claim_shard
 from playwright.sync_api import sync_playwright
 
 from drivers.local_vision.windshield_expansion import ExpansionHistory
@@ -734,30 +735,35 @@ if __name__ == "__main__":
     p.add_argument("--control-targets", action="store_true")
     p.add_argument("--event-windows", action="store_true")
     args = p.parse_args()
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome", args=["--use-angle=metal"])
-        try:
-            page = browser.new_page(viewport={"width": 1600, "height": 900})
-            page.route(
-                "**/logged-drive",
-                lambda r: r.fulfill(content_type="text/html", body="<canvas></canvas>"),
-            )
-            page.goto(args.url.rstrip("/") + "/logged-drive")
-            page.evaluate(
-                """async s=>{const {run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed:s})}""",
-                args.seed,
-            )
-            run(
-                page,
-                args.corpus,
-                args.seed,
-                args.seconds,
-                args.event_windows,
-                args.focused,
-                args.control_targets,
-                args.duration_targets,
-                args.envelope,
-                args.pacing_events,
-            )
-        finally:
-            browser.close()
+    with claim_shard(args) as reused:
+        if reused:
+            raise SystemExit(0)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel="chrome", args=["--use-angle=metal"])
+            try:
+                page = browser.new_page(viewport={"width": 1600, "height": 900})
+                page.route(
+                    "**/logged-drive",
+                    lambda r: r.fulfill(
+                        content_type="text/html", body="<canvas></canvas>"
+                    ),
+                )
+                page.goto(args.url.rstrip("/") + "/logged-drive")
+                page.evaluate(
+                    """async s=>{const {run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed:s})}""",
+                    args.seed,
+                )
+                run(
+                    page,
+                    args.corpus,
+                    args.seed,
+                    args.seconds,
+                    args.event_windows,
+                    args.focused,
+                    args.control_targets,
+                    args.duration_targets,
+                    args.envelope,
+                    args.pacing_events,
+                )
+            finally:
+                browser.close()
