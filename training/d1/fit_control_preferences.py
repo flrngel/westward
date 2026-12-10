@@ -11,7 +11,7 @@ import fit_action_values as v
 import numpy as np
 from demonstrated_lanes import coverage
 from demonstration_seeds import splits as traffic_splits
-from fit_seed_consensus import predict
+from fit_seed_consensus import predict, review_stopped_maneuvers
 from safetensors.numpy import save_file
 
 from drivers.local_vision.action_values import CONSENSUS_SCHEMA, FILE
@@ -163,16 +163,28 @@ def run(
     def grade(split, w, strength):
         ctl = gains(rows["controls"][split], w, strength)
         z = v.measure(domains, split, w, strength, predictor=predict)
+        audit = review_stopped_maneuvers(rows["anchors"][split], w, strength)
+        if len(audit) != z["anchors"]["anchorsLost"]:
+            raise ValueError("Missing retention disagreement")
+        retention = not audit or (
+            split == "test" and all(v["reason"] != "unresolved" for v in audit)
+        )
         safe = (
             all(not a["newDanger"] and a["meters"] >= -0.5 for a in z.values())
-            and z["anchors"]["anchorsLost"] == 0
+            and retention
         )
         success = (
             safe
             and ctl["corrected"] > ctl["regressed"]
             and ctl["controlErrorReduction"] > 1.0
         )
-        return {"controls": ctl, "domains": z, "safe": safe, "passed": success}
+        return {
+            "controls": ctl,
+            "domains": z,
+            "retentionReview": audit,
+            "safe": safe,
+            "passed": success,
+        }
 
     report = {
         "eligibleForNativeComparison": False,

@@ -18,6 +18,52 @@ def predict(row, w, strength):
     return vote(row["names"], row["p"], row["x"], w, strength)
 
 
+def review_stopped_maneuvers(anchors, w, strength):
+    """Record the two bounded stationary choices accepted for native testing."""
+    audit = []
+    for r in anchors:
+        names = r["names"]
+        a = names[int(r["p"].argmax())]
+        b = names[int(predict(r, w, strength).argmax())]
+        if a != r["y"]["label"] or a == b:
+            continue
+        state = r["raw"][1]
+        road = state["road"]
+        p = state["feasiblePaths"][b]
+        d = p["inThreeSecondsM"][1]
+        line = road.get("plannedStopLineAheadM")
+        stops = (
+            a == "yield"
+            and b == "approach_stop"
+            and road["signalForOurApproach"] == "red"
+            and state["vehicle"]["wheelSpeedMps"] < 0.1
+            and line is not None
+            and 0 <= d <= 0.15
+            and line - d >= 2.9
+        )
+        yields = (
+            b == "yield"
+            and a == "approach_crosswalk"
+            and road["visibleCrosswalk"]
+            and d <= 0.15
+        )
+        audit.append(
+            {
+                "before": a,
+                "after": b,
+                "meters": d,
+                "line": line,
+                "visibleCrosswalk": road["visibleCrosswalk"],
+                "reason": "bounded stop approach"
+                if stops
+                else "yield at crossing"
+                if yields
+                else "unresolved",
+            }
+        )
+    return audit
+
+
 def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops):
     base = ManeuverAdapter(parent)
     sets = {
@@ -72,47 +118,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
         # Retention labels are choices, not collisions. Disclose every disagreement.
         # A conservative yield at an observed crossing, or a bounded approach that
         # stays behind a red stop bar, may proceed to an actual native comparison.
-        audit = []
-        for r in rows["anchors"]["test"]:
-            names = r["names"]
-            a = names[int(r["p"].argmax())]
-            b = names[int(predict(r, w, strength).argmax())]
-            if a != r["y"]["label"] or a == b:
-                continue
-            state = r["raw"][1]
-            road = state["road"]
-            p = state["feasiblePaths"][b]
-            d = p["inThreeSecondsM"][1]
-            line = road.get("plannedStopLineAheadM")
-            stops = (
-                a == "yield"
-                and b == "approach_stop"
-                and road["signalForOurApproach"] == "red"
-                and state["vehicle"]["wheelSpeedMps"] < 0.1
-                and line is not None
-                and 0 <= d <= 0.15
-                and line - d >= 2.9
-            )
-            yields = (
-                b == "yield"
-                and a == "approach_crosswalk"
-                and road["visibleCrosswalk"]
-                and d <= 0.15
-            )
-            audit.append(
-                {
-                    "before": a,
-                    "after": b,
-                    "meters": d,
-                    "line": line,
-                    "visibleCrosswalk": road["visibleCrosswalk"],
-                    "reason": "bounded stop approach"
-                    if stops
-                    else "yield at crossing"
-                    if yields
-                    else "unresolved",
-                }
-            )
+        audit = review_stopped_maneuvers(rows["anchors"]["test"], w, strength)
         z = {k: v.copy() for k, v in test.items()}
         z["anchors"]["anchorsLost"] = 0
         allowed = values.rank(z) is not None and all(
