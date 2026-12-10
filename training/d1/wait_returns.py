@@ -66,7 +66,17 @@ def label(metrics):
 
 def build(root, out):
     jobs = json.loads((root / "jobs.json").read_text())
-    registry = {s: k for k, ss in splits().items() for s in ss}
+    teacher = bool(jobs) and all(j["type"] == "teacher_wait" for j in jobs)
+    registry = {s: k for k, ss in splits(teacher).items() for s in ss}
+    if teacher:
+        for seed in sorted({j["seed"] for j in jobs}):
+            checked = json.loads((root / f"verified-{seed}.json").read_text())
+            if (
+                len(checked["source"]) != 64
+                or len(checked["cameraSchedule"]) != 64
+                or checked["jobs"] != sum(j["seed"] == seed for j in jobs)
+            ):
+                raise ValueError("Incomplete teacher camera replay")
     keys = set()
     counts = {k: Counter() for k in splits()}
     rows = {k: [] for k in splits()}
@@ -77,8 +87,8 @@ def build(root, out):
         key = (seed, sec, f)
         if (
             key in keys
-            or seed not in (8421, 17389, 29443)
-            or j["type"] != "native_wait"
+            or (seed not in registry if teacher else seed not in (8421, 17389, 29443))
+            or j["type"] != ("teacher_wait" if teacher else "native_wait")
         ):
             raise ValueError("Wrong seed, exposure type or duplicate native wait")
         keys.add(key)
@@ -86,7 +96,8 @@ def build(root, out):
         q = root / "physical" / f"{seed}-{sec}-{f}.json"
         if not q.exists():
             if (
-                seed == 8421
+                not teacher
+                and seed == 8421
                 and sec == 0
                 and f >= 23760
                 and "Actor geometry mismatch at 23760"

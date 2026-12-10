@@ -2,7 +2,7 @@ import {laneTrial} from './return_trial.mjs';
 
 // This evaluator is detached from D1. All arms restart with identical clocks,
 // actors and wheel state. The same feedback controller drives the continuation.
-export function waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same){
+export function waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same,occupiedLane=0){
   const {routeSignalCrossings}=mod34;
   function roll(name,ticks){
       const car=sim.ego,start=sim.frame,events=[],aud=routeSignalCrossings(sim),contact=sim.safety.current.counts.contacts;
@@ -29,11 +29,13 @@ export function waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same){
         if(name==='archive'&&Math.abs(car.odometer-job.odo[i])>1e-5)throw Error('Archived action/bus did not reproduce');
       }
       const bad=!!(off||car.collisions||sim.disabled||sim.safety.current.counts.contacts!==contact||events.some(e=>e.aspect==='red'));
-      if(bad||here.dist>1.15||sim.arrived)return {bad,offset:here.dist};
+      const span=occupiedLane?rr.span(here.s,occupiedLane):null;
+      const offset=occupiedLane?Math.abs(here.side-occupiedLane*span[2]):here.dist;
+      if(bad||offset>1.15||(occupiedLane&&span[1]<=here.s)||sim.arrived)return {bad,offset};
       let onward;const fn=sim.step,own=Object.hasOwn(sim,'step');
       try{
         sim.step=function(dt){const value=fn.call(sim,dt);if((sim.frame-start)%12===0)measure();return value};
-        onward=laneTrial(sim,rr,here.s,0,mod34,90-.2*ticks);
+        onward=laneTrial(sim,rr,here.s,occupiedLane,mod34,90-.2*ticks);
       }finally{if(own)sim.step=fn;else delete sim.step}
       return {bad,after:onward,frames:sim.frame-start,firstMark,milestones:marks,progressM:here.s-loc.s,at:bySecond,arrived:sim.arrived};
     }
