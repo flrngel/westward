@@ -29,6 +29,7 @@ def run(
     out,
     loops,
     realized_returns=False,
+    passage_time=False,
 ):
     base = ManeuverAdapter(parent)
     sets = {
@@ -37,6 +38,16 @@ def run(
         "anchors": values.anchors(anchor, westward),
     }
     sets.update({f"loop{i}": values.extract(c, l) for i, (c, l) in enumerate(loops)})
+    rank = values.rank
+    if passage_time:
+        from passage_time import attach, conservative_rank
+
+        for i, (root, data) in enumerate(loops):
+            attach(root, data, sets[f"loop{i}"])
+
+        def rank(metrics):
+            return conservative_rank(metrics, values.rank)
+
     splits = [
         {r[-1][0] for k, sub in sets.items() if k != "anchors" for r in sub[n]}
         for n in values.demonstrations.SPLITS
@@ -65,6 +76,7 @@ def run(
         "eligibleForNativeComparison": False,
         "excludedPerMember": held,
         "realizedReturns": realized_returns,
+        "passageTime": passage_time,
         "validationSearch": [],
     }
     best = None
@@ -75,7 +87,7 @@ def run(
             report["validationSearch"].append(
                 {"reg": reg, "strength": strength, "metrics": valid}
             )
-            key = values.rank(valid)
+            key = rank(valid)
             if key is not None and (best is None or key > best[0]):
                 best = key, reg, strength, w, valid
     out.mkdir(exist_ok=True, parents=True)
@@ -128,7 +140,7 @@ def run(
             )
         z = {k: v.copy() for k, v in test.items()}
         z["anchors"]["anchorsLost"] = 0
-        allowed = values.rank(z) is not None and all(
+        allowed = rank(z) is not None and all(
             v["reason"] != "unresolved" for v in audit
         )
         report.update(
@@ -136,7 +148,7 @@ def run(
             validation=valid,
             independent=test,
             retentionReview=audit,
-            passed=values.rank(test) is not None,
+            passed=rank(test) is not None,
             eligibleForNativeComparison=allowed,
         )
         if allowed:
@@ -193,4 +205,5 @@ if __name__ == "__main__":
         "--loop", dest="loops", action="append", nargs=2, type=Path, required=True
     )
     a.add_argument("--realized-returns", action="store_true")
+    a.add_argument("--passage-time", action="store_true")
     print(run(**vars(a.parse_args()))["eligibleForNativeComparison"])

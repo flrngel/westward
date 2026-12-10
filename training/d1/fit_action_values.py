@@ -158,6 +158,10 @@ def comparisons(rows, reference, realized_returns=False):
                 measured = realized_preference(r["y"], a[ix], a[j], prior)
                 if measured is not None:
                     y = measured
+            if not reference and r["y"].get("passageGainS") is not None and r["y"]["reason"] not in SAFETY:
+                elapsed = r["y"]["passageGainS"] * (-1 if a[ix] == "yield" else 1)
+                evidence = min(1.0, max(0.0, abs(elapsed) - 0.15) / 1.25)
+                y = (1 - evidence) * expit(prior) + evidence * (0.98 if elapsed > 0 else 0.02)
             w = (
                 1.0
                 if reference
@@ -229,6 +233,10 @@ def measure(pool, split, w, strength, *, predictor=apply):
             y = r["y"]
             a = names[int(r["p"].argmax())]
             b = names[int(predictor(r, w, strength).argmax())]
+            if y.get("passageGainS") is not None:
+                z["passageSeconds"] = z.get("passageSeconds", 0.0) + (
+                    int(b != "yield") - int(a != "yield")
+                ) * y["passageGainS"]
             z["n"] += 1
             if a == b:
                 continue
