@@ -100,6 +100,13 @@ class PreviewForest:
             a[k] for k in ("feature", "cut", "children", "value")
         )
         self.ids = np.arange(len(self.feature))
+        from .conditional_profiles import ConditionalProfiles
+
+        self.profiles = (
+            ConditionalProfiles(a, len(self.ids))
+            if "observedProfileLeaves" in a
+            else None
+        )
         self.braking_horizon = "recedingHorizonV1" in a
         self.queue_approach = "queueApproachV1" in a
         self.parallel_lane = "occupiedParallelLaneV1" in a
@@ -115,14 +122,14 @@ class PreviewForest:
         ):
             raise ValueError("Invalid learned lane preview")
 
-    def predict(self, x):
+    def leaf_nodes(self, x):
         n = np.zeros(len(self.ids), dtype=int)
         x = np.asarray(x, dtype="f4")
         for _ in range(25):
             feature = self.feature[self.ids, n]
             live = feature >= 0
             if not live.any():
-                return self.value[self.ids, n].mean(0)
+                return n
             tmp = self.children[
                 self.ids,
                 n,
@@ -133,19 +140,43 @@ class PreviewForest:
             n = np.where(live, tmp, n)
         raise ValueError("Invalid tree depth")
 
+    def predict(self, x):
+        return self.value[self.ids, self.leaf_nodes(x)].mean(0)
+
 
 def checked(model, st, scene, ob, grid, changing=False):
-    plan = _checked(model, st, scene, ob, grid, changing)
-    if plan is not None or not getattr(model, "queue_approach", False):
+    attempts = [] if getattr(model, "profiles", None) is not None else None
+    plan = _checked(model, st, scene, ob, grid, changing, attempts=attempts)
+    if plan is not None:
         return plan
-    from .queue_approach import approach
+    if getattr(model, "queue_approach", False):
+        from .queue_approach import approach
 
-    boundary = approach(scene, ob, st)
-    if boundary:
-        return _checked(model, st, scene, ob, grid, changing, boundary)
+        boundary = approach(scene, ob, st)
+        if boundary:
+            plan = _checked(
+                model, st, scene, ob, grid, changing, boundary, attempts=attempts
+            )
+            if plan is not None:
+                return plan
+    if attempts:
+        for boundary, x, mean in attempts:
+            for y, quantile, count in model.profiles.candidates(
+                model.leaf_nodes(x), mean
+            ):
+                result = _checked(
+                    model, st, scene, ob, grid, changing, boundary, forecast=y
+                )
+                if result is not None:
+                    result.update(
+                        empiricalPaceQuantile=quantile, nearbyTeacherMotions=count
+                    )
+                    return result
 
 
-def _checked(model, st, scene, ob, grid, changing, boundary=None):
+def _checked(
+    model, st, scene, ob, grid, changing, boundary=None, *, attempts=None, forecast=None
+):
     """Evaluate both the proposed motion and a full service stop from the next exposure."""
     import math
     from .road_scene import cell_at, path_axes, ROAD, WHITE
@@ -225,7 +256,7 @@ def _checked(model, st, scene, ob, grid, changing, boundary=None):
     x = features(st, p)
     if x is None:
         return None
-    y = model.predict(x)
+    y = model.predict(x) if forecast is None else forecast
     cap = min(nav["curveSpeedMph"], nav["limitMph"]) * 0.44704
     goals = np.clip(speed + y[:3], 0.0, cap)
     path = steer_preview(p["path"], float(np.clip(y[3], -0.56, 0.56)))
@@ -345,6 +376,8 @@ def _checked(model, st, scene, ob, grid, changing, boundary=None):
                 return
         return full, first, speeds
 
+    if attempts is not None:
+        attempts.append((boundary, x, y))
     proposal = sweep(False)
     good_long = (
         proposal
