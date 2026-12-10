@@ -1,5 +1,6 @@
 """D1 chooses a maneuver from reconstructed road observations and vehicle instruments."""
 
+import copy
 import io
 import hashlib
 import math
@@ -190,7 +191,12 @@ class SensorPolicy:
             allow_patterns=["*.safetensors", "*.json", "*.jinja"],
         )
         self.model = load(path)[0]
+        self.following_calibration = None
         if adapter:
+            from .visible_lead_forecast import FILE, LeadClearance
+            info = Path(checkpoint) / FILE
+            if info.is_file():
+                self.following_calibration = LeadClearance(info)
             attach(self.model, Path(checkpoint))
             self.planner.compare_visible_lanes = self.model.engine.adapter.lanes is not None
 
@@ -203,9 +209,20 @@ class SensorPolicy:
 
     def decide(self, jpeg, samples):
         packet = self.harness.observe(jpeg, samples)
+        return self._decide_packet(jpeg, packet)
+
+    def _decide_packet(self, jpeg, packet, original=None):
         vehicle, vision, nav = packet["vehicle"], packet["vision"], packet["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
         closing = vision["closingMps"]
+        calibrated = getattr(self, "following_calibration", None)
+        baseline = None
+        if (original is None and calibrated is not None and vision.get("rangeObserved") and
+                not vision.get("provisionalRange") and not vision.get("rearBrakeFaces") and
+                not vision.get("trackedRearPanel") and not packet["surround"]["cornerHazard"] and
+                closing is not None and vision["frontGapM"] is not None and 6 < vision["frontGapM"] < 65 and
+                1.5 < speed < 22 and abs(vehicle["yawRateDegS"]) < 5):
+            baseline = copy.deepcopy((self.planner,self.road_users,self.queue_hold))
         self.queue_hold = queue_hold(
             self.queue_hold,
             vision["frontGapM"],
@@ -224,6 +241,14 @@ class SensorPolicy:
             self.harness.vectors,
         )
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
+        if original is not None:
+            # A second sweep may only add one physically distinct following option.
+            # Preserve every original free choice and all mandatory stops.
+            option = allowed.get("follow")
+            if (not option or set(allowed) != set(original) | {"follow"} or
+                    any(allowed[k]["targetMps"] != p["targetMps"] or allowed[k]["timed"] != p["timed"] for k,p in original.items()) or
+                    option["timed"][-1][2] - allowed["proceed"]["timed"][-1][2] < .25):
+                return None
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
         # All local tracks remain in the visual scene and collision checks.
         # Bound the language context while preserving forward and crossing risks.
@@ -303,6 +328,24 @@ class SensorPolicy:
                 for name, p in allowed.items()
             },
         }
+        if original is not None:
+            inputs["feasiblePaths"]["follow"]["cameraVerifiedLeadMotion"] = True
+        if (baseline is not None and "proceed" in allowed and "follow" not in allowed and
+                not (scene["crosswalk"] or scene["junction"] or scene["rule"] or scene["stopPositionM"] is not None or
+                     scene["occludedSides"] or self.planner.change_from is not None) and
+                not any(a["kind"] in ("pedestrian","bicycle","motorcycle") and
+                    (a["relation"] in ("crossing path","in crosswalk") or a["id"] in conflicts) for a in described)):
+            from .visible_lead_forecast import features as lead_features
+            sensed = {**inputs, "temporal": {"frontGapM": vision["frontGapM"], "closingMps": closing,
+                       "recent": [dict(secondsAgo=round(now-t,2),**v) for t,v in self.recent_context]}}
+            estimate = calibrated.forecast(lead_features(sensed))
+            if estimate:
+                after = self.planner,self.road_users,self.queue_hold
+                self.planner,self.road_users,self.queue_hold = baseline
+                option = self._decide_packet(jpeg,{**packet,"vision":{**vision,"candidateLeadClearance":estimate}},original=allowed)
+                if option is not None:
+                    return option
+                self.planner,self.road_users,self.queue_hold = after
         # D1 accepts a single image with all camera tiles and an orthographic
         # reconstruction. The reconstruction contains no operator pixels.
         with Image.open(io.BytesIO(jpeg)) as sheet:

@@ -6,7 +6,7 @@ from collections import deque
 import numpy as np
 from decision_dataset import rows
 from measure_following_motion import lower_velocity
-from visible_lead_forecast import features
+from drivers.local_vision.visible_lead_forecast import features
 from demonstration_seeds import SEEDS
 
 

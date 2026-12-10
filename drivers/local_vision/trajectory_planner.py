@@ -738,8 +738,16 @@ class TrajectoryPlanner:
             opening_rear_clearance(a, [(1.0, 0, 0.8, 0)]) for a in actors
         ):
             choices.append(("clear_rear", min(1.1, cap), 0.0))
+        follow_check = vision.get("candidateLeadClearance")
+        if (not follow_check or gap is None or stop_line is not None or block or crossing or junction_zone or
+                queue_hold or occluded_sides or self.change_from is not None or turn_lane is not None):
+            follow_check = None
+        following_pace = safe
+        if follow_check:
+            following_pace = min(safe + .8, following_target(cap, max(0,speed), follow_check["leadMps"],
+                                      min(gap,follow_check["gapM"])))
         if gap is not None:
-            choices.append(("follow", safe, 0.0))
+            choices.append(("follow", following_pace, 0.0))
         if block:
             pace = min(1.1, cap)
             if vision.get("rearBrakeFaces") or vision.get("trackedRearPanel"):
@@ -902,7 +910,7 @@ class TrajectoryPlanner:
                 if stop_line is not None or returning:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
-                target = min(target, safe)
+                target = min(target, following_pace if name == "follow" and follow_check else safe)
             if approaching_taper:
                 target = min(target, stop_speed(taper_line, speed))
             walls = {}
@@ -960,7 +968,17 @@ class TrajectoryPlanner:
                 step_target = abs(target)
                 if gap is not None and not reverse and not shifting_lane and not arc and not (approach and step == 1):
                     future_gap = gap + lead_speed * (t - dt) - d
-                    step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
+                    nominal = following_target(cap, v, lead_speed, future_gap)
+                    if name == "follow" and follow_check:
+                        elapsed = t - dt
+                        # Beyond the measured 2.4 s interval allow the leader to brake.
+                        extra = max(0., elapsed - 2.4)
+                        observed_v = follow_check["leadMps"]
+                        lower_v = max(0., observed_v - 6.*extra)
+                        advance = min(elapsed,2.4)*observed_v + .5*(observed_v+lower_v)*min(extra,observed_v/6.)
+                        clearance = min(gap,follow_check["gapM"]) + advance - d
+                        nominal = min(nominal+.8, following_target(cap,v,lower_v,clearance))
+                    step_target = min(step_target, nominal)
                 if path_stop is not None and not reverse:
                     step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
