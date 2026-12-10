@@ -5,7 +5,8 @@ import {referenceGeometry,routeSignalCrossings} from '../../../scripts/nike-comm
 import {recorder} from './snapshot.mjs';
 import {road} from './reference_follower.mjs';
 import {laneTrial} from './return_trial.mjs';
-export function compare(sim,trip,net,side,approximateStation,reverse=false) {
+export function compare(sim,trip,net,side,approximateStation,reverse=false,seconds=65) {
+  if(![65,180].includes(seconds))throw Error('Unregistered lane trial duration');
   if(![-1,1].includes(side)||!Number.isFinite(approximateStation))throw Error('Invalid lane trial');
   const rr=road(onboardItinerary(trip.route,trip.start,net),trip.start);
   const c=rr.project(sim.ego.x,sim.ego.z,rr.index(approximateStation),-50,65);
@@ -15,7 +16,7 @@ export function compare(sim,trip,net,side,approximateStation,reverse=false) {
   const results={};
   const arms=[['keep',0],['shift',side]];
   for(const [arm,choice] of reverse?arms.reverse():arms) {
-    try{results[arm]=laneTrial(sim,rr,c.s,choice,mods,65);}
+    try{results[arm]=laneTrial(sim,rr,c.s,choice,mods,seconds);}
     finally{op.restore(base);if(fingerprint()!==initial)throw Error('Lane fork did not restore physical traffic');}
   }
   return {frame:sim.frame,station:c.s,...results};

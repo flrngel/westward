@@ -7,9 +7,13 @@ export function laneTrial(sim,road,startStation,side,mod,seconds=13){
  if(side&&endSpan[1]-start<Math.max(65,e.speed*8))return {invalid:'lane too short'};
  let returned=false,hasPassed=false,mergeWait=0;const sh=st=>{let u=cap((st-phaseStart)/run,0,1);return from+(to-from)*u*u*(3-2*u)};
  function point(st){const [x,z,lim,ya]=road.at(st);return [x-sh(st)*Math.cos(ya),z+sh(st)*Math.sin(ya),lim,ya]}
+ // Time to shared road positions is offline supervision. Keep the original
+ // 65-second receipt identical so an existing camera fork can be verified.
+ const milestones=[],detailed=seconds===180;
  let paceAtStart=e.speed;
  for(let k=0;k<Math.ceil(seconds*5)&&!sim.disabled&&!sim.arrived&&!e.collisions;k++){
   center=road.project(e.x,e.z,idx,-7,12);idx=center.ix;const st=center.s;const v=Math.max(0,e.speed);
+  if(detailed){while(st-start>=(milestones.length+1)*25)milestones.push(k/5);}
   if(side&&!returned&&st>endSpan[1]-3){return {invalid:'left a taper before returning'}}
   if(side&&!returned&&settled && endSpan[1]-st<Math.max(36.,v*6.5+v*v/7.)){
    let slot=true;
@@ -52,5 +56,5 @@ export function laneTrial(sim,road,startStation,side,mod,seconds=13){
   for(let j=0;j<12&&!sim.disabled&&!sim.arrived;j++){sim.step(1/60);const events=[];audit(events);red+=events.filter(q=>q.aspect==='red').length;off+=e.motion==='road'?0:1;}
  }
  center=road.project(e.x,e.z,idx,-8,13);
- return {progress:center.s-start,endSpeed:e.speed,settled,settleAt,returned,mergeWait,frames:sim.frame-startFrame,collisions:e.collisions,contacts:sim.safety.current.counts.contacts-originalCount,red,off,disabled:sim.disabled,minimumFront,minimumRear};
+ return {...(detailed?{milestones}:{}),progress:center.s-start,endSpeed:e.speed,settled,settleAt,returned,mergeWait,frames:sim.frame-startFrame,collisions:e.collisions,contacts:sim.safety.current.counts.contacts-originalCount,red,off,disabled:sim.disabled,minimumFront,minimumRear};
 }

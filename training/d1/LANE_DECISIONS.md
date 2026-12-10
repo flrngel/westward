@@ -56,3 +56,11 @@ PYTHONPATH=. python training/d1/native_lane_returns.py "$CLIPS" "$LANE_CORPUS" "
 A first lane choice can look good with the offline driving controller and lose ground when D1 makes the next decisions. The mixed fit uses two measured outcomes for each camera exposure. The physical controller runs for 65 seconds. The native comparison uses a different set of exposures and runs D1 for 60 seconds after its first assigned maneuver. Each pair starts with matching pixels, instruments and traffic. The dataset retains the actual new image and menu whenever the source camera replay differs. Unmatched forks contribute no label.
 
 Run `python training/d1/native_lane_fit.py PHYSICAL NATIVE OUTPUT REFERENCE` in the training environment. Each continuation type and each training seed within it receive equal weight in the losses. Validation and test retain separate reports for physical and native outcomes. The comparison credits a change only for progress over the maneuver the reference D1 actually selected. An unmeasured action, a new incident or a material loss holds the checkpoint back. This local test does not establish commute time.
+
+### Three-minute traffic outcomes
+
+A 65-second gain can disappear at the next signal or where a passing lane ends. The optional extension runs two 180-second traffic continuations from the same decision. It requires a recorded control prefix, the same odometer reading, and an exact repeat of the original 65-second results for both choices. It repeats the long pair with its execution order reversed. Both speeds remain under the original controller constraints. Each arm records passage times at 25 m intervals, contacts, signal crossings and off-road frames. A red crossing or a failure to stay in the legal lane supplies no successful progress label. The comparison runs on the training side of the simulator. The native policy receives no future observations.
+
+```sh
+python training/d1/extend_lane_returns.py CLIPS PHYSICAL_CASES OUTPUT --url "$LOCAL_SIMULATOR"
+```
