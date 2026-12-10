@@ -60,7 +60,7 @@ def hidden(h):
     return h / max(1e-8, np.linalg.norm(h))
 
 
-def transform(pool, base):
+def transform(pool, base, outcome_basis=False):
     train = [
         r
         for kind, sub in pool.items()
@@ -69,11 +69,15 @@ def transform(pool, base):
         if eligible(r[0])
     ]
     hh = np.stack([hidden(r[1]) for r in train])
-    center = hh.mean(0)
-    u = hh - center
-    _, _, vt = np.linalg.svd(u, full_matrices=False)
-    basis = vt[:8].T.copy()
-    scale = np.maximum((u @ basis).std(0), 1e-4)
+    if outcome_basis:
+        from demonstrated_basis import basis as fitted_basis
+
+        center, basis = fitted_basis(train, base, hh)
+    else:
+        center = hh.mean(0)
+        _, _, vt = np.linalg.svd(hh - center, full_matrices=False)
+        basis = vt[:8].T.copy()
+    scale = np.maximum(((hh - center) @ basis).std(0), 1e-4)
     rep = {"hiddenMean": center, "basis": basis, "hiddenScale": scale}
     out = {}
     for kind, sub in pool.items():
@@ -245,6 +249,7 @@ def run(
     reference,
     out,
     motion_targets=False,
+    outcome_basis=False,
 ):
     out.mkdir(parents=True, exist_ok=True)
     demonstrations.build(demo, data, motion_targets=motion_targets)
@@ -264,11 +269,12 @@ def run(
         61583 in v or any(v & t for t in seeds[i + 1 :]) for i, v in enumerate(seeds)
     ):
         raise ValueError("Training and evaluation seeds overlap")
-    transformed, rep = transform(pools, base)
+    transformed, rep = transform(pools, base, outcome_basis=outcome_basis)
     pairs = {k: comparisons(s["train"], k == "anchors") for k, s in transformed.items()}
     report = {
         "passed": False,
         "motionTargets": motion_targets,
+        "outcomeBasis": outcome_basis,
         "trainPairs": {k: len(v) for k, v in pairs.items()},
         "seeds": list(map(sorted, seeds)),
         "validationSearch": [],
@@ -349,5 +355,6 @@ if __name__ == "__main__":
         "--loop", dest="loops", action="append", type=Path, nargs=2, required=True
     )
     parser.add_argument("--motion-targets", action="store_true")
+    parser.add_argument("--outcome-basis", action="store_true")
     res = run(**vars(parser.parse_args()))
     print({k: v for k, v in res.items() if k != "validationSearch"})
