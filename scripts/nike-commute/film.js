@@ -215,9 +215,9 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           samples=[];
           return packet;
         },
-        async compareLane(side, approximateStation, reverse = false, seconds = 65) {
+        async compareLane(side, approximateStation, reverse = false, seconds = 65, lift = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
-        return compare(s, trip, net, side, approximateStation, reverse, seconds);
+        return compare(s, trip, net, side, approximateStation, reverse, seconds, lift);
       }} : {}),
       // Reuse the renderer across independent, operator-side branch evaluations.
       resetTrial(options){

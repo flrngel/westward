@@ -1,5 +1,5 @@
 // Detached 65-second lane trials with a checked return before a lane ends.
-export function laneTrial(sim,road,startStation,side,mod,seconds=13){
+export function laneTrial(sim,road,startStation,side,mod,seconds=13,lift=false){
  const {vehicleProfiles,referenceGeometry,routeSignalCrossings}=mod;
  const audit=routeSignalCrossings(sim);const e=sim.ego; const startFrame=sim.frame,originalCount=sim.safety.current.counts.contacts;let red=0,off=0,minimumRear=120,minimumFront=120,redStop=false,previouslyClear=false;
  const cap=(x,a,b)=>Math.max(a,Math.min(b,x));let center=road.project(e.x,e.z,road.index(startStation),-8,8),start=center.s,idx=center.ix,endSpan=road.span(start,side),width=endSpan[2];
@@ -52,7 +52,7 @@ export function laneTrial(sim,road,startStation,side,mod,seconds=13){
   let a=cap((target-v)*(target>v?2.4:1.2),-6.4,3.55);
   if(v>leader&&Number.isFinite(gap)){let b=3.8*.55;let maxV=Math.max(0,Math.sqrt(b*b+7.6*Math.max(0,gap-2.7+leader**2/12-.1*v))-b);a=Math.min(a,(maxV-v)/.2)}
   const force=a-9.81*Math.sin(e.pitch)+.92+.0024*v*v;
-  sim.command({steer,throttle:target>.08?cap(force/(.92+4.8*Math.max(.18,1-v/54)),0,.95):0,brake:target>.08||v>.15?cap(-force/8.5,0,1):.92,indicator:side&&Math.abs(center.side-to)>.5?(side<0?'left':'right'):'off'});
+  sim.command({steer,throttle:target>.08&&!(lift&&k<15)?cap(force/(.92+4.8*Math.max(.18,1-v/54)),0,.95):0,brake:target>.08||v>.15?cap(-force/8.5,0,1):.92,indicator:side&&Math.abs(center.side-to)>.5?(side<0?'left':'right'):'off'});
   for(let j=0;j<12&&!sim.disabled&&!sim.arrived;j++){sim.step(1/60);const events=[];audit(events);red+=events.filter(q=>q.aspect==='red').length;off+=e.motion==='road'?0:1;}
  }
  center=road.project(e.x,e.z,idx,-8,13);
