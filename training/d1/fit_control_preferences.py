@@ -344,7 +344,7 @@ def run(
             dp = duration_choices.pairs(selected("duration"))
             if not dp:
                 raise ValueError("Empty recorded duration labels in a training fold")
-            dm["demo"] = [(x, p, y, 0.5 * w, k) for x, p, y, w, k in [*dm["demo"], *dp]]
+            dm["demo"] = [(x, p, y, 0.5 * w) for x, p, y, w in [*dm["demo"], *dp]]
         hazards = [row for k in domains if k != "anchors" for row in selected(k)]
         constraint = v.hazard_differences(hazards) if preserve_hazards else []
         if wait_corpus:
@@ -352,7 +352,7 @@ def run(
             ww = wait_returns.comparisons(measured)
             if ww:
                 dm["demo"] = [
-                    (x, p, y, w * 0.5, k) for x, p, y, w, k in [*dm["demo"], *ww]
+                    (x, p, y, w * 0.5) for x, p, y, w in [*dm["demo"], *ww]
                 ]
             constraint.extend(wait_returns.hazards(measured))
         return v.solve(dm, amount, reg, constraint)
