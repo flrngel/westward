@@ -340,7 +340,8 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
                 dx, dz, turn = (p + (q - p) * (pos - index) for p, q in zip(previous, motion[index]))
                 ax += dx
                 az += dz
-                angle_deg += turn
+                if angle_deg is not None:
+                    angle_deg += turn
             elif a["forecast"]:
                 vx, vz = np.subtract(a["forecast"][0], a["at"])
                 ax += vx * t
@@ -350,7 +351,9 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
             right = np.array([math.cos(heading), -math.sin(heading)])
             forward = np.array([math.sin(heading), math.cos(heading)])
             if angle_deg is None:
-                rad = 0.5 * shape["widthM"] + uncertainty
+                # Motion still locates the center when the camera cannot resolve heading.
+                diameter = math.hypot(shape["lengthM"], shape["widthM"]) if motion else shape["widthM"]
+                rad = 0.5 * diameter + uncertainty
                 overlaps = abs(delta @ right) < 0.99 + side_margin + rad and abs(delta @ forward) < 2.33 + rad
             else:
                 angle = math.radians(angle_deg)
