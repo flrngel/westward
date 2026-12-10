@@ -112,3 +112,58 @@ def label(row, arc, indicators):
             and min(moved) > -0.65
         ):
             return {"choice": name, "offsetsM": side.round(3).tolist()}
+
+
+class LaneHistory:
+    """Label a pre-decision observation only after seeing its subsequent lane occupancy."""
+
+    def __init__(self):
+        from collections import deque
+
+        self.trace = deque(maxlen=41)
+        self.pending = {}
+        self.last_saved = -100
+
+    def clear(self):
+        self.trace.clear()
+        self.pending.clear()
+
+    def advance(self, k, side, street, make, save):
+        if self.trace and self.trace[-1][0] + 1 != k:
+            self.clear()
+        self.trace.append((k, side, street))
+        if (
+            k % 5 == 0
+            and len(self.trace) >= 3
+            and all(v[1] == 0 for v in list(self.trace)[-3:])
+        ):
+            point = make()
+            if point is not None:
+                self.pending[k] = point
+        point = self.pending.pop(k - 40, None)
+        if point is None or len(self.trace) != 41:
+            return
+        values = [v[1] for v in self.trace]
+        if len({s for _, _, s in self.trace}) != 1:
+            return
+        outcome = None
+        if (
+            values.count(0) >= 38
+            and not any(v in (-1, 1) for v in values)
+            and all(v == 0 for v in values[-4:])
+        ):
+            outcome = 0
+        for d in (-1, 1):
+            if (
+                -d not in values
+                and all(v == d for v in values[-4:])
+                and d in values[1:30]
+                and values.count(d) >= 5
+            ):
+                outcome = d
+        if outcome is None or outcome and outcome not in point["sides"]:
+            return
+        if k - self.last_saved < (5 if outcome else 15):
+            return
+        self.last_saved = k
+        save(point, outcome, values)

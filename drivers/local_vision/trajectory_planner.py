@@ -1271,6 +1271,7 @@ class TrajectoryPlanner:
             road=nav["street"],
             location=location,
             lane=travel_lane,
+            itineraryLaneCenterM=round(route_center, 3),
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
             meetingOffsetM=self.meeting_offset,

@@ -12,11 +12,12 @@ from pathlib import Path
 import cv2
 from collect_commitment_returns import drive, observe
 from collect_fresh_choices import CollectionPolicy
-from demonstrated_lanes import coverage
+from demonstrated_lanes import LaneHistory, coverage
 from demonstrated_lanes import label as measured_lane_choice
 from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
+from drivers.local_vision.lane_traffic import observed_choices
 from drivers.local_vision.memory_pressure import footprint, require_headroom
 from drivers.local_vision.road_scene import path_axes
 
@@ -71,7 +72,7 @@ def measured_lane(row):
     )
     if not way:
         return None
-    center = path_axes(scene["lane"], 0)[0]
+    center = scene["itineraryLaneCenterM"]
     sides = [0, *way["shifts"]]
     found = min(sides, key=lambda s: abs(center + s * way["pitch"]))
     return found if abs(center + found * way["pitch"]) < 0.68 else None
@@ -141,6 +142,90 @@ def photographed(k):
     return k % 450 < 125
 
 
+def record_intent(
+    future_lane, k, active, row, image, output, corpus, intents, stats, seed
+):
+    scene = row["roadScene"]
+    registered_side = measured_lane(row)
+    stats["adjacent measured"] += registered_side in (-1, 1)
+    if registered_side is not None:
+        old_center = path_axes(scene["lane"], 0)[0]
+        way = next(
+            w for w in scene["map"]["laneOptions"] if w["range"][0] <= 1 < w["range"][1]
+        )
+        inferred = min(
+            [0, *way["shifts"]],
+            key=lambda d: abs(old_center + d * way["pitch"]),
+        )
+        stats["shifted centre disagreed"] += inferred != registered_side
+
+    def make():
+        if not active or image is None or registered_side != 0:
+            return
+        way = next(
+            w for w in scene["map"]["laneOptions"] if w["range"][0] <= 1 < w["range"][1]
+        )
+        if not way["shifts"] or abs(scene.get("laneOffsetFromItineraryM", 0)) > 0.6:
+            return
+        pairs = observed_choices(
+            scene["lane"],
+            scene["map"]["laneOptions"],
+            scene["actors"],
+            row["modelInput"]["vehicle"]["wheelSpeedMps"],
+            way["pitch"],
+        )
+        if not pairs:
+            return
+        im = image.copy()
+        pixels = hashlib.sha256(im.tobytes()).hexdigest()
+        if pixels != row["modelViewSHA256"]:
+            raise ValueError("Wrong intent camera montage")
+        return {
+            "sides": list(pairs),
+            "pairs": pairs,
+            "im": im,
+            "input": {
+                "seed": seed,
+                "frame": k * 12,
+                "section": section(k),
+                "menu": list(row["modelInput"]["feasiblePaths"]),
+                "query": row["modelQuery"],
+                "pixels": pixels,
+                "state": row["modelInput"],
+            },
+        }
+
+    def save(point, outcome, values):
+        im = point.pop("im")
+        inp = point.pop("input")
+        path = output / f"{inp['frame']:07}.png"
+        if not path.exists():
+            im.save(path)
+        inp["image"] = str(path.relative_to(corpus))
+        intents.write(
+            json.dumps(
+                {
+                    "input": inp,
+                    "visibleLanePairs": point["pairs"],
+                    "target": {
+                        "occupiedLaneAfter8s": outcome,
+                        "observedLaneHistory": values,
+                    },
+                }
+            )
+            + "\n"
+        )
+        stats["later lane " + str(outcome)] += 1
+
+    future_lane.advance(
+        k,
+        registered_side,
+        row["modelInput"]["navigation"]["street"],
+        make,
+        save,
+    )
+
+
 def run(page, corpus, seed, seconds, event_windows=False):
     if seed not in (8421, 11003, 17389, 29443):
         raise ValueError("Unregistered training traffic")
@@ -163,6 +248,7 @@ def run(page, corpus, seed, seconds, event_windows=False):
     stats = Counter()
     warm = 0
     last_lane = -100
+    future_lane = LaneHistory()
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
@@ -171,6 +257,7 @@ def run(page, corpus, seed, seconds, event_windows=False):
     with (
         tape.open() as f,
         (output / "lanes.partial").open("w") as lanes,
+        (output / "intent.partial").open("w") as intents,
         (output / "labels.partial").open("w") as sink,
         (output / "motion.partial").open("w") as motion,
     ):
@@ -316,6 +403,19 @@ def run(page, corpus, seed, seconds, event_windows=False):
                             )
                             stats["lane " + y["choice"]] += 1
                             last_lane = k
+                if event_windows:
+                    record_intent(
+                        future_lane,
+                        k,
+                        active,
+                        row,
+                        policy.model.image,
+                        output,
+                        corpus,
+                        intents,
+                        stats,
+                        seed,
+                    )
                 memory = synchronize(policy, row, q["command"], memory)
             else:
                 h = policy.harness
@@ -364,6 +464,7 @@ def run(page, corpus, seed, seconds, event_windows=False):
         raise ValueError("Incomplete timed source")
     (output / "labels.partial").replace(output / "labels.jsonl")
     (output / "motion.partial").replace(output / "motion.jsonl")
+    (output / "intent.partial").replace(output / "intent.jsonl")
     (output / "lanes.partial").replace(output / "lanes.jsonl")
     stats["ticks"] = n
     (output / "summary.json").write_text(
