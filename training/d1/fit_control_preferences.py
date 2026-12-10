@@ -200,6 +200,7 @@ def run(
     wheel_forecast=None,
     preserve_hazards=False,
     traffic_only=False,
+    test_physical_progress=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
@@ -361,7 +362,31 @@ def run(
             independent=q,
             eligibleForNativeComparison=q["passed"],
         )
-        if q["passed"]:
+        # A held-out pedal tie is inconclusive about travel time. Authorize a new
+        # native experiment only if both disjoint traffic cohorts already improve
+        # measured model-origin continuations without losing safety or imitation.
+        frozen_validation = next(
+            x[3] for x in report["validation"] if x[:3] == report["selected"]
+        )
+
+        def physical_screen(result):
+            m = result["domains"]["model"]
+            y = result["controls"]
+            return (
+                result["safe"]
+                and not result["retentionReview"]
+                and not y["regressed"]
+                and y["controlErrorReduction"] >= 0
+                and m["correctDelta"] > 0
+                and m["meters"] > 4.66
+                and m["changes"] >= 2
+            )
+
+        report["eligibleForFreshPhysicalTest"] = bool(
+            test_physical_progress
+            and all(physical_screen(a) for a in (q, frozen_validation))
+        )
+        if q["passed"] or report["eligibleForFreshPhysicalTest"]:
             ck = out / "checkpoint"
             ck.mkdir(exist_ok=True)
             ref = ck / "maneuver-head.safetensors"
@@ -408,6 +433,7 @@ if __name__ == "__main__":
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
+    parser.add_argument("--test-physical-progress", action="store_true")
     parser.add_argument("--traffic-only", action="store_true")
     parser.add_argument("--preserve-hazards", action="store_true")
     parser.add_argument("--wheel-forecast", type=Path)
