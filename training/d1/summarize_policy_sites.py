@@ -54,6 +54,7 @@ def run(reports, sites, seed, reference, candidate, seconds, search_seconds):
             )
         else:
             result = {}
+            first_commands = {}
             for key in fingerprints:
                 arm = q["arms"][key]
                 count = model = 0
@@ -65,6 +66,8 @@ def run(reports, sites, seed, reference, candidate, seconds, search_seconds):
                         s = row["state"]
                         count += 1
                         model += row["modelCalled"]
+                        if count == 1:
+                            first_commands[key] = row["command"]
                         if count == 1 and (
                             row["camera"] != q["firstExposure"]
                             or row["maneuver"] != arm["firstManeuver"]
@@ -89,6 +92,8 @@ def run(reports, sites, seed, reference, candidate, seconds, search_seconds):
                 measured=True,
                 clean=not any(a["incidents"] + b["incidents"]),
                 deltaM=b["progressM"] - a["progressM"],
+                physicalChange=first_commands["candidate"]
+                != first_commands["reference"],
                 arms=result,
             )
         sections.append(z)
@@ -99,6 +104,12 @@ def run(reports, sites, seed, reference, candidate, seconds, search_seconds):
         "secondsPerArm": seconds,
         "sections": sections,
         "netM": sum(gains),
+        # A short drive can establish safety and a changed control without
+        # predicting commute time. Reserve any speed claim for the full route.
+        "eligibleForFullDrive": all(v["clean"] for v in sections)
+        and sum(v.get("physicalChange", False) for v in sections) >= 2
+        and min(gains) >= -20
+        and sum(gains) >= -4.66,
         "passed": all(v["clean"] for v in sections)
         and sum(v["measured"] for v in sections) >= 2
         and sum(gains) > 16
