@@ -10,8 +10,18 @@ from safetensors.numpy import load_file, save_file
 from drivers.local_vision.learned_preview import FILE, PreviewForest
 
 
-def build(parent, out, braking_horizon=False, queue_approach=False):
-    if not (braking_horizon or queue_approach) or parent.resolve() == out.resolve():
+def build(
+    parent,
+    out,
+    braking_horizon=False,
+    queue_approach=False,
+    parallel_lane=False,
+    intermediate=False,
+):
+    if (
+        not (braking_horizon or queue_approach or parallel_lane or intermediate)
+        or parent.resolve() == out.resolve()
+    ):
         raise ValueError("Give the selected mode a separate checkpoint")
     out.mkdir(parents=True, exist_ok=True)
     if any(out.glob("*.safetensors")):
@@ -21,6 +31,10 @@ def build(parent, out, braking_horizon=False, queue_approach=False):
         raw["recedingHorizonV1"] = np.ones(1, "u1")
     if queue_approach:
         raw["queueApproachV1"] = np.ones(1, "u1")
+    if parallel_lane:
+        raw["occupiedParallelLaneV1"] = np.ones(1, "u1")
+    if intermediate:
+        raw["intermediateProfileV1"] = np.ones(1, "u1")
     for p in parent.glob("*.safetensors"):
         if p.name != FILE:
             shutil.copyfile(p, out / p.name)
@@ -33,6 +47,8 @@ def build(parent, out, braking_horizon=False, queue_approach=False):
         parentSHA256=hashlib.sha256((parent / FILE).read_bytes()).hexdigest(),
         brakingHorizon=after.braking_horizon,
         queueApproach=after.queue_approach,
+        parallelLane=after.parallel_lane,
+        intermediate=after.intermediate,
     )
     (out / "preview-mode.json").write_text(json.dumps(meta, indent=2))
 
@@ -41,6 +57,6 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("parent", "out"):
         p.add_argument(k, type=Path)
-    for k in ("braking-horizon", "queue-approach"):
+    for k in ("braking-horizon", "queue-approach", "parallel-lane", "intermediate"):
         p.add_argument("--" + k, action="store_true")
     build(**vars(p.parse_args()))

@@ -102,6 +102,8 @@ class PreviewForest:
         self.ids = np.arange(len(self.feature))
         self.braking_horizon = "recedingHorizonV1" in a
         self.queue_approach = "queueApproachV1" in a
+        self.parallel_lane = "occupiedParallelLaneV1" in a
+        self.intermediate = "intermediateProfileV1" in a
         if (
             self.feature.ndim != 2
             or self.cut.shape != self.feature.shape
@@ -152,6 +154,11 @@ def _checked(model, st, scene, ob, grid, changing, boundary=None):
 
     vehicle, vision, nav = ob["vehicle"], ob["vision"], ob["routeEstimate"]
     speed = vehicle["wheelSpeedMps"]
+    from .travel_lane import occupied_parallel
+
+    within_lane = nav["crossTrackM"] <= 2.8 or (
+        getattr(model, "parallel_lane", False) and occupied_parallel(scene, nav)
+    )
     if (
         (not 0.25 < speed < 17.0 and boundary is None)
         or changing
@@ -165,7 +172,7 @@ def _checked(model, st, scene, ob, grid, changing, boundary=None):
             and scene.get("junction")
             and -7 < scene["junction"]["distanceM"] < max(20, 3.4 * speed + 5)
         )
-        or nav["crossTrackM"] > 2.8
+        or not within_lane
         or (nav.get("nextTurn") or {}).get("distanceM", 200) < max(20, 3.4 * speed + 5)
         or (
             boundary is None
@@ -345,8 +352,13 @@ def _checked(model, st, scene, ob, grid, changing, boundary=None):
         and proposal[0][-1][2] >= p["timed"][-1][2] + 0.7
         and sweep(True)
     )
+    intermediate = False
+    if not good_long and proposal is not None and getattr(model, "intermediate", False):
+        from .intermediate_profile import between
+
+        intermediate = between(proposal[0], scene["plans"]) and bool(sweep(True))
     extra = {}
-    if good_long:
+    if good_long or intermediate:
         timed, accel, actual_speeds = proposal
         if boundary:
             goals = np.array([actual_speeds[i] for i in (5, 15, 29)])
@@ -385,6 +397,9 @@ def _checked(model, st, scene, ob, grid, changing, boundary=None):
             return None
     else:
         return None
+    if intermediate:
+        extra["intermediatePace"] = True
+        goals = np.array([actual_speeds[i] for i in (5, 15, 29)])
     return dict(
         **extra,
         name="track_lane",
@@ -418,6 +433,10 @@ def describe(inputs, query, fitted):
         routeLane="remains in the current lane",
         brakingFallback="vehicle stops within the verified corridor",
     )
+    if fitted.get("intermediatePace"):
+        inputs["feasiblePaths"][name]["paceRange"] = (
+            "between the currently offered slower and faster paths"
+        )
     if "approachKind" in fitted:
         inputs["feasiblePaths"][name].update(
             approach=fitted["approachKind"],
