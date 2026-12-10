@@ -18,13 +18,13 @@ def predict(row, w, strength):
     return vote(row["names"], row["p"], row["x"], w, strength)
 
 
-def review_stopped_maneuvers(anchors, w, strength):
+def review_stopped_maneuvers(anchors, w, strength, predictor=predict):
     """Record the two bounded stationary choices accepted for native testing."""
     audit = []
     for r in anchors:
         names = r["names"]
         a = names[int(r["p"].argmax())]
-        b = names[int(predict(r, w, strength).argmax())]
+        b = names[int(predictor(r, w, strength).argmax())]
         if a != r["y"]["label"] or a == b:
             continue
         state = r["raw"][1]

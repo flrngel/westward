@@ -19,6 +19,7 @@ from drivers.local_vision.action_values import (
     CONTROL_SCHEMA,
     FORECAST_SCHEMA,
     trajectory_features,
+    traffic_pacing,
     FILE,
     control_features,
     features,
@@ -161,7 +162,7 @@ def pairs(rows):
     return [(x, p, y, w / (len(by) * by[k])) for x, p, y, w, k in result]
 
 
-def gains(rr, w, strength):
+def gains(rr, w, strength, predictor=predict):
     dest = {
         "changed": 0,
         "corrected": 0,
@@ -172,7 +173,7 @@ def gains(rr, w, strength):
     for r in rr:
         n = r["names"]
         a = n[np.argmax(r["p"])]
-        b = n[np.argmax(predict(r, w, strength))]
+        b = n[np.argmax(predictor(r, w, strength))]
         if a == b:
             continue
         y = r["y"]
@@ -198,6 +199,7 @@ def run(
     control_history=False,
     wheel_forecast=None,
     preserve_hazards=False,
+    traffic_only=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
@@ -287,10 +289,17 @@ def run(
             dm, amount, reg, v.hazard_differences(hazards) if preserve_hazards else None
         )
 
+    def deployed(r, w, strength):
+        return (
+            r["p"]
+            if traffic_only and not traffic_pacing(r["raw"][1])
+            else predict(r, w, strength)
+        )
+
     def grade(split, w, strength):
-        ctl = gains(rows["controls"][split], w, strength)
-        z = v.measure(domains, split, w, strength, predictor=predict)
-        audit = review_stopped_maneuvers(rows["anchors"][split], w, strength)
+        ctl = gains(rows["controls"][split], w, strength, deployed)
+        z = v.measure(domains, split, w, strength, predictor=deployed)
+        audit = review_stopped_maneuvers(rows["anchors"][split], w, strength, deployed)
         if len(audit) != z["anchors"]["anchorsLost"]:
             raise ValueError("Missing retention disagreement")
         retention = not audit or (
@@ -318,6 +327,7 @@ def run(
         "controls": {k: len(a) for k, a in rows["controls"].items()},
         "sampling": sources,
         "controlHistory": control_history,
+        "trafficPacingOnly": traffic_only,
         "constrainedTrainingHazards": len(
             v.hazard_differences(
                 [row for k in domains if k != "anchors" for row in rows[k]["train"]]
@@ -368,6 +378,7 @@ def run(
                 },
                 ck / FILE,
                 metadata={
+                    "scope": "traffic pacing" if traffic_only else "all",
                     "schema": FORECAST_SCHEMA
                     if wheel_forecast
                     else CONTROL_SCHEMA
@@ -383,7 +394,7 @@ def run(
                     for r in sub[split]:
                         np.testing.assert_allclose(
                             model.predict(r["names"], *r["raw"]),
-                            predict(r, w, strength),
+                            deployed(r, w, strength),
                             rtol=1e-6,
                             atol=1e-8,
                         )
@@ -397,6 +408,7 @@ if __name__ == "__main__":
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
+    parser.add_argument("--traffic-only", action="store_true")
     parser.add_argument("--preserve-hazards", action="store_true")
     parser.add_argument("--wheel-forecast", type=Path)
     parser.add_argument("--control-history", action="store_true")

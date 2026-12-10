@@ -125,6 +125,24 @@ def control_features(name, state, visual, prior):
     ]
 
 
+def traffic_pacing(state):
+    """The traffic pace head does not train the reference pedestrian-crossing behavior."""
+    if state["road"]["visibleCrosswalk"]:
+        return False
+    for actor in state.get("nearbyRoadUsers", ()):
+        if actor["kind"] in (
+            "pedestrian",
+            "bicycle",
+            "motorcycle",
+            "rider (bicycle or motorcycle)",
+        ) and (
+            actor.get("conflictsWith")
+            or actor["relation"] in ("in crosswalk", "crossing path")
+        ):
+            return False
+    return True
+
+
 def probabilities(names, prior, adjustments):
     p = np.asarray(prior, dtype="f8")
     old = int(p.argmax())
@@ -179,6 +197,9 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
+            self.traffic_only = meta.get("scope", "all") == "traffic pacing"
+            if meta.get("scope", "all") not in ("all", "traffic pacing"):
+                raise ValueError("Unknown pace adaptation scope")
             self.forecast = (
                 WheelForecast({k: f.get_tensor(k) for k in WheelForecast.keys})
                 if meta["schema"] == FORECAST_SCHEMA
@@ -211,7 +232,11 @@ class LongitudinalChoices:
             raise ValueError("Invalid longitudinal decision weights")
 
     def predict(self, names, h, state, p):
-        if not eligible(names) or names[int(np.argmax(p))] not in NAMES:
+        if (
+            (self.traffic_only and not traffic_pacing(state))
+            or not eligible(names)
+            or names[int(np.argmax(p))] not in NAMES
+        ):
             return p
         m = self.data
         h = np.asarray(h, "f8")
