@@ -18,7 +18,7 @@ export function search(sim,trip,net,seed) {
   const fingerprint=()=>JSON.stringify([sim.frame,sim.seed,sim.ego.x,sim.ego.z,sim.ego.yaw,sim.ego.speed,sim.ego.odometer,sim.remaining(),sim.safety.current.counts,sim.actors.map(a=>[a.id,a.x,a.z,a.yaw,a.speed])]);
   const base=op.snap(),hash=fingerprint();
   const station=r.project(sim.ego.x,sim.ego.z,r.index(nav.points.at(-1)[0]-sim.remaining()),-90,90).s;
-  const start={s:station,frame:sim.frame,snap:base,hash,score:station,side:0,parent:null,controls:[]};
+  const start={s:station,speed:sim.ego.speed,frame:sim.frame,snap:base,hash,score:station,side:0,parent:null,controls:[]};
   let beam=[start],winner=start,cycles=0,done=false,attempts=0,lastAdvance=sim.frame,bestStation=station;
   const reasons={};
   const safe=q=>!q.invalid&&!q.collisions&&!q.contacts&&!q.disabled&&!q.red&&!q.off;
@@ -27,7 +27,9 @@ export function search(sim,trip,net,seed) {
     const pool=[];
     // Re-evaluate the steering and braking choices within a turn, before a
     // full twelve-second commitment would run past the receiving lane.
-    const nearTurn=beam.some(v=>r.turnAhead(v.s)<42);
+    // The next long rollout can enter the turn before the old fixed distance
+    // threshold is sampled. Split it while there is still room to brake.
+    const nearTurn=beam.some(v=>r.turnAhead(v.s)<Math.max(42,12*Math.max(0,v.speed)+v.speed**2/(2*3.2)+8));
     const horizon=nearTurn?4:12;
     try {
       for(const origin of beam) {
@@ -57,7 +59,7 @@ export function search(sim,trip,net,seed) {
           attempts++;
           if(ok){
             const loc=r.project(sim.ego.x,sim.ego.z,r.index(progress),-9,18);
-            pool.push({s:progress,frame:sim.frame,snap:op.snap(),hash:fingerprint(),side:Math.abs(loc.side)>1.6?Math.sign(loc.side):0,
+            pool.push({s:progress,speed:sim.ego.speed,frame:sim.frame,snap:op.snap(),hash:fingerprint(),side:Math.abs(loc.side)>1.6?Math.sign(loc.side):0,
                        bias,score:progress+1.5*sim.ego.speed,arrived:sim.arrived,parent:origin,controls});
           }
           op.restore(origin.snap);
