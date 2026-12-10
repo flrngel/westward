@@ -17,6 +17,7 @@ from commitment_preferences import target as duration_target
 from demonstrated_lanes import LaneHistory, coverage
 from demonstrated_lanes import label as measured_lane_choice
 from demonstration_seeds import SEEDS
+from motion_envelope import record as record_envelope
 from motion_preferences import source_windows, teach
 from playwright.sync_api import sync_playwright
 
@@ -238,6 +239,7 @@ def run(
     focused=False,
     control_targets=False,
     duration_targets=False,
+    envelope=False,
 ):
     if seed not in SEEDS:
         raise ValueError("Unregistered training traffic")
@@ -246,7 +248,7 @@ def run(
     tape = corpus / f"{seed}-source.jsonl"
     with tape.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
-    if control_targets or duration_targets:
+    if control_targets or duration_targets or envelope:
         full = json.loads((corpus / f"{seed}-browser-receipt.json").read_text())
         if (
             full["seed"] != seed
@@ -291,6 +293,7 @@ def run(
         (output / "motion.partial").open("w") as motion,
         (output / "controls.partial").open("w") as controls,
         (output / "duration.partial").open("w") as duration,
+        (output / "envelope.partial").open("w") as envelopes,
     ):
         for k, (q, arc) in enumerate(source_windows(f)):
             if k >= 5 * seconds:
@@ -315,6 +318,11 @@ def run(
                 fx, fz = q["evaluator"]["future3"][:2]
                 px, pz = row["modelInput"]["feasiblePaths"][name]["inThreeSecondsM"]
                 active = k < warm or warm > 20
+                if envelope and active and k % 3 == 0:
+                    measurement = record_envelope(q, arc, row, rgb, command)
+                    if measurement is not None:
+                        envelopes.write(json.dumps(measurement) + "\n")
+                        stats["motion envelopes"] += 1
                 stats["photos"] += 1
                 stats["moving"] += fz > 6
                 stats["representableMoving"] += (
@@ -575,6 +583,10 @@ def run(
         (output / "duration.partial").unlink()
     (output / "intent.partial").replace(output / "intent.jsonl")
     (output / "lanes.partial").replace(output / "lanes.jsonl")
+    if envelope:
+        (output / "envelope.partial").replace(output / "envelope.jsonl")
+    else:
+        (output / "envelope.partial").unlink()
     stats["ticks"] = n
     (output / "summary.json").write_text(
         json.dumps(
@@ -593,6 +605,7 @@ def run(
                 "goalSeedExcluded": True,
                 "measuredControlPreferences": control_targets,
                 "measuredDurationPreferences": duration_targets,
+                "measuredMotionEnvelope": envelope,
                 "seconds": seconds,
             },
             indent=2,
@@ -606,6 +619,7 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int, required=True)
+    p.add_argument("--envelope", action="store_true")
     p.add_argument("--focused", action="store_true")
     p.add_argument("--duration-targets", action="store_true")
     p.add_argument("--control-targets", action="store_true")
@@ -633,6 +647,7 @@ if __name__ == "__main__":
                 args.focused,
                 args.control_targets,
                 args.duration_targets,
+                args.envelope,
             )
         finally:
             browser.close()

@@ -43,6 +43,10 @@ def examples(full, regular):
                     raise ValueError("Different or incomplete teacher source")
                 digest = h
                 for path in sorted(c.glob("*.jsonl")):
+                    # Motion-envelope receipts include guarded and unavailable choices.
+                    # The original reference uses named-choice examples only.
+                    if path.name == "envelope.jsonl":
+                        continue
                     for line in path.open():
                         q = json.loads(line)["input"]
                         if q["seed"] != seed:
