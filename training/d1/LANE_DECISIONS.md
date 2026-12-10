@@ -42,3 +42,11 @@ The first three fits vary the share of demonstrated releases in the new imitatio
 Candidates must fit the training decisions and retain every correct validation choice from V4. The primary rank is validation errors. The tie-break is the mean of the two class-specific negative log likelihoods on added validation rows. Lower is better. There is only one additional hold in that partition. This is a selection metric with high uncertainty. The traffic-seed diagnostic is scored after selection and is never used as a gradient source.
 
 The selected checkpoint is the directory named in `fits/results.json`. Supply it to the simulator recorder with `--checkpoint`. The portable recipe is under `fits/halo`. Its `features/train` contains the final ordered inputs and soft targets. Use that directory tree unchanged, including its encoder, when running the trainer inside a compatible Halo environment. The later command is `PYTHONPATH="$HALO_ROOT" python "$BUNDLE/competition/westward/train.py" "$NEW_MODEL" --data "$BUNDLE"`, where BUNDLE points to the extracted recipe root. The CPU parity check runs the exported model and optimizer with shuffled full batches. It does not instantiate Halo's trainer or predict GPU bitwise identity.
+
+### Native D1 continuation
+
+The scripted lane follower and a native D1 driver can reach different outcomes from the same decision. The native comparison replays a recorded camera prefix to the earliest eligible decision per traffic seed and section. It requires identical raw camera pixels, model montage, query and reconstructed scene. Each branch starts from the same saved physics and camera state. One available maneuver is assigned for supervision. Every later free choice is made by the named D1 checkpoint. The receipt includes the first commitment, subsequent model calls, remaining route distance, contacts, signal violations and closest observed clearance. These assigned starts are training experiments and cannot qualify as an unassisted commute.
+
+```sh
+PYTHONPATH=. python training/d1/native_lane_returns.py "$CLIPS" "$LANE_CORPUS" "$NATIVE_RESULTS" "$REFERENCE_CHECKPOINT" --url "$LOCAL_SIMULATOR" --sections 4 --seconds 30
+```
