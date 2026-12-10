@@ -87,7 +87,7 @@ def baseline(s):
     return np.array([d(1.0), d(3.0)])
 
 
-def fit(rows, leaf, depth):
+def fit(rows, leaf, depth, weights=None):
     xx = np.stack([xstate(s) for s, y, i in rows])
     v = xx[:, 0]
     y = np.stack([y for s, y, i in rows]) - np.stack([v, 3 * v], axis=1)
@@ -101,7 +101,11 @@ def fit(rows, leaf, depth):
         n_jobs=1,
     )
     return model.fit(
-        xx, y, sample_weight=np.asarray([1 / count[i] for s, y, i in rows])
+        xx,
+        y,
+        sample_weight=np.asarray(
+            [1 / count[i] for s, y, i in rows] if weights is None else weights
+        ),
     )
 
 
