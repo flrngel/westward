@@ -10,7 +10,7 @@ from visible_lead_forecast import features
 from demonstration_seeds import SEEDS
 
 
-def from_native(corpus, seed):
+def from_native(corpus, seed, joint=False):
     out = []
     for sec, z in enumerate(
         json.loads((corpus / str(seed) / "sections.json").read_text())["segments"]
@@ -36,8 +36,8 @@ def from_native(corpus, seed):
                 )
             )
             if len(ring) == 13 and ring[0]["x"] is not None:
-                y, matched = lower_velocity(ring)
-                out.append([0, seed, sec, ring[0]["frame"], y, matched, *ring[0]["x"]])
+                outcomes = lower_velocity(ring, joint)
+                out.append([0, seed, sec, ring[0]["frame"], *outcomes, *ring[0]["x"]])
     return out
 
 
@@ -49,7 +49,7 @@ def relative(a, pose):
     return [dz * sn - dx * cs, dx * sn + dz * cs]
 
 
-def from_teacher(corpus, truth, seed):
+def from_teacher(corpus, truth, seed, joint=False):
     header = json.loads((truth / f"poses-{seed}.json").read_text())
     card = json.loads((corpus / f"camera-{seed}/summary.json").read_text())
     if not (
@@ -78,10 +78,11 @@ def from_teacher(corpus, truth, seed):
             if rz + halfl > 0 and abs(rx) <= 1.18 + halfw:
                 aa.append((rz - halfl - 2.33, b, rz, angle))
         y, match = 0.0, False
+        gap = 0.0
         if aa:
             gap, b, z0, angle = min(aa, key=lambda a: a[0])
             if (
-                abs(gap - g) <= max(3, 0.16 * g)
+                (joint or abs(gap - g) <= max(3, 0.16 * g))
                 and math.cos(angle) > 0.94
                 and b[1] in ("car", "truck", "bus", "van")
             ):
@@ -94,16 +95,18 @@ def from_teacher(corpus, truth, seed):
                         vv.append((relative(other, pose)[1] - z0) / (n / 60))
                 if len(vv) == 3:
                     y, match = max(0, min(vv)), True
-        out.append([1, seed, f // 5400, f, y, match, *x])
+        out.append(
+            [1, seed, f // 5400, f, y, match, *([max(0.0, gap)] if joint else []), *x]
+        )
     return out
 
 
-def run(native, teacher, poses, out):
+def run(native, teacher, poses, out, joint=False):
     out.mkdir(exist_ok=True, parents=True)
     for s in sorted(SEEDS):
-        a = from_teacher(teacher, poses, s)
+        a = from_teacher(teacher, poses, s, joint)
         if s in (8421, 17389, 29443):
-            a += from_native(native, s)
+            a += from_native(native, s, joint)
         if not a:
             raise ValueError("No observed moving leads")
         d = np.array(a, dtype="f8")
@@ -115,4 +118,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("native", "teacher", "poses", "out"):
         p.add_argument(k, type=Path)
+    p.add_argument(
+        "--joint",
+        action="store_true",
+        help="Label true bumper clearance separately from sustained speed",
+    )
     run(**vars(p.parse_args()))

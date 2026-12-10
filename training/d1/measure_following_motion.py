@@ -10,7 +10,10 @@ from lead_camera_motion import ForwardHistory
 SEEDS = (8421, 17389, 29443)
 
 
-def lower_velocity(seq):
+def lower_velocity(seq, joint=False):
+    def result(v, ok, bumper):
+        return (v, ok, max(0.0, bumper)) if joint else (v, ok)
+
     d, v, gap = seq[0]["truth"], seq[0]["bus"], seq[0]["x"][2]
     relevant = []
     for a in d["actors"]:
@@ -22,20 +25,20 @@ def lower_velocity(seq):
         if z + l > 0 and abs(x) <= 1.18 + w:
             relevant.append((z - l - 2.33, a))
     if not relevant:
-        return 0.0, False
+        return result(0.0, False, 0.0)
     nearest, a = min(relevant, key=lambda p: p[0])
     ang = math.radians(a["axisDeg"])
     if (
         a["kind"] not in ("car", "van", "truck", "bus")
         or math.cos(ang) < 0.94
-        or abs(nearest - gap) > max(3.0, 0.16 * gap)
+        or (not joint and abs(nearest - gap) > max(3.0, 0.16 * gap))
         or any(
             abs(e[1]) < gap + 6 and abs(e[0]) < 2.5
             for z in d.get("fallen", [])
             for e in [z["person"]]
         )
     ):
-        return 0.0, False
+        return result(0.0, False, nearest)
     dz = yaw = 0.0
     vals = []
     z0 = a["center"][1]
@@ -51,10 +54,10 @@ def lower_velocity(seq):
                 (b for b in r["truth"]["actors"] if b["actorId"] == a["actorId"]), None
             )
             if not other:
-                return 0.0, False
+                return result(0.0, False, nearest)
             x, z = other["center"]
             vals.append((dz + math.cos(yaw) * z - math.sin(yaw) * x - z0) / (0.2 * i))
-    return max(0.0, min(vals)), True
+    return result(max(0.0, min(vals)), True, nearest)
 
 
 def collect(corpus, out, seed):
