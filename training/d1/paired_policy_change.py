@@ -159,6 +159,13 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                     "v=>rec.resetTrial(v)", {"seed": seed, "station": site}
                 )
                 pol = CollectionPolicy(plan, random.Random(seed))
+                # Compare learned preferences on the very same admissible menu.
+                # The candidate can only express a lane preference if the
+                # planner exposes its checked lane alternatives to both arms.
+                pol.planner.compare_visible_lanes = any(
+                    getattr(head, "lanes", None) is not None for head in (base, alt)
+                )
+                report["sharedLaneChoiceMenu"] = pol.planner.compare_visible_lanes
                 pol.model = model
                 pol.decision_input_schema = "road"
                 model.engine.adapter = shadow

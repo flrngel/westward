@@ -36,7 +36,16 @@ def identity(path):
     return sums
 
 
-def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
+def run_case(
+    pg,
+    native,
+    origin,
+    packet,
+    target,
+    seconds,
+    checkpoint_hashes,
+    fresh_observations=False,
+):
     source = packet["input"]
     seed, section, frame = source["seed"], source["section"], source["frame"]
     if (
@@ -54,6 +63,7 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
         if (
             previous["checkpoint"] != checkpoint_hashes
             or previous["horizonSeconds"] != seconds
+            or previous.get("freshObservations", False) != fresh_observations
         ):
             raise ValueError("Incompatible previous native comparison")
         return
@@ -71,7 +81,9 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
         "horizonSeconds": seconds,
         "checkpoint": checkpoint_hashes,
         "matched": False,
+        "freshObservations": fresh_observations,
     }
+    odo = 0.0
     for k in range(frame // 12 + 1):
         if k % 25 == 0:
             require_headroom()
@@ -82,20 +94,44 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
         cmd, _, _, row = p.decide(rgb, bus)
         if start is None:
             st = drive(pg, origin["command"][k] if k < len(origin["command"]) else cmd)
+            odo = st["odometerM"]
             if any(st["incidents"]):
                 raise ValueError("The source prefix contains an incident")
             continue
         current = row["modelInput"]
-        if (
+        different = (
             hashlib.sha256(rgb).hexdigest() != packet["audit"]["camera"]
             or row["modelViewSHA256"] != source["pixels"]
             or current != source["state"]
             or row["modelQuery"] != source["query"]
-            or not row["decisionInterval"]["modelCalled"]
+        )
+        receipt["matchesArchivedObservation"] = not different
+        if not row["decisionInterval"]["modelCalled"] or (
+            different and not fresh_observations
         ):
             receipt["exclusion"] = "unmatched source camera or native decision"
             break
-        through, shifts = actions(source["menu"], current)
+        camera = hashlib.sha256(rgb).hexdigest()
+        pixels = row["modelViewSHA256"]
+        if fresh_observations:
+            if (
+                p.model.image is None
+                or hashlib.sha256(p.model.image.tobytes()).hexdigest() != pixels
+            ):
+                raise ValueError("New native input has the wrong montage")
+            p.model.image.save(dst / "choice.png")
+            observation = {
+                "seed": seed,
+                "section": section,
+                "frame": frame,
+                "menu": list(current["feasiblePaths"]),
+                "state": current,
+                "query": row["modelQuery"],
+                "image": str((dst / "choice.png").relative_to(target)),
+                "pixels": pixels,
+            }
+            (dst / "observation.json").write_text(json.dumps(observation))
+        through, shifts = actions(list(current["feasiblePaths"]), current)
         if not through or not shifts:
             receipt["exclusion"] = "no paired through and lane option"
             break
@@ -104,7 +140,11 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
         )
         world = pg.evaluate("rec.trialState()")
         ref = world["remainingM"]
-        odo = packet["audit"]["sourceOdometerM"]
+        if (
+            not fresh_observations
+            and abs(odo - packet["audit"]["sourceOdometerM"]) > 0.001
+        ):
+            raise ValueError("Source odometer changed")
         token = pg.evaluate("rec.saveTrainingView()")
         order = [*shifts, keep] if (seed + section) % 2 else [keep, *shifts]
         rows = {}
@@ -118,10 +158,7 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
                 arm, im = measure(
                     pg, start, row, name, rgb, bus, ref, odo, seconds * 5, native
                 )
-                if (
-                    im is None
-                    or hashlib.sha256(im.tobytes()).hexdigest() != source["pixels"]
-                ):
+                if im is None or hashlib.sha256(im.tobytes()).hexdigest() != pixels:
                     raise ValueError("Changed native fork image")
                 trace = arm.pop("trace")
                 if not any(arm["incidents"]) and not arm["nativeContinuationCalls"]:
@@ -139,8 +176,8 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
                     shifts=shifts,
                     arms=rows,
                     order=order,
-                    camera=packet["audit"]["camera"],
-                    pixels=source["pixels"],
+                    camera=camera,
+                    pixels=pixels,
                 )
         finally:
             pg.evaluate(
@@ -161,9 +198,23 @@ def run_case(pg, native, origin, packet, target, seconds, checkpoint_hashes):
     )
 
 
-def collect(url, clips, corpus, output, checkpoint, sections, seconds):
-    if not (1 <= sections <= 20 and 5 <= seconds <= 65):
+def collect(
+    url,
+    clips,
+    corpus,
+    output,
+    checkpoint,
+    sections,
+    seconds,
+    fresh_observations=False,
+    first_section=0,
+    seed=None,
+):
+    if seed is not None and seed not in SEEDS:
+        raise ValueError("Unregistered collection seed")
+    if not (0 <= first_section < first_section + sections <= 20 and 5 <= seconds <= 65):
         raise ValueError("Invalid native lane collection bounds")
+    selected = (seed,) if seed is not None else SEEDS
     digest = identity(checkpoint)
     cv2.setNumThreads(1)
     with sync_playwright() as pw:
@@ -182,9 +233,9 @@ def collect(url, clips, corpus, output, checkpoint, sections, seconds):
             model = SensorPolicy(
                 plan, checkpoint=checkpoint, decision_input_schema="road"
             ).model
-            for idx in range(sections):
-                for seed in SEEDS:
-                    root = corpus / f"{seed}-{idx}"
+            for idx in range(first_section, first_section + sections):
+                for traffic_seed in selected:
+                    root = corpus / f"{traffic_seed}-{idx}"
                     cases = sorted(root.glob("*/case.json"))
                     if not cases or not (root / "receipt.json").exists():
                         continue
@@ -193,11 +244,12 @@ def collect(url, clips, corpus, output, checkpoint, sections, seconds):
                     run_case(
                         pg,
                         model,
-                        json.loads((clips / f"{seed}-{idx}.json").read_text()),
+                        json.loads((clips / f"{traffic_seed}-{idx}.json").read_text()),
                         packet,
                         output,
                         seconds,
                         digest,
+                        fresh_observations,
                     )
         finally:
             b.close()
@@ -208,6 +260,13 @@ if __name__ == "__main__":
     for name in ("clips", "corpus", "output", "checkpoint"):
         a.add_argument(name, type=Path)
     a.add_argument("--url", required=True)
+    a.add_argument("--first-section", type=int, default=0)
+    a.add_argument("--seed", type=int, choices=SEEDS)
     a.add_argument("--sections", type=int, default=3)
     a.add_argument("--seconds", type=int, default=30)
+    a.add_argument(
+        "--fresh-observations",
+        action="store_true",
+        help="Save the actual new model input and measure both arms again; do not import archived returns",
+    )
     collect(**vars(a.parse_args()))
