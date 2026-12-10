@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 from check_focus import frozen_model
 from demonstration_seeds import splits
+from reuse_answer_slots import load_partial
 from local_fit import capture, infer
 
 from drivers.local_vision.action_values import NAMES, eligible
@@ -143,24 +144,36 @@ def extract(corpus, dataset):
         ).hexdigest()
         target = dataset / f"{split}-{digest[:16]}.npz"
         if not target.exists():
-            if model is None:
-                model = frozen_model()
+            inputs = [r["input"] for r in rows]
+            matched = load_partial(
+                target.with_suffix(".verified-partial.npz"), inputs, digest
+            )
             hs = []
             scores = []
             offsets = [0]
-            with capture(model.engine) as slot:
-                for i, rr in enumerate(rows):
-                    if i % 16 == 0:
-                        require_headroom()
-                        if footprint(os.getpid()) >= FOOTPRINT_LIMIT:
-                            raise MemoryError(
-                                "Native feature extraction exceeded the memory budget"
-                            )
-                    r = rr["input"]
-                    answer = infer(model, corpus, r)
-                    hs.append(slot["hidden"].copy())
-                    scores.extend(answer["probabilities"][n] for n in r["menu"])
-                    offsets.append(len(scores))
+            missing = [i for i in range(len(rows)) if i not in matched]
+            if missing:
+                if model is None:
+                    model = frozen_model()
+                with capture(model.engine) as slot:
+                    for n, i in enumerate(missing):
+                        if n % 16 == 0:
+                            require_headroom()
+                            if footprint(os.getpid()) >= FOOTPRINT_LIMIT:
+                                raise MemoryError(
+                                    "Native feature extraction exceeded the memory budget"
+                                )
+                        r = inputs[i]
+                        answer = infer(model, corpus, r)
+                        matched[i] = (
+                            slot["hidden"].copy(),
+                            [answer["probabilities"][k] for k in r["menu"]],
+                        )
+            for i in range(len(rows)):
+                h, p = matched[i]
+                hs.append(h)
+                scores.extend(p)
+                offsets.append(len(scores))
             tmp = target.with_suffix(".partial.npz")
             np.savez_compressed(
                 tmp,
