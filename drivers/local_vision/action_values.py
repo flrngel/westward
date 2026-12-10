@@ -84,12 +84,25 @@ def probabilities(names, prior, adjustments):
     return q if names[int(q.argmax())] in NAMES else p
 
 
+CONSENSUS_SCHEMA = "westward-longitudinal-seed-consensus-v1"
+
+
+def vote(names, prior, x, weights, strength):
+    if weights.ndim == 1:
+        return probabilities(names, prior, strength * np.clip(x @ weights, -8, 8))
+    scores = np.clip(x @ weights.T, -8, 8)
+    rows = [probabilities(names, prior, strength * z) for z in scores.T]
+    if len({int(np.argmax(p)) for p in rows}) != 1:
+        return prior
+    return np.mean(rows, axis=0)
+
+
 class LongitudinalChoices:
     def __init__(self, directory: Path):
         with safe_open(directory / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
-                meta["schema"] != SCHEMA
+                meta["schema"] not in (SCHEMA, CONSENSUS_SCHEMA)
                 or meta["parent"]
                 != hashlib.sha256(
                     (directory / "maneuver-head.safetensors").read_bytes()
@@ -115,7 +128,8 @@ class LongitudinalChoices:
             any(not np.isfinite(v).all() for v in m.values())
             or min(m["scale"]) <= 0
             or min(m["hiddenScale"]) <= 0
-            or m["weight"].shape != m["mean"].shape
+            or m["weight"].shape
+            != (m["mean"].shape if meta["schema"] == SCHEMA else (5, len(m["mean"])))
             or m["scale"].shape != m["mean"].shape
         ):
             raise ValueError("Invalid longitudinal decision weights")
@@ -130,5 +144,5 @@ class LongitudinalChoices:
         f = np.stack(
             [features(n, state, v, p[i]) for i, n in enumerate(names) if n in NAMES]
         )
-        z = np.clip((f - m["mean"]) / m["scale"], -4, 4) @ m["weight"]
-        return probabilities(names, p, m["strength"][0] * np.clip(z, -8, 8))
+        z = np.clip((f - m["mean"]) / m["scale"], -4, 4)
+        return vote(names, p, z, m["weight"], m["strength"][0])

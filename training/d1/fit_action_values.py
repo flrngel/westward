@@ -179,7 +179,7 @@ def apply(r, w, strength):
     return probabilities(r["names"], r["p"], strength * np.clip(r["x"] @ w, -8, 8))
 
 
-def measure(pool, split, w, strength):
+def measure(pool, split, w, strength, *, predictor=apply):
     results = {}
     for kind, sub in pool.items():
         for r in sub[split]:
@@ -199,7 +199,7 @@ def measure(pool, split, w, strength):
             names = r["names"]
             y = r["y"]
             a = names[int(r["p"].argmax())]
-            b = names[int(apply(r, w, strength).argmax())]
+            b = names[int(predictor(r, w, strength).argmax())]
             z["n"] += 1
             if a == b:
                 continue
