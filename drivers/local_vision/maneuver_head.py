@@ -9,6 +9,7 @@ from mlx_vlm.models.d1_lfm3_vl.d1 import SystemOne
 from mlx_vlm.models.d1_lfm3_vl.prompt import Choice
 
 from .drive import MODEL, REVISION
+from .supported_motion import FILE as SUPPORTED_FILE, SupportedMotion
 from .sequence_preference import FILE as SEQUENCE_FILE, SequencePreference, eligible as sequence_applicable
 from .motion_horizons import FILE as HORIZON_FILE, MotionHorizons, eligible as horizon_applicable
 from .preview_choice import FILE as PREVIEW_CHOICE_FILE, PreviewChoice
@@ -77,6 +78,7 @@ class ManeuverAdapter:
         self.action_values = LongitudinalChoices(path) if (path / ACTION_FILE).is_file() else None
         if self.short and self.action_values:
             raise ValueError("The two residual heads require separate reference checkpoints")
+        self.supported = SupportedMotion(path) if (path / SUPPORTED_FILE).is_file() else None
         self.sequence = SequencePreference(path) if (path / SEQUENCE_FILE).is_file() else None
         self.horizons = MotionHorizons(path) if (path / HORIZON_FILE).is_file() else None
         self.following = FollowingChoice(path) if (path / FOLLOW_FILE).is_file() else None
@@ -109,7 +111,8 @@ class ManeuverAdapter:
 
     def uses(self, names):
         return (
-            (self.sequence is not None and sequence_applicable(names))
+            (self.supported is not None and sequence_applicable(names))
+            or (self.sequence is not None and sequence_applicable(names))
             or (self.horizons is not None and horizon_applicable(names))
             or (self.preview is not None and "track_lane" in names)
             or (self.following is not None and "follow" in names and "proceed" in names)
@@ -133,7 +136,9 @@ class ManeuverAdapter:
             prob = self.preview.predict(names, hidden, state, prob)
         if self.horizons:
             prob = self.horizons.predict(names, hidden, state, prob)
-        return self.sequence.predict(names, hidden, state, prob) if self.sequence else prob
+        if self.sequence:
+            prob = self.sequence.predict(names, hidden, state, prob)
+        return self.supported.predict(names, hidden, state, prob) if self.supported else prob
 
     def reference(self, names, hidden, state, prior):
         if names not in self.heads:
