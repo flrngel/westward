@@ -197,6 +197,7 @@ def run(
     supplement=None,
     control_history=False,
     wheel_forecast=None,
+    preserve_hazards=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
@@ -281,7 +282,10 @@ def run(
         ]
         dm = {k: v.comparisons(selected(k), k == "anchors") for k in domains}
         dm["demo"] = pairs(selected("controls"))
-        return v.solve(dm, amount, reg)
+        hazards = [row for k in domains if k != "anchors" for row in selected(k)]
+        return v.solve(
+            dm, amount, reg, v.hazard_differences(hazards) if preserve_hazards else None
+        )
 
     def grade(split, w, strength):
         ctl = gains(rows["controls"][split], w, strength)
@@ -314,6 +318,13 @@ def run(
         "controls": {k: len(a) for k, a in rows["controls"].items()},
         "sampling": sources,
         "controlHistory": control_history,
+        "constrainedTrainingHazards": len(
+            v.hazard_differences(
+                [row for k in domains if k != "anchors" for row in rows[k]["train"]]
+            )
+        )
+        if preserve_hazards
+        else None,
         "wheelForecastSHA256": forecast_digest,
         "omittedSeeds": [seeds[i::5] for i in range(5)],
         "validation": [],
@@ -386,6 +397,7 @@ if __name__ == "__main__":
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
+    parser.add_argument("--preserve-hazards", action="store_true")
     parser.add_argument("--wheel-forecast", type=Path)
     parser.add_argument("--control-history", action="store_true")
     parser.add_argument("--supplement", type=Path)

@@ -146,7 +146,23 @@ def comparisons(rows, reference):
     return [(x, d, y, w / (len(by) * by[seed])) for x, d, y, w, seed in tr]
 
 
-def solve(sets, amount, reg):
+def hazard_differences(rows):
+    """Preserve the measured stop preference on every paired hazardous training outcome."""
+    seen = []
+    for r in rows:
+        if (
+            r["y"]["reason"] not in SAFETY
+            or r["y"]["label"] != "yield"
+            or len(r["names"]) != 2
+            or len(r["actions"]) != 2
+        ):
+            continue
+        i = r["actions"].index("yield")
+        seen.append(r["x"][i] - r["x"][1 - i])
+    return seen
+
+
+def solve(sets, amount, reg, hazard_constraints=None):
     primary = [k for k in sets if k.startswith("loop") and sets[k]]
     budgets = {
         "demo": amount,
@@ -167,6 +183,26 @@ def solve(sets, amount, reg):
         return np.sum(W * (np.logaddexp(0, z) - Y * z)) + 0.5 * reg * (v @ v), X.T @ (
             W * (expit(z) - Y)
         ) + reg * v
+
+    if hazard_constraints is not None and len(hazard_constraints):
+        # The unconstrained optimum trades rare real incidents against many positive examples.
+        # These pairwise margins can always be satisfied by leaving the reference logits unchanged.
+        from scipy.optimize import LinearConstraint
+
+        h = np.stack(hazard_constraints)
+        result = minimize(
+            loss,
+            np.zeros(X.shape[1]),
+            jac=True,
+            method="SLSQP",
+            constraints=[LinearConstraint(h, 0, np.inf)],
+            options={"maxiter": 200, "ftol": 1e-9},
+        )
+        if not result.success or np.min(h @ result.x) < -1e-6:
+            raise ValueError(
+                "The optimizer did not preserve the measured training hazard margins"
+            )
+        return result.x
 
     fit = minimize(
         loss,
