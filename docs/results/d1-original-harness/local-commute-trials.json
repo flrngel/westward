@@ -217,6 +217,42 @@
         "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
       },
       "matchedIndependentSensorControlTicks": 120
+    },
+    {
+      "round": 125,
+      "simulator": "0.13.224",
+      "runtimeCommit": "06e959cd4502f2c3de5eddc3423ca555cf14604d",
+      "head": "seed-consensus pace",
+      "checkpointDigest": "885f0ecada42df681d505748930739d0dbfefebaee1189776f409f6f5d23aec6",
+      "gateSHA256": "2ee80d11725384ad99b58841bc2fe839cac76b6f66311f95a4b1c14417958130",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 9278.726,
+      "remainingM": 5170.498,
+      "belowOneMphSeconds": 682.2,
+      "modelCalls": 3423,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "disabled": false,
+      "metObjective": false,
+      "cameraRuntime": {
+        "distribution": "opencv-python-headless",
+        "version": "4.14.0.94",
+        "loadedVersion": "4.14.0",
+        "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+      },
+      "focusedComparison": {
+        "seed": 139067,
+        "seconds": 72,
+        "referenceM": 460.63067936321204,
+        "candidateM": 476.2709409393283
+      },
+      "outcome": "The candidate stopped in a queue on Southwest Barnes Road. The focused gain did not transfer to arrival."
     }
   ]
 }
