@@ -624,6 +624,9 @@ class SensorPolicy:
                                   trigger=trigger, frontGapM=vision["frontGapM"], closingMps=closing,
                                   timeToContactS=vision["timeToContactS"],
                                   recent=[dict(secondsAgo=round(now-t, 2), **v) for t, v in self.recent_context])
+        observer = getattr(self, "observe_planning_input", None)
+        if observer is not None:
+            observer(inputs, query, scene, packet, grid, self.planner.change_from is not None or bool(self.planner.tight_flank), media)
         preview_model = getattr(self, "learned_preview", None)
         if preview_model is not None:
             from .learned_preview import checked
