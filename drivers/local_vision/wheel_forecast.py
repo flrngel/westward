@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from .local_motion_residual import LocalMotionResidual
+
 
 def xstate(s):
     v = s["vehicle"]
@@ -105,7 +107,14 @@ def xstate(s):
 class WheelForecast:
     keys = ("wheel.children", "wheel.feature", "wheel.cut", "wheel.value")
 
+    optional = LocalMotionResidual.keys
+
     def __init__(self, tensors):
+        self.local = (
+            LocalMotionResidual(tensors)
+            if any(k in tensors for k in self.optional)
+            else None
+        )
         self.children, self.features, self.cuts, self.values = (
             tensors[k] for k in self.keys
         )
@@ -142,9 +151,10 @@ class WheelForecast:
         else:
             raise ValueError("Wheel forecast tree exceeds its supported depth")
         v = max(0, state["vehicle"]["wheelSpeedMps"])
-        return np.maximum(
+        base = np.maximum(
             0, np.asarray([v, 3 * v]) + self.values[self.trees, nodes].mean(0)
         )
+        return self.local.adjust(state, base) if self.local else base
 
 
 def relative_travel(estimate, name, state):

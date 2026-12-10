@@ -201,7 +201,13 @@ class LongitudinalChoices:
             if meta.get("scope", "all") not in ("all", "traffic pacing"):
                 raise ValueError("Unknown pace adaptation scope")
             self.forecast = (
-                WheelForecast({k: f.get_tensor(k) for k in WheelForecast.keys})
+                WheelForecast(
+                    {
+                        k: f.get_tensor(k)
+                        for k in (*WheelForecast.keys, *WheelForecast.optional)
+                        if k in f.keys()
+                    }
+                )
                 if meta["schema"] == FORECAST_SCHEMA
                 else None
             )
