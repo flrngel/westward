@@ -50,11 +50,12 @@ def metric(data, est, margin):
         denialActors=len(set(zip(loc[use, 0], ids[use]))),
         unsupportedDenials=int(((excess > 0.4) & use).sum()),
         medianGainM=float(np.median(increase[use])) if use.any() else 0,
+        minimumStudyReserveM=float((-excess[study]).min()) if study.any() else None,
         minimumReserveM=float((-excess[use]).min()) if use.any() else None,
     )
 
 
-def run(src, out):
+def run(src, out, reserve_body=False):
     out.mkdir(parents=True, exist_ok=True)
     data = {
         k: load(src, s)
@@ -88,13 +89,19 @@ def run(src, out):
                 q["denialActors"] >= 2
                 and not q["unsupportedDenials"]
                 and not q["allOvershoots"]
+                and (not reserve_body or q["minimumStudyReserveM"] >= 2.33)
                 for q in z.values()
             ):
                 continue
             key = (z["validation"]["denials"], z["validation"]["medianGainM"])
             if best is None or key > best[0]:
                 best = key, m, quantile, margin
-    receipt = {"fits": reports, "selected": None, "passed": False}
+    receipt = {
+        "calibrationReserveM": 2.33 if reserve_body else None,
+        "fits": reports,
+        "selected": None,
+        "passed": False,
+    }
     if best:
         _, m, q, margin = best
         packed = forest(m)
@@ -122,4 +129,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("src", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument(
+        "--reserve-body",
+        action="store_true",
+        help="Require a half ego length of residual clearance throughout calibration",
+    )
     run(**vars(p.parse_args()))
