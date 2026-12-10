@@ -13,6 +13,7 @@ import cv2
 from collect_commitment_returns import drive, observe
 from collect_fresh_choices import CollectionPolicy
 from control_preferences import target as control_target
+from commitment_preferences import target as duration_target
 from demonstrated_lanes import LaneHistory, coverage
 from demonstrated_lanes import label as measured_lane_choice
 from demonstration_seeds import SEEDS
@@ -236,6 +237,7 @@ def run(
     event_windows=False,
     focused=False,
     control_targets=False,
+    duration_targets=False,
 ):
     if seed not in SEEDS:
         raise ValueError("Unregistered training traffic")
@@ -244,7 +246,7 @@ def run(
     tape = corpus / f"{seed}-source.jsonl"
     with tape.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
-    if control_targets:
+    if control_targets or duration_targets:
         full = json.loads((corpus / f"{seed}-browser-receipt.json").read_text())
         if (
             full["seed"] != seed
@@ -277,6 +279,7 @@ def run(
     raw = hashlib.sha256()
     memory = None, 0
     last_saved = -100
+    last_duration = -100
     last_control = -100
     last_motion = -100
     n = 0
@@ -287,6 +290,7 @@ def run(
         (output / "labels.partial").open("w") as sink,
         (output / "motion.partial").open("w") as motion,
         (output / "controls.partial").open("w") as controls,
+        (output / "duration.partial").open("w") as duration,
     ):
         for k, (q, arc) in enumerate(source_windows(f)):
             if k >= 5 * seconds:
@@ -395,6 +399,41 @@ def run(
                         controls.write(json.dumps(case) + "\n")
                         stats["control preferences"] += 1
                         last_control = k
+                if (
+                    duration_targets
+                    and active
+                    and policy.model.image is not None
+                    and k - last_duration >= 3
+                ):
+                    target = duration_target(row, q["command"], arc, command)
+                    if target:
+                        im = policy.model.image
+                        sha = hashlib.sha256(im.tobytes()).hexdigest()
+                        if sha != row["modelViewSHA256"]:
+                            raise ValueError("Changed duration supervision image")
+                        dest = output / f"{q['frame']:07}.png"
+                        if not dest.exists():
+                            im.save(dest)
+                        item = {
+                            "input": {
+                                "seed": seed,
+                                "section": section(k),
+                                "frame": q["frame"],
+                                "menu": list(row["modelInput"]["feasiblePaths"]),
+                                "state": row["modelInput"],
+                                "query": row["modelQuery"],
+                                "pixels": sha,
+                                "image": str(dest.relative_to(corpus)),
+                            },
+                            "target": target,
+                            "audit": {
+                                "sourceFrame": q["frame"],
+                                "camera": hashlib.sha256(rgb).hexdigest(),
+                            },
+                        }
+                        duration.write(json.dumps(item) + "\n")
+                        last_duration = k
+                        stats["duration preferences"] += 1
                 if active and policy.model.image is not None and k - last_motion >= 5:
                     label = teach(row, arc)
                     if label is not None:
@@ -530,6 +569,10 @@ def run(
         (output / "controls.partial").replace(output / "controls.jsonl")
     else:
         (output / "controls.partial").unlink()
+    if duration_targets:
+        (output / "duration.partial").replace(output / "duration.jsonl")
+    else:
+        (output / "duration.partial").unlink()
     (output / "intent.partial").replace(output / "intent.jsonl")
     (output / "lanes.partial").replace(output / "lanes.jsonl")
     stats["ticks"] = n
@@ -549,6 +592,7 @@ def run(
                 "coverage": window_plan,
                 "goalSeedExcluded": True,
                 "measuredControlPreferences": control_targets,
+                "measuredDurationPreferences": duration_targets,
                 "seconds": seconds,
             },
             indent=2,
@@ -563,6 +607,7 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int, required=True)
     p.add_argument("--focused", action="store_true")
+    p.add_argument("--duration-targets", action="store_true")
     p.add_argument("--control-targets", action="store_true")
     p.add_argument("--event-windows", action="store_true")
     args = p.parse_args()
@@ -587,6 +632,7 @@ if __name__ == "__main__":
                 args.event_windows,
                 args.focused,
                 args.control_targets,
+                args.duration_targets,
             )
         finally:
             browser.close()
