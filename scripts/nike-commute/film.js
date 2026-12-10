@@ -224,9 +224,9 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
             return [a.id,a.kind,a.x,a.z,a.yaw,shape?.width??.55,shape?.length??.55];
           })};
         },
-        async createDemonstrationSearch(seed) {
+        async createDemonstrationSearch(seed,lookahead=false) {
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
-          return search(s,trip,net,seed);
+          return search(s,trip,net,seed,lookahead);
         },
         async measureTeacherWait(job) {
           const {measure}=await import('../../training/d1/physical_lanes/teacher_wait.mjs');

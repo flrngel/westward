@@ -4,12 +4,13 @@ import {vehicleProfiles} from '../../../src/vehicle-contact.js';
 import {referenceGeometry,routeSignalCrossings} from '../../../scripts/nike-commute/operator-reference.js';
 import {recorder} from './snapshot.mjs';
 import {road,trial} from './teacher_control.mjs';
+import {rankWithContinuation} from './teacher_lookahead.mjs';
 
 import registry from './demonstration_seeds.json' with {type:'json'};
 const allowed = new Set(Object.values(registry).flat());
 if(allowed.has(61583)||allowed.size!==Object.values(registry).flat().length)throw Error('Invalid independent demonstration splits');
 
-export function search(sim,trip,net,seed) {
+export function search(sim,trip,net,seed,lookahead=false) {
   if(!allowed.has(seed)||sim.initialSeed!==seed||
       sim.ego.collisions||sim.safety.current.counts.contacts||sim.disabled||sim.ego.motion!=='road')
     throw Error('Incomplete clean demonstration origin');
@@ -66,6 +67,8 @@ export function search(sim,trip,net,seed) {
         }
       }
       if(!pool.length){done=true;return {done,why:'no safe continuation',reasons,cycles,seconds:winner.frame/60,station:winner.s};}
+      const incumbent=lookahead?pool.reduce((a,b)=>a.score>b.score?a:b):null;
+      if(lookahead)rankWithContinuation(pool,sim,r,op,mods,safe,fingerprint,nearTurn);
       pool.sort((a,b)=>Number(b.arrived)-Number(a.arrived)||b.score-a.score);
       beam=[];
       if(nearTurn){for(const b of [0,-.46,.46]){
@@ -75,15 +78,26 @@ export function search(sim,trip,net,seed) {
       for(const width of [30,8,.8])for(const q of pool) {
         if(beam.length<5&&!beam.some(old=>old.hash===q.hash||old.side===q.side&&Math.abs(old.s-q.s)<width))beam.push(q);
       }
+      if(lookahead){
+        if(!beam.some(b=>b.hash===incumbent.hash)){if(beam.length===5)beam.pop();beam.push(incumbent);}
+        const histories=new Map();
+        for(const q of pool){const p=q.parent;if(!histories.has(p))histories.set(p,{parent:p.parent,controls:p.controls});
+          q.parent=histories.get(p);}
+      }
       winner=pool.toSorted((a,b)=>Number(b.arrived)-Number(a.arrived)||b.s-a.s)[0];cycles++;
       if(winner.s>bestStation+2){bestStation=winner.s;lastAdvance=winner.frame;}
       done=Boolean(winner.arrived)||winner.frame-lastAdvance>=90*60;
-      return {done,atGoal:Boolean(winner.arrived),why:done&&!winner.arrived?'no route progress':null,reasons,cycles,seconds:winner.frame/60,station:winner.s,attempts};
+      return {done,atGoal:Boolean(winner.arrived),why:done&&!winner.arrived?'no route progress':null,reasons,cycles,seconds:winner.frame/60,station:winner.s,attempts,lookahead};
     }finally{op.restore(base);if(fingerprint()!==hash)throw Error('Training search altered its origin');}
   }
   function result(){
     const tapes=[];let w=winner;while(w.parent){tapes.push(w.controls);w=w.parent;}
     return {controls:tapes.reverse().flat(),arrival:Boolean(winner.arrived),endFrame:winner.frame,sourceFrame:start.frame};
   }
-  return {advance,result};
+  function measureWinner(){
+    try {op.restore(winner.snap);if(fingerprint()!==winner.hash)throw Error('Different selected history');
+      return {frame:sim.frame,remainingM:sim.remaining()};
+    }finally{op.restore(base);if(fingerprint()!==hash)throw Error('Changed search origin');}
+  }
+  return {advance,result,measureWinner};
 }
