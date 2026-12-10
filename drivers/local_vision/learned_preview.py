@@ -111,6 +111,7 @@ class PreviewForest:
         self.queue_approach = "queueApproachV1" in a
         self.parallel_lane = "occupiedParallelLaneV1" in a
         self.intermediate = "intermediateProfileV1" in a
+        self.moving_occlusion = "registeredMovingOcclusionV1" in a
         if (
             self.feature.ndim != 2
             or self.cut.shape != self.feature.shape
@@ -159,6 +160,14 @@ def checked(model, st, scene, ob, grid, changing=False):
             )
             if plan is not None:
                 return plan
+    if getattr(model, "moving_occlusion", False):
+        from .moving_occlusion import MovingOcclusion
+
+        occlusion = MovingOcclusion(scene, ob["vision"], ob["vehicle"], grid)
+        if occlusion.recent is not None:
+            plan = _checked(model, st, scene, ob, grid, changing, occlusion=occlusion)
+            if plan is not None:
+                return plan
     if attempts:
         for boundary, x, mean in attempts:
             for y, quantile, count in model.profiles.candidates(
@@ -175,7 +184,17 @@ def checked(model, st, scene, ob, grid, changing=False):
 
 
 def _checked(
-    model, st, scene, ob, grid, changing, boundary=None, *, attempts=None, forecast=None
+    model,
+    st,
+    scene,
+    ob,
+    grid,
+    changing,
+    boundary=None,
+    *,
+    attempts=None,
+    forecast=None,
+    occlusion=None,
 ):
     """Evaluate both the proposed motion and a full service stop from the next exposure."""
     import math
@@ -288,6 +307,8 @@ def _checked(
     ):
         return None
 
+    used_history = []
+
     def sweep(fallback, until=None):
         pose = (0.0, 0.0, 0.0, vehicle["rackDeg"])
         v = speed
@@ -331,6 +352,8 @@ def _checked(
             nv = max(0.0, v - 0.32, min(target, v + 0.355))
             step = (v + nv) * 0.05
             distance += step
+            if occlusion is not None and fallback and distance + 2.7 > gap:
+                return
             if math.isfinite(limit) and distance + 3.0 > limit:
                 return
             if distance + 2.33 > min(32.0, p["path"][-1][1]):
@@ -346,7 +369,14 @@ def _checked(
                     if bx < left or bx > right:
                         return
                     if bz >= 2.8 and cell_at(grid, bx, bz) not in good:
-                        return
+                        if (
+                            occlusion is None
+                            or fallback
+                            or until is not None
+                            or not occlusion.supports(bx, bz, t)
+                        ):
+                            return
+                        used_history.append(t)
             full.append((t, px, pz, h))
             if k == 2:
                 first = (nv - speed) / 0.2
@@ -430,6 +460,14 @@ def _checked(
             return None
     else:
         return None
+    if occlusion is not None:
+        if not used_history or proposal is None or not (good_long or intermediate):
+            return
+        # The commanded interval must remain safe even if the lead is motionless.
+        current_reserve = following_speed_after_step(speed, gap, 0.0, 0.2)
+        if speed + 0.2 * accel > current_reserve + 1e-7:
+            return
+        extra["registeredMovingOcclusionFromS"] = round(min(used_history), 2)
     if intermediate:
         extra["intermediatePace"] = True
         goals = np.array([actual_speeds[i] for i in (5, 15, 29)])

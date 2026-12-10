@@ -17,9 +17,16 @@ def build(
     queue_approach=False,
     parallel_lane=False,
     intermediate=False,
+    moving_occlusion=False,
 ):
     if (
-        not (braking_horizon or queue_approach or parallel_lane or intermediate)
+        not (
+            braking_horizon
+            or queue_approach
+            or parallel_lane
+            or intermediate
+            or moving_occlusion
+        )
         or parent.resolve() == out.resolve()
     ):
         raise ValueError("Give the selected mode a separate checkpoint")
@@ -33,6 +40,8 @@ def build(
         raw["queueApproachV1"] = np.ones(1, "u1")
     if parallel_lane:
         raw["occupiedParallelLaneV1"] = np.ones(1, "u1")
+    if moving_occlusion:
+        raw["registeredMovingOcclusionV1"] = np.ones(1, "u1")
     if intermediate:
         raw["intermediateProfileV1"] = np.ones(1, "u1")
     for p in parent.glob("*.safetensors"):
@@ -49,6 +58,7 @@ def build(
         queueApproach=after.queue_approach,
         parallelLane=after.parallel_lane,
         intermediate=after.intermediate,
+        movingOcclusion=after.moving_occlusion,
     )
     (out / "preview-mode.json").write_text(json.dumps(meta, indent=2))
 
@@ -57,6 +67,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("parent", "out"):
         p.add_argument(k, type=Path)
-    for k in ("braking-horizon", "queue-approach", "parallel-lane", "intermediate"):
+    for k in (
+        "braking-horizon",
+        "queue-approach",
+        "parallel-lane",
+        "intermediate",
+        "moving-occlusion",
+    ):
         p.add_argument("--" + k, action="store_true")
     build(**vars(p.parse_args()))
