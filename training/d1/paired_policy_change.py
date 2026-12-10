@@ -8,6 +8,7 @@ import random
 from pathlib import Path
 
 import numpy as np
+from build import view
 from collect_commitment_returns import copy_driver, drive, observe
 from collect_fresh_choices import CollectionPolicy
 from playwright.sync_api import sync_playwright
@@ -64,6 +65,8 @@ def arm(
     initial,
     seconds,
     stream,
+    resume_reference=None,
+    switch_tick=None,
 ):
     page.evaluate("id=>rec.restoreTrainingView(id)", snapshot)
     raw, unread = observe(page)
@@ -77,6 +80,8 @@ def arm(
     for k in range(5 * seconds):
         if k % 20 == 0:
             bound()
+        if resume_reference is not None and k == switch_tick:
+            model.engine.adapter = resume_reference
         rgb, bus = (exposure, samples) if k == 0 else observe(page)
         cmd, _, _, row = policy.decide(rgb, bus)
         if k == 0:
@@ -121,7 +126,45 @@ def arm(
     }
 
 
-def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
+def save_source(out, source, rgb, frame, report):
+    # Persist exactly what the native model received. Evaluation labels,
+    # actors and world positions never enter the reusable camera packet.
+    montage = view(
+        {
+            **source,
+            "inputSHA256": report["firstExposure"],
+            "observationFrame": frame,
+        },
+        rgb,
+    )
+    (out / "first.png").write_bytes(montage)
+    packet = {
+        "state": source["modelInput"],
+        "query": source["modelQuery"],
+        "menu": list(source["modelInput"]["feasiblePaths"]),
+        "pixels": source["modelViewSHA256"],
+        "image": "first.png",
+    }
+    (out / "first.json").write_text(json.dumps(packet) + "\n")
+    report["modelViewSHA256"] = packet["pixels"]
+    report["modelInputFileSHA256"] = hashlib.sha256(
+        (out / "first.json").read_bytes()
+    ).hexdigest()
+
+
+def check(
+    url,
+    seed,
+    sites,
+    search_seconds,
+    seconds,
+    reference,
+    candidate,
+    out,
+    first_controls=None,
+):
+    if first_controls is not None and not 1 <= first_controls < seconds * 5:
+        raise ValueError("Invalid native continuation boundary")
     if seed == 61583 or not sites or min(search_seconds, seconds) <= 0:
         raise ValueError("Choose a separate traffic seed and a positive duration")
     out.mkdir(parents=True, exist_ok=True)
@@ -133,6 +176,7 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
         "reference": digest(reference),
         "candidate": digest(candidate),
         "passed": False,
+        "candidateControlsBeforeReference": first_controls,
         "searched": [],
     }
     with sync_playwright() as pw:
@@ -182,6 +226,9 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                                 firstExposure=hashlib.sha256(rgb).hexdigest(),
                                 arms={},
                             )
+                            save_source(
+                                out, source, rgb, initial["traffic"]["frame"], report
+                            )
                             for key, adapter in (
                                 ("reference", base),
                                 ("candidate", alt),
@@ -199,6 +246,11 @@ def check(url, seed, sites, search_seconds, seconds, reference, candidate, out):
                                         initial,
                                         seconds,
                                         f,
+                                        resume_reference=base
+                                        if key == "candidate"
+                                        and first_controls is not None
+                                        else None,
+                                        switch_tick=first_controls,
                                     )
                             a, b = report["arms"].values()
                             if (
@@ -241,6 +293,11 @@ if __name__ == "__main__":
     p.add_argument("--sites", type=float, nargs="+", required=True)
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--seconds", type=int, default=72)
+    p.add_argument(
+        "--first-controls",
+        type=int,
+        help="Use the shared reference after this many candidate controls, for causal training comparisons",
+    )
     p.add_argument("--search-seconds", type=int, default=90)
     args = p.parse_args()
     receipt = check(**vars(args))
