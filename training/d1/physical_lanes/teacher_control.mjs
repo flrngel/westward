@@ -20,13 +20,13 @@ export function road(itinerary,start){
  }
  return {p,index,at,project,turnAhead:(s)=>{const a=turns.find(t=>t>s-5);return a==null?Infinity:a-s},span:(s,side)=>side?(runs[side].find(v=>v[0]-.02<=s&&s<v[1])||[s,s,3.2]):[0,Infinity,0]}
 }
-export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=false,tape=null){
+export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=false,tape=null,bias=0,turnPace=Infinity){
  const {vehicleProfiles,referenceGeometry,routeSignalCrossings}=mod;
  const audit=routeSignalCrossings(sim);const e=sim.ego; const startFrame=sim.frame,originalCount=sim.safety.current.counts.contacts;let red=0,off=0,minimumRear=120,minimumFront=120,redStop=false,previouslyClear=false;
  const cap=(x,a,b)=>Math.max(a,Math.min(b,x));let center=road.project(e.x,e.z,road.index(startStation),-8,8),start=center.s,idx=center.ix,endSpan=road.span(start,side),width=endSpan[2];
  const turn=road.turnAhead(start);if(side && Math.abs(center.side-side*width)>.75 && turn<Math.max(62.,12*e.speed+22))return {invalid:"cannot complete the pass before a sharp turn"};
  const already=side!==0&&Math.abs(center.side-side*width)<.75;
- let phaseStart=start, from=center.side,to=side*width,run=cap(Math.max(13.,Math.abs(e.speed)*3.2,Math.abs(to-from)*4.5),13.,53.);let settleAt=null;let settled=false,minTargetLaneRoom=Infinity;const reach=Math.min(seconds,Math.max(6,((endSpan[1]-start)-12)/Math.max(2,e.speed)));
+ let phaseStart=start, from=center.side,to=side*width+bias,run=cap(Math.max(13.,Math.abs(e.speed)*3.2,Math.abs(to-from)*4.5),13.,53.);let settleAt=null;let settled=false,minTargetLaneRoom=Infinity;const reach=Math.min(seconds,Math.max(6,((endSpan[1]-start)-12)/Math.max(2,e.speed)));
  if(side&&!already&&endSpan[1]-start<Math.max(65,e.speed*8))return {invalid:'lane too short'};
  let returned=false,hasPassed=false,mergeWait=0;const sh=st=>{let u=cap((st-phaseStart)/run,0,1);return from+(to-from)*u*u*(3-2*u)};
  function point(st){const [x,z,lim,ya]=road.at(st);return [x-sh(st)*Math.cos(ya),z+sh(st)*Math.sin(ya),lim,ya]}
@@ -52,7 +52,7 @@ export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=
   const pursuit=cap(Math.atan(2*2.8*xr/Math.max(1,xr*xr+zf*zf))*180/Math.PI*14.5/450,-1,1);
   const predicted=steering?track(e,road,st,idx,sh,pursuit):{steer:pursuit,cap:Infinity};
   const steer=predicted.steer;
-  let target=Math.min(predicted.cap,Math.min(40,road.at(st)[2])*.44704);
+  let target=Math.min(turnPace,predicted.cap,Math.min(40,road.at(st)[2])*.44704);
   if(side&&!returned)target=Math.min(target,Math.sqrt(6.4*Math.max(0,endSpan[1]-st-17-.32*v)));
   for(const a of [0,6,15,30]){const p=point(st+a),q=point(st+a+3),r=point(st+a+6),ax=q[0]-p[0],az=q[1]-p[1],bx=r[0]-q[0],bz=r[1]-q[1];const turn=Math.atan2(ax*bz-az*bx,ax*bx+az*bz);target=Math.min(target,Math.sqrt(2.1/Math.max(.001,Math.abs(turn)/3)+4.2*Math.max(0,a-3)));}
   let gap=Infinity,leader=0,vrisk=Infinity,rearGap=Infinity;
