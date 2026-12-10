@@ -9,6 +9,7 @@ from .lane_motion import predict_tracks
 from .lane_traffic import observed_choices
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
+from .taper_return import before_line
 from .lane_change import approach_x, check_change, inset_merge, lane_offset
 from .trajectory_tracking import roll_forward
 from .road_scene import (
@@ -445,6 +446,7 @@ class TrajectoryPlanner:
     def __init__(self):
         self.lane_side = 0
         self.compare_visible_lanes = False
+        self.observe_taper_returns = False
         self.change_from = None
         self.slow_lead_since = None
         self.lane_change_time = -1000.0
@@ -776,6 +778,16 @@ class TrajectoryPlanner:
         # Leave optional queue choice to the trained maneuver head. Every offered
         # change still needs legal paint, a rear gap, a swept body and stopping room.
         window = {}
+        short_return = (
+            self.observe_taper_returns and not room_to_change and self.lane_side and self.change_from is None
+            and taper_line is not None and taper_line < 8 and not (crossing or stop_required or occluded_sides or hazard or turn_lane)
+            and before_line(speed, route_center, line, intersection, light)
+        )
+        if self.observe_taper_returns:
+            self.return_observation=dict(stopped=bool(stop_required),line=line,intersection=intersection["distanceM"] if intersection else None,
+                currentLane=self.lane_side,changeFrom=self.change_from,offset=route_center,laneEnd=lane_end,taper=taper_line,
+                crossing=bool(crossing),hazard=bool(hazard),occluded=list(occluded_sides),turnLane=bool(turn_lane),
+                upstream=bool(before_line(speed,route_center,line,intersection,light)),regular=bool(room_to_change),offered=bool(short_return))
         if (self.compare_visible_lanes and not self.lane_side and self.change_from is None
                 and room_to_change and not (block or occluded_sides or self.tight_flank or turn_lane)
                 and 1.4 < speed <= cap + 1.2 and not stop_required
@@ -807,7 +819,7 @@ class TrajectoryPlanner:
             if original is not None and abs(route_center + original) < abs(route_center + bias):
                 self.lane_changes["abort_change"] = self.change_from
                 choices.append(("abort_change", min(2.4, cap), 0.0))
-        elif (room_to_change or clearing_taper) and now - self.lane_change_time >= 6 and (
+        elif (room_to_change or clearing_taper or short_return) and now - self.lane_change_time >= 6 and (
             not stop_required or (taper_line is not None and line > 35 and not crossing)
             or (pace_limited and not crossing and line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
         ):
@@ -845,7 +857,7 @@ class TrajectoryPlanner:
                            abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
                         continue
                 self.lane_changes[name] = side
-                choices.append((name, min(1.25, cap) if clearing_taper else merge_speed, 0.0))
+                choices.append((name, min(1.25, cap) if clearing_taper or short_return else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
@@ -881,7 +893,7 @@ class TrajectoryPlanner:
                 returning = name == "abort_change"
                 entering = abs(route_center + aim) > (1.7 if returning else 1.2)
                 if entering:
-                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
+                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, stopped_return=bool(short_return and aim == 0))
                     if reason == "protected lane boundary" and aim == 0 and offset == 0 and not returning:
                         merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
                         if merge_adjustment:

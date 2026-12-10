@@ -2,6 +2,7 @@
 
 import math
 
+from .taper_return import stopped_behind
 from .road_scene import GROUND, WALK, YELLOW, cell_at, path_axes
 
 
@@ -27,7 +28,7 @@ def approach_x(lane, z, offset, speed):
     return center * u * u * (3.0 - 2.0 * u)
 
 
-def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, adjustment=0.0):
+def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, adjustment=0.0, stopped_return=False):
     ahead = max(15.0, min(26.0, 10.0 + abs(speed)))
     # Sightline from side/repeater views must cover the receiving lane.
     # Several metres further ahead may be hidden by the very car being passed.
@@ -49,6 +50,8 @@ def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, ad
             continue
         closing = (a["forecast"][0][1] - z - speed) if a["forecast"] else 0
         if z > -7 - max(0.0, closing) * 2.2:
+            if stopped_return and stopped_behind(a):
+                continue
             return "vehicle in adjacent gap"
     # On an optional overtake, a vehicle in the receiving lane may stop
     # during the merge. Its current speed is not a guaranteed opening.

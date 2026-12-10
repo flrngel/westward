@@ -1,6 +1,6 @@
 """Rebuild the actual camera decision and independently inspect traffic around a long native hold."""
 
-import argparse, hashlib, json, random
+import argparse, hashlib, json, random, itertools
 from pathlib import Path
 import cv2
 from playwright.sync_api import sync_playwright
@@ -30,7 +30,9 @@ def records(path):
             yield json.loads(l)
 
 
-def run(url, prefix, fork, out, arm, shadow_return=False):
+def run(url, prefix, fork, out, arm, shadow_return=False, shadow_ticks=None):
+    if shadow_ticks is not None and (not shadow_return or shadow_ticks < 1):
+        raise ValueError("Partial horizons are for camera menu debugging only")
     receipt = json.loads((prefix / "comparison.json").read_text())
     q = json.loads((fork / "comparison.json").read_text())
     common = ("seed", "reference", "sourceFrame", "firstExposure")
@@ -72,7 +74,11 @@ def run(url, prefix, fork, out, arm, shadow_return=False):
                     ("prefix", prefix / "prefix.jsonl"),
                     ("arm", fork / f"{arm}.jsonl"),
                 ):
-                    for k, e in enumerate(records(path)):
+                    for k, e in enumerate(
+                        itertools.islice(
+                            records(path), shadow_ticks if phase == "arm" else None
+                        )
+                    ):
                         if k % 32 == 0:
                             bound()
                         rgb, bus = observe(page)
@@ -124,6 +130,13 @@ def run(url, prefix, fork, out, arm, shadow_return=False):
                                 "choice": pol.model.choice,
                                 "authority": iv["authority"],
                                 "cameraSHA": raw,
+                                **(
+                                    {
+                                        "returnObservation": pol.planner.return_observation
+                                    }
+                                    if shadow_return
+                                    else {}
+                                ),
                             }
                             if k == 0 or (
                                 k % 100 == 0
@@ -155,9 +168,8 @@ def run(url, prefix, fork, out, arm, shadow_return=False):
                         stats[phase] += 1
         finally:
             browser.close()
-    if (
-        stats["prefix"] * 12 != q["sourceFrame"]
-        or stats["arm"] * 12 != q["arms"][arm]["frames"]
+    if stats["prefix"] * 12 != q["sourceFrame"] or stats["arm"] != min(
+        q["arms"][arm]["frames"] // 12, shadow_ticks or q["arms"][arm]["frames"] // 12
     ):
         raise ValueError("Truncated native comparison")
     (out / "verified.json").write_text(
@@ -187,4 +199,5 @@ if __name__ == "__main__":
         action="store_true",
         help="Measure proposed return paths while replaying the unchanged historical commands",
     )
+    p.add_argument("--shadow-ticks", type=int)
     run(**vars(p.parse_args()))
