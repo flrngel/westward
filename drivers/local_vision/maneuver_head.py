@@ -9,6 +9,10 @@ from mlx_vlm.models.d1_lfm3_vl.d1 import SystemOne
 from mlx_vlm.models.d1_lfm3_vl.prompt import Choice
 
 from .drive import MODEL, REVISION
+from .sequence_preference import FILE as SEQUENCE_FILE, SequencePreference, eligible as sequence_applicable
+from .motion_horizons import FILE as HORIZON_FILE, MotionHorizons, eligible as horizon_applicable
+from .preview_choice import FILE as PREVIEW_CHOICE_FILE, PreviewChoice
+from .following_choice import FILE as FOLLOW_FILE, FollowingChoice
 from .lane_decisions import FILE as LANE_FILE, SHIFTS, LaneDecisions
 from .action_values import FILE as ACTION_FILE, LongitudinalChoices, eligible as action_eligible
 from .short_preference import (
@@ -73,6 +77,10 @@ class ManeuverAdapter:
         self.action_values = LongitudinalChoices(path) if (path / ACTION_FILE).is_file() else None
         if self.short and self.action_values:
             raise ValueError("The two residual heads require separate reference checkpoints")
+        self.sequence = SequencePreference(path) if (path / SEQUENCE_FILE).is_file() else None
+        self.horizons = MotionHorizons(path) if (path / HORIZON_FILE).is_file() else None
+        self.following = FollowingChoice(path) if (path / FOLLOW_FILE).is_file() else None
+        self.preview = PreviewChoice(path) if (path / PREVIEW_CHOICE_FILE).is_file() else None
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:
@@ -100,15 +108,32 @@ class ManeuverAdapter:
             self.heads[tuple(names)] = centers, weights
 
     def uses(self, names):
-        return (self.lanes is not None and any(n in SHIFTS for n in names)) or names in self.heads or (self.short is not None and short_applies(names)) or (self.action_values is not None and action_eligible(names))
+        return (
+            (self.sequence is not None and sequence_applicable(names))
+            or (self.horizons is not None and horizon_applicable(names))
+            or (self.preview is not None and "track_lane" in names)
+            or (self.following is not None and "follow" in names and "proceed" in names)
+            or (self.lanes is not None and any(n in SHIFTS for n in names))
+            or names in self.heads
+            or (self.short is not None and short_applies(names))
+            or (self.action_values is not None and action_eligible(names))
+        )
 
     def predict(self, names, hidden, state, prior):
         prob = self.reference(names, hidden, state, prior)
         if self.lanes is not None and any(n in SHIFTS for n in names):
-            return self.lanes.predict(names, hidden, state, prob)
-        if self.action_values is not None:
-            return self.action_values.predict(names, hidden, state, prob)
-        return self.short.predict(names, hidden, state, prob) if self.short else prob
+            prob = self.lanes.predict(names, hidden, state, prob)
+        elif self.action_values is not None:
+            prob = self.action_values.predict(names, hidden, state, prob)
+        elif self.short:
+            prob = self.short.predict(names, hidden, state, prob)
+        if self.following:
+            prob = self.following.predict(names, hidden, state, prob)
+        if self.preview:
+            prob = self.preview.predict(names, hidden, state, prob)
+        if self.horizons:
+            prob = self.horizons.predict(names, hidden, state, prob)
+        return self.sequence.predict(names, hidden, state, prob) if self.sequence else prob
 
     def reference(self, names, hidden, state, prior):
         if names not in self.heads:
