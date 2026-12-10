@@ -99,7 +99,7 @@ def pairs(rows):
     by = Counter()
     for *_, w, k in result:
         by[k] += w
-    return [(x, p, y, w / (len(by) * by[k]), k) for x, p, y, w, k in result]
+    return [(x, p, y, w / (len(by) * by[k])) for x, p, y, w, k in result]
 
 
 def gains(rr, w, strength):
