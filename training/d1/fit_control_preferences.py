@@ -9,6 +9,8 @@ from pathlib import Path
 
 import fit_action_values as v
 import numpy as np
+from demonstrated_lanes import coverage
+from demonstration_seeds import splits as traffic_splits
 from fit_seed_consensus import predict
 from safetensors.numpy import save_file
 
@@ -16,9 +18,9 @@ from drivers.local_vision.action_values import CONSENSUS_SCHEMA, FILE
 from drivers.local_vision.maneuver_head import ManeuverAdapter
 
 
-def build(corpus, dataset):
+def build(corpus, dataset, whole_route=False):
     dataset.mkdir(exist_ok=True, parents=True)
-    registered = {"train": [8421, 11003], "validation": [17389], "test": [29443]}
+    registered = traffic_splits(whole_route)
     for split, seeds in registered.items():
         seen = set()
         with (dataset / (split + ".jsonl")).open("w") as out:
@@ -43,6 +45,22 @@ def build(corpus, dataset):
                     raise ValueError(
                         "A measured control example needs a complete independent teacher source"
                     )
+                if whole_route:
+                    _, schedule = coverage(
+                        corpus / f"{seed}-source.jsonl",
+                        receipt["stats"]["ticks"],
+                        focused=True,
+                    )
+                    if (
+                        receipt["seconds"] != full["seconds"]
+                        or receipt["sampling"] != "stratified-onboard-events-v1"
+                        or receipt["coverage"]["tickMaskSHA256"]
+                        != schedule["tickMaskSHA256"]
+                        or receipt["stats"]["photos"] != schedule["photos"]
+                    ):
+                        raise ValueError(
+                            "Incomplete registered whole-route camera schedule"
+                        )
                 count = 0
                 for line in (c / "controls.jsonl").open():
                     q = json.loads(line)
@@ -107,10 +125,12 @@ def gains(rr, w, strength):
     return dest
 
 
-def run(corpus, out, physical, media, anchor, west, reference, loops):
+def run(
+    corpus, out, physical, media, anchor, west, reference, loops, whole_route=False
+):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
-    build(corpus, dataset)
+    build(corpus, dataset, whole_route)
     base = ManeuverAdapter(reference)
     sets = {
         "controls": v.demonstrations.extract(corpus, dataset),
@@ -222,5 +242,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
+    parser.add_argument("--whole-route", action="store_true")
     parser.add_argument("--loops", nargs=2, type=Path, action="append", default=[])
     run(**vars(parser.parse_args()))
