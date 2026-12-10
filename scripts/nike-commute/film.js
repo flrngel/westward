@@ -210,6 +210,11 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           if(!trainingCapture||id!==trainingCapture.id)throw Error('Unknown training view');
           trainingCapture=null;
         },
+        takeTrainingInstruments() {
+          const interval = samples;
+          samples = [];
+          return interval;
+        },
         async compareLane(side, approximateStation, reverse = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
         return compare(s, trip, net, side, approximateStation, reverse);

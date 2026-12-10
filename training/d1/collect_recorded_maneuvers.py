@@ -230,9 +230,9 @@ def run(page, corpus, seed, seconds):
                 memory = synchronize(policy, row, q["command"], memory)
             else:
                 h = policy.harness
-                state = page.evaluate("rec.trialState().samples")
+                state = page.evaluate("rec.takeTrainingInstruments()")
                 if not equal_bus(state, q["bus"]):
-                    raise ValueError("Skipped motion has different instruments")
+                    raise ValueError(f"Skipped motion has different instruments at {k}")
                 for b in state:
                     h.route.integrate(b)
                     h.time += 1 / 60
