@@ -12,16 +12,19 @@ import numpy as np
 from demonstrated_lanes import coverage
 from demonstration_seeds import splits as traffic_splits
 from fit_seed_consensus import predict, review_stopped_maneuvers
-from safetensors.numpy import save_file
+from safetensors.numpy import load_file, save_file
 
 from drivers.local_vision.action_values import (
     CONSENSUS_SCHEMA,
     CONTROL_SCHEMA,
+    FORECAST_SCHEMA,
+    trajectory_features,
     FILE,
     control_features,
     features,
 )
 from drivers.local_vision.maneuver_head import ManeuverAdapter
+from drivers.local_vision.wheel_forecast import WheelForecast
 
 
 def build(corpus, dataset, whole_route=False):
@@ -193,6 +196,7 @@ def run(
     whole_route=False,
     supplement=None,
     control_history=False,
+    wheel_forecast=None,
 ):
     out.mkdir(exist_ok=True, parents=True)
     dataset = out / "dataset"
@@ -205,8 +209,59 @@ def run(
     }
     for i, (c, d) in enumerate(loops):
         sets[f"loop{i}"] = v.extract(c, d)
+    lookup = None
+    forecast_weights = {}
+    forecast_digest = None
+    if wheel_forecast:
+        if not (whole_route and supplement and control_history):
+            raise ValueError(
+                "The forecast recipe uses both verified camera schedules and onboard motion history"
+            )
+        index = wheel_forecast / "report.json"
+        forecast_digest = hashlib.sha256(index.read_bytes()).hexdigest()
+        card = json.loads(index.read_text())
+        registered = set(traffic_splits(True)["train"])
+        if (
+            not card["passed"]
+            or registered != set(card["trainingSeeds"])
+            or set(card["folds"]) != {"all", *map(str, registered)}
+        ):
+            raise ValueError("Missing traffic-independent wheel forecast")
+        for s, h in card["seedHashes"].items():
+            if (
+                json.loads((corpus / f"camera-{s}" / "summary.json").read_text())[
+                    "sourceTapeSHA256"
+                ]
+                != h
+            ):
+                raise ValueError(
+                    "Forecast source differs from the verified camera corpus"
+                )
+        folds = {}
+        for k, h in card["folds"].items():
+            path = wheel_forecast / f"{k}.safetensors"
+            if hashlib.sha256(path.read_bytes()).hexdigest() != h:
+                raise ValueError("Forecast weights changed")
+            weights = load_file(path)
+            folds[k] = WheelForecast(weights)
+            if k == "all":
+                forecast_weights = weights
+
+        def lookup(split, loc, state):
+            # A hyperparameter chosen on validation never exposes the held-out traffic to training.
+            # A training row from a teacher seed always uses trees fitted without that seed.
+            f = (
+                folds[str(loc[0])]
+                if split == "train" and loc[0] in registered
+                else folds["all"]
+            )
+            return trajectory_features(f.travel(state))
+
     rows, rep = v.transform(
-        sets, base, control_features if control_history else features
+        sets,
+        base,
+        control_features if control_history else features,
+        per_observation=lookup,
     )
     domains = {k: z for k, z in rows.items() if k != "controls"}
     splits = [
@@ -259,6 +314,7 @@ def run(
         "controls": {k: len(a) for k, a in rows["controls"].items()},
         "sampling": sources,
         "controlHistory": control_history,
+        "wheelForecastSHA256": forecast_digest,
         "omittedSeeds": [seeds[i::5] for i in range(5)],
         "validation": [],
     }
@@ -294,13 +350,18 @@ def run(
                     k: np.ascontiguousarray(a)
                     for k, a in {
                         **rep,
+                        **forecast_weights,
                         "weight": w,
                         "strength": np.array([strength]),
                     }.items()
                 },
                 ck / FILE,
                 metadata={
-                    "schema": CONTROL_SCHEMA if control_history else CONSENSUS_SCHEMA,
+                    "schema": FORECAST_SCHEMA
+                    if wheel_forecast
+                    else CONTROL_SCHEMA
+                    if control_history
+                    else CONSENSUS_SCHEMA,
                     "parent": hashlib.sha256(ref.read_bytes()).hexdigest(),
                 },
             )
@@ -325,6 +386,7 @@ if __name__ == "__main__":
     for k in ("corpus", "out", "physical", "media", "anchor", "west", "reference"):
         parser.add_argument(k, type=Path)
     parser.add_argument("--whole-route", action="store_true")
+    parser.add_argument("--wheel-forecast", type=Path)
     parser.add_argument("--control-history", action="store_true")
     parser.add_argument("--supplement", type=Path)
     parser.add_argument("--loops", nargs=2, type=Path, action="append", default=[])

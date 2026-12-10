@@ -60,7 +60,7 @@ def hidden(h):
     return h / max(1e-8, np.linalg.norm(h))
 
 
-def transform(pool, base, feature_fn=features):
+def transform(pool, base, feature_fn=features, per_observation=None):
     train = [
         r
         for kind, sub in pool.items()
@@ -87,7 +87,10 @@ def transform(pool, base, feature_fn=features):
                 inds = [i for i, n in enumerate(names) if n in NAMES]
                 a = [names[i] for i in inds]
                 v = np.clip((hidden(h) - center) @ basis / scale, -4, 4)
-                xx = np.stack([feature_fn(n, s, v, p[names.index(n)]) for n in a])
+                encode = (
+                    per_observation(split, loc, s) if per_observation else feature_fn
+                )
+                xx = np.stack([encode(n, s, v, p[names.index(n)]) for n in a])
                 rows.append(
                     {
                         "names": names,

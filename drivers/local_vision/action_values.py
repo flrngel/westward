@@ -7,6 +7,7 @@ import numpy as np
 from safetensors import safe_open
 
 from .short_preference import physical
+from .wheel_forecast import WheelForecast, relative_travel
 
 FILE = "longitudinal-choices.safetensors"
 SCHEMA = "westward.d1-longitudinal-choices.v1"
@@ -141,6 +142,15 @@ def probabilities(names, prior, adjustments):
 CONSENSUS_SCHEMA = "westward-longitudinal-seed-consensus-v1"
 
 
+FORECAST_SCHEMA = "westward-d1-wheel-trajectory-consensus-v1"
+
+
+def trajectory_features(estimate):
+    return lambda n, s, v, p: np.r_[
+        control_features(n, s, v, p), relative_travel(estimate, n, s)
+    ]
+
+
 CONTROL_SCHEMA = "westward-d1-control-history-consensus-v1"
 
 
@@ -159,7 +169,8 @@ class LongitudinalChoices:
         with safe_open(directory / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
-                meta["schema"] not in (SCHEMA, CONSENSUS_SCHEMA, CONTROL_SCHEMA)
+                meta["schema"]
+                not in (SCHEMA, CONSENSUS_SCHEMA, CONTROL_SCHEMA, FORECAST_SCHEMA)
                 or meta["parent"]
                 != hashlib.sha256(
                     (directory / "maneuver-head.safetensors").read_bytes()
@@ -168,6 +179,11 @@ class LongitudinalChoices:
                 raise ValueError(
                     "The choice model and its reference weights do not match"
                 )
+            self.forecast = (
+                WheelForecast({k: f.get_tensor(k) for k in WheelForecast.keys})
+                if meta["schema"] == FORECAST_SCHEMA
+                else None
+            )
             self.features = (
                 control_features if meta["schema"] == CONTROL_SCHEMA else features
             )
@@ -201,12 +217,13 @@ class LongitudinalChoices:
         h = np.asarray(h, "f8")
         h = h / max(1e-8, np.linalg.norm(h))
         v = np.clip((h - m["hiddenMean"]) @ m["basis"] / m["hiddenScale"], -4, 4)
+        encode = (
+            trajectory_features(self.forecast.travel(state))
+            if self.forecast
+            else self.features
+        )
         f = np.stack(
-            [
-                self.features(n, state, v, p[i])
-                for i, n in enumerate(names)
-                if n in NAMES
-            ]
+            [encode(n, state, v, p[i]) for i, n in enumerate(names) if n in NAMES]
         )
         z = np.clip((f - m["mean"]) / m["scale"], -4, 4)
         return vote(names, p, z, m["weight"], m["strength"][0])
