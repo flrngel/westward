@@ -283,7 +283,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         reason = "Contact with a vehicle or solid obstacle"
                     elif not complete_episode and state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
                         reason = "Less than 2 m traveled in 90 seconds"
-                    elif state["simSeconds"] >= episode_limit_seconds:
+                    elif state["frame"] >= 60 * episode_limit_seconds:
                         reason = "episode time limit"
                     if not reason and seconds is not None and first_frame - start_frame >= seconds * 60:
                         reason = "Evaluation window complete"
