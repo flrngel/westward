@@ -40,7 +40,10 @@ def measured(source,fork,nav,parent,photos):
     with ZipFile(source.with_suffix('.inputs.zip')) as archive:png=view(ref,archive.read(f'{fr:07d}.jpg'))
     s=copy.deepcopy(ref['modelInput']);q=copy.deepcopy(ref['modelQuery']);plans={p['name']:p for p in ref['roadScene']['plans'] if p['allowed']}
     route=RouteEstimate(json.loads(nav.read_text()));route.station=ref['observation']['routeEstimate']['stationM']
-    if describe(s,q,plans,route)<1 or 'passingLane' not in s['feasiblePaths'][name]:raise ValueError('Unobserved passing-lane description')
+    if rr["decisionInputSchema"]=="road":
+        if describe(s,q,plans,route)<1:raise ValueError("Unobserved passing-lane description")
+    elif rr["decisionInputSchema"]!="road-lane-horizon":raise ValueError("Unknown native continuation policy")
+    if "passingLane" not in s["feasiblePaths"][name]:raise ValueError("Missing measured passing lane")
     photos.mkdir(parents=True,exist_ok=True);p=photos/f'{seed}-{fr}.png';p.write_bytes(png)
     win=arms[name];stay=arms['proceed'];diff=[win[k]-stay[k] for k in ('mid','end')]
     item=dict(seed=seed,section=-fr-1,frame=fr,state=s,query=q,menu=list(s['feasiblePaths']),image='native/'+p.name,pixels=ref['modelViewSHA256'])

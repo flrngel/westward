@@ -31,7 +31,10 @@ def prepare(source,case,out):
             if f+12>=end:last=op;break
     if target and (not target["decisionInterval"]["modelCalled"] or q.get("alternative","proceed") not in target["modelInput"]["feasiblePaths"]):raise ValueError("First native decision lacks the requested alternative")
     if len(ref)!=2 or first["observationFrame"]!=0 or last is None or not target:raise ValueError("Wait for the full two-minute native reference")
-    base=dict(seed=seed,startFrame=0,routeStartM=0,decisionInputSchema="road",partialTrainingPrefix=True,observedThroughFrame=fr)
+    receipt=source.with_suffix(".result.json")
+    schema=json.loads(receipt.read_text()).get("decisionInputSchema") if receipt.is_file() else "road"
+    if schema not in ("road","road-lane-horizon"):raise ValueError("Unsupported original decision schema")
+    base=dict(seed=seed,startFrame=0,routeStartM=0,decisionInputSchema=schema,partialTrainingPrefix=True,observedThroughFrame=fr)
     prefix.with_suffix(".result.json").write_text(json.dumps(base))
     orig=dict(seed=seed,frame=fr,reference=ref,red=red,offFrames=off,contacts=last["contacts"]["contacts"],collisions=last["collisions"],peopleHit=last["contacts"]["peopleHit"],
               chosen=target["decisionInterval"]["maneuver"],source=source.name,cam=target["inputSHA256"],pixels=target["modelViewSHA256"],sourceRevision=target["revision"])

@@ -46,7 +46,7 @@ class MissingActivations(Exception):
     """The exact camera input needs a serialized native feature extraction."""
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None):
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None,native_navigation=None):
     if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
     if bool(more_left_pairs)!=bool(more_scout):raise ValueError("Missing extended traffic source")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
@@ -81,6 +81,13 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
                 for k,b in z["target"]["arms"].items():b["clock"]=arms[k]
             elif i["section"]<0 and group=="train":
                 side=next(iter(z["target"]["arms"]));folder=positive if side=="change_left" else negative
+                if native_navigation:
+                    from native_entry_examples import measured
+                    if json.loads(source.with_suffix(".result.json").read_text())["decisionInputSchema"]!="road-lane-horizon":
+                        raise ValueError("Same-policy labels require prospective lane context throughout")
+                    z,meta=measured(source,folder,native_navigation/f"{i['seed']}-itinerary.json",baseline,media/"native")
+                    i=z["input"]
+                    if (i["seed"],i["section"],i["frame"])!=key or meta["passChoice"]!=side:raise ValueError("Different original native fork")
                 z["target"]["arms"][side]["clock"]=from_departure(source,folder,z)
             elif prior_clocks:raise ValueError("No measured crossing time for "+str(key))
             else:continue
@@ -138,6 +145,7 @@ if __name__=="__main__":
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
     p.add_argument("--more-scout",type=Path);p.add_argument("--more-left-pairs",type=Path)
     p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
+    p.add_argument("--native-navigation",type=Path,help="Replace earlier off-policy labels with freshly matched native continuations.")
     p.add_argument("--prior-clocks",type=Path)
     p.add_argument("--require-cached",action="store_true",help="Refuse to load D1 when a measured input is missing from the cache.")
     p.add_argument("--cache",type=Path,required=True,nargs="+")
