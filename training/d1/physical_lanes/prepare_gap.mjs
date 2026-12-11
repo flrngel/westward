@@ -16,7 +16,8 @@ export function compareGap(sim,trip,net,job){
   if(!(original.includes(seed)||(job.study==='checkedLane'&&fresh.includes(seed)))||seed===61583||sim.initialSeed!==seed||
      sim.frame!==frame||![-1,1].includes(side)||sim.ego.collisions||sim.safety.current.counts.contacts||
      sim.disabled||sim.ego.motion!=='road')throw Error('Unregistered gap trial');
-  const rr=road(onboardItinerary(trip.route,trip.start,net),trip.start);
+  const navigation=onboardItinerary(trip.route,trip.start,net);
+  const rr=road(navigation,trip.start);
   const project=s=>rr.project(sim.ego.x,sim.ego.z,rr.index(s),-40,55);
   const origin=project(station),mod={vehicleProfiles,referenceGeometry,routeSignalCrossings};
   if(origin.dist>1||rr.span(origin.s,side)[1]-origin.s<65)return {excluded:'Outside occupied origin lane or insufficient legal lane length'};
@@ -29,12 +30,17 @@ export function compareGap(sim,trip,net,job){
     const first=(ease||name==='delayShift')?4:0, check=(r,seconds)=>!r.invalid&&!r.collisions&&!r.contacts&&!r.red&&!r.off&&!r.disabled&&(r.frames===60*seconds||sim.arrived);
     const runPhase=(duration,lane,cap=Infinity)=>trial(sim,rr,project(prev).s,lane,mod,duration,0,true,null,0,cap);
     let prev=origin.s,mid=null,phase=null;
+    // Label clocks belong to the detached evaluator; lane selection sees none of them.
+    const markers=job.arrivalTimes?[...new Set([100,250,400,550,...navigation.lights
+      .map(line=>Math.round(line+12-origin.s)).filter(d=>d>=45 && d<=600).slice(0,2)])].sort((a,b)=>a-b):[];
+    const firstAt=markers.map(()=>null);
     const originalStep=sim.step,own=Object.hasOwn(sim,'step');
     try{
-      sim.step=function(dt){const q=originalStep.call(sim,dt);if((sim.frame-frame)%12===0){prev=project(prev).s;if(sim.frame-frame===3600)mid=prev-origin.s;}return q;};
+      sim.step=function(dt){const q=originalStep.call(sim,dt);if((sim.frame-frame)%12===0){prev=project(prev).s;if(sim.frame-frame===3600)mid=prev-origin.s;
+        for(let i=0;i<markers.length;i++)if(firstAt[i]==null && prev-origin.s>=markers[i])firstAt[i]=(sim.frame-frame)/60;}return q;};
       if(first){phase=runPhase(first,0,ease?Math.max(.45,v-1.6):Infinity);if(!check(phase,first))return {ok:false,phase};}
       const end=runPhase(120-first,shift?side:0);
-      return {ok:check(end,120-first)&&(!shift||end.settled),mid:mid??(sim.arrived?prev-origin.s:null),endM:prev-origin.s,arrived:sim.arrived,elapsedS:(sim.frame-frame)/60,phase,end};
+      return {...(job.arrivalTimes?{markers,firstAt}:{}),ok:check(end,120-first)&&(!shift||end.settled),mid:mid??(sim.arrived?prev-origin.s:null),endM:prev-origin.s,arrived:sim.arrived,elapsedS:(sim.frame-frame)/60,phase,end};
     }finally{if(own)sim.step=originalStep;else delete sim.step;restore();}
   }
   if(job.study==='checkedLane'){
