@@ -69,11 +69,11 @@ class ManeuverAdapter:
                 raise ValueError("Invalid maneuver classifier")
             self.heads[tuple(names)] = centers, weights
 
-    def predict(self, names, hidden, state, prior):
+    def predict(self, names, hidden, state, prior, *, geometry=None):
         p=self.base_probabilities(names,hidden,state,prior)
         if self.return_cost is not None:
             from .passing_cost import predict
-            return predict(names,state,p,self.pass_geometry,self.return_cost)
+            return predict(names,state,p,self.pass_geometry if geometry is None else geometry,self.return_cost)
         if self.pass_preference is None:return p
         from .pass_preference import predict
         return predict(names,hidden,state,p,self.pass_preference)
@@ -103,6 +103,7 @@ class ManeuverEngine(SystemOne):
         # Keep the extra input local to this request, even for batched inference.
         request = copy.copy(self)
         request.driving_state = state
+        request.pass_geometry = self.adapter.pass_geometry.copy()
         return SystemOne._request(request, state, qs, media, size)
 
     def _read(self, group, ends, hidden, positions):
@@ -111,11 +112,14 @@ class ManeuverEngine(SystemOne):
             if not isinstance(question, Choice) or question.multiple:
                 continue
             names = tuple(question.criteria)
-            if names in self.adapter.heads:
+            # A native choice menu can be new to the original residual yet covered by
+            # a later learned pass model. Its frozen System One logits are still a valid prior.
+            active_cost = self.adapter.return_cost is not None and any(n in self.pass_geometry for n in names)
+            active_pass = self.adapter.pass_preference is not None and any(n in ("change_left","change_right") for n in names)
+            if names in self.adapter.heads or active_cost or active_pass:
                 (slot,) = slots
-                probabilities[i] = self.adapter.predict(
-                    names, np.array(hidden[slot]), self.driving_state, probabilities[i]
-                ).tolist()
+                result = self.adapter.predict(names, np.array(hidden[slot]), self.driving_state, probabilities[i], geometry=self.pass_geometry)
+                probabilities[i] = np.asarray(result).tolist()
         return probabilities
 
 
