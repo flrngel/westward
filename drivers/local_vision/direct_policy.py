@@ -104,6 +104,7 @@ class SensorPolicy:
         self.queue_model = None
         self.corridor_model = None
         self.pace_model = None
+        self.release_model = None
         self.receiver_cut = None
         self.receiver_history = []
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
@@ -115,13 +116,16 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
-            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace, receiver_evidence
+            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace, receiver_evidence, rolling_release
             self.receiver_cut = receiver_evidence.load(Path(checkpoint)/receiver_evidence.FILE, Path(checkpoint)/WEIGHTS)
             if self.receiver_cut is not None and not registered_rear_divider:
                 raise ValueError("A rolling return needs the rear-divider camera checks")
             self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
+            self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)
+            if self.release_model is not None and (self.pace_model is not None or self.corridor_model is not None):
+                raise ValueError("Conflicting forward pace readouts")
             self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
             if self.queue_model is not None:
                 self.queue_evidence = queue_consensus.Evidence()
@@ -154,7 +158,8 @@ class SensorPolicy:
         queue_model=getattr(self,"queue_model",None)
         corridor_model=getattr(self,"corridor_model",None)
         pace_model = getattr(self, "pace_model", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model)) else None
+        release_model = getattr(self, "release_model", None)
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -173,31 +178,42 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
-        if pace_model is not None and self.planner.change_from is None and not self.queue_hold:
+        if ((pace_model is not None or release_model is not None)
+                and self.planner.change_from is None and not self.queue_hold):
             from .rolling_pace import observation, confidence, supported, infer, project
             reading = observation(packet, scene)
             if reading is not None:
                 features, bound = reading
                 base = scene["plans"][1]
-                probability = confidence(pace_model, features)
-                if supported(features, probability, pace_model["threshold"][2]):
-                    delta = infer(pace_model, features)
-                    offer = project(speed, base["targetMps"], bound, delta, pace_model["parameters"][2])
-                    if offer > base["targetMps"] + .05:
-                        trial = TrajectoryPlanner()
-                        trial.restore(prior)
-                        trial.arc_model = self.planner.arc_model
-                        trial.checked_upstream_return = self.planner.checked_upstream_return
-                        trial.registered_rear_divider = self.planner.registered_rear_divider
-                        trial.compare_visible_lanes = self.planner.compare_visible_lanes
-                        checked = trial.plan(packet, self.harness.route, grid, crossing, edges,
-                                             self.harness.time, False, self.harness.vectors, through_target=offer)
-                        path = checked["plans"][1]
-                        if (path["name"]=="proceed" and path["allowed"] and not path["conflict"]
-                                and not checked["rule"] and path["path"]==base["path"]
-                                and base["targetMps"]+.04 < path["targetMps"] <= bound):
+                old = base["targetMps"]
+                offer = old
+                if release_model is not None:
+                    from .rolling_release import release
+                    reserve = infer(release_model, features)
+                    offer = release(features, speed, old, reserve, *release_model["policy"])
+                else:
+                    probability = confidence(pace_model, features)
+                    if supported(features, probability, pace_model["threshold"][2]):
+                        delta = infer(pace_model, features)
+                        offer = project(speed, old, bound, delta, pace_model["parameters"][2])
+                if abs(offer-old) > .05:
+                    trial = TrajectoryPlanner()
+                    trial.restore(prior)
+                    trial.arc_model = self.planner.arc_model
+                    trial.checked_upstream_return = self.planner.checked_upstream_return
+                    trial.registered_rear_divider = self.planner.registered_rear_divider
+                    trial.compare_visible_lanes = self.planner.compare_visible_lanes
+                    checked = trial.plan(packet, self.harness.route, grid, crossing, edges,
+                                         self.harness.time, False, self.harness.vectors, through_target=offer)
+                    path = checked["plans"][1]
+                    if (path["name"]=="proceed" and path["allowed"] and not path["conflict"]
+                            and not checked["rule"] and path["path"]==base["path"]):
+                        if release_model is not None and speed <= path["targetMps"] < old-.04:
+                            scene["plans"][1] = {**path, "releaseEvidence":dict(
+                                originalTargetMps=old, predictedReserveMps=reserve)}
+                        elif pace_model is not None and old+.04 < path["targetMps"] <= bound:
                             scene["plans"][1] = {**path, "paceEvidence":dict(
-                                originalTargetMps=base["targetMps"], predictedDeltaMps=delta,
+                                originalTargetMps=old, predictedDeltaMps=delta,
                                 probability=probability, ceilingMps=bound)}
         if corridor_model is not None and self.planner.change_from is None and not self.queue_hold:
             from .corridor_motion import eligible,features,score
