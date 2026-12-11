@@ -220,6 +220,7 @@ class SensorPolicy:
             attach(self.model, Path(checkpoint))
             # Only new checkpoints trained with this schema receive its extra context.
             lanes = self.model.engine.adapter.lanes
+            self.planner.bound_recovery_lane = self.model.engine.adapter.recovery is not None
             self.describe_passing_lanes = bool(lanes is not None and "horizonInput" in lanes.model)
             self.planner.compare_visible_lanes = self.model.engine.adapter.lanes is not None
             self.planner.compare_route_return = getattr(self.model.engine.adapter.lanes, "route_returns", False)
@@ -613,6 +614,9 @@ class SensorPolicy:
                     " There is a slower vehicle in your lane. Consider an offered overtake while the adjacent "
                     "lane has more room. Defer if another road user conflicts with the maneuver."
                 )
+        if self.planner.bound_recovery_lane:
+            from .merge_recovery import describe as recovery_context
+            recovery_context(inputs,query,allowed,self.planner.change_from,self.planner.lane_side)
         if getattr(self, "describe_passing_lanes", False):
             from .passing_horizon import describe
             describe(inputs, query, allowed, self.harness.route)

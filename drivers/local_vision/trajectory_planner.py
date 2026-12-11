@@ -451,6 +451,7 @@ class TrajectoryPlanner:
         self.compare_visible_lanes = False
         self.compare_route_return = False
         self.observe_taper_returns = False
+        self.bound_recovery_lane = False
         self.change_from = None
         self.slow_lead_since = None
         self.lane_change_time = -1000.0
@@ -919,6 +920,13 @@ class TrajectoryPlanner:
             path_stop = stop_line
             if approaching_taper and (path_stop is None or taper_line < path_stop):
                 path_stop = taper_line
+            recovery_pocket = None
+            if self.bound_recovery_lane and name == "abort_change":
+                from .merge_recovery import recovery_limit
+                recovery_pocket = recovery_limit(route, self.lane_changes[name], nav["limitMph"])
+                if recovery_pocket is not None:
+                    path_stop = recovery_pocket if path_stop is None else min(recovery_pocket, path_stop)
+                    target = min(target, stop_speed(recovery_pocket, speed))
             # If an opaque flank hides the side gap, the normal lane-follow
             # correction may sweep a bumper towards it. Keep an independent
             # straight crawl when the rack is centred and the full car fits.
@@ -1064,7 +1072,8 @@ class TrajectoryPlanner:
                     continue
                 nose = z + 2.33
                 if path_stop is not None and nose > path_stop:
-                    reason = ("lane ends before path clears" if approaching_taper and path_stop == taper_line else
+                    reason = ("original lane ends before recovery clears" if recovery_pocket is not None and path_stop == recovery_pocket else
+                              "lane ends before path clears" if approaching_taper and path_stop == taper_line else
                               "occupied junction" if junction_first else
                               "occupied crosswalk" if crossing_first else "brake before stop line")
                 samples = [cell_at(grid, x + w, nose) for w in (-0.88, 0, 0.88)]
@@ -1226,6 +1235,8 @@ class TrajectoryPlanner:
                 if reason or (block and not meeting) or (reserve and v > .02):
                     continue
                 reduced_speed_found = True
+            if recovery_pocket is not None and target <= .1:
+                reason = "original lane has no forward stopping room"
             indicator = "off"
             if shifting_lane:
                 indicator = "right" if route_center + aim > 0 else "left"
@@ -1235,6 +1246,7 @@ class TrajectoryPlanner:
                 dict(
                     name=name,
                     targetLaneSide=self.lane_changes.get(name, self.lane_side),
+                    **({"recoveryPocketM": round(recovery_pocket,2)} if recovery_pocket is not None else {}),
                     indicator=indicator,
                     allowed=reason is None,
                     reason=reason,
@@ -1243,7 +1255,7 @@ class TrajectoryPlanner:
                     approachingFromRear=sorted(rear_approaches),
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
                     targetMps=round(target, 2),
-                    **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
+                    **({"stopBeforeM": round(path_stop, 2)} if approaching_taper or recovery_pocket is not None else {}),
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),

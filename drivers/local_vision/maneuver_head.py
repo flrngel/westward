@@ -21,6 +21,7 @@ from .short_preference import (
     ShortPreference,
     applies as short_applies,
 )
+from .recovery_choice import FILE as RECOVERY_FILE, RecoveryChoice
 from .maneuver_features import (
     LANE_SCHEMA,
     LEGACY_SCHEMA,
@@ -74,6 +75,7 @@ class ManeuverAdapter:
             LEGACY_SCHEMA: legacy_representation,
         }[meta["schema"]]
         self.lanes = LaneDecisions(path, path / WEIGHTS) if (path / LANE_FILE).is_file() else None
+        self.recovery = RecoveryChoice(path,path / WEIGHTS) if (path / RECOVERY_FILE).is_file() else None
         self.short = ShortPreference(path) if (path / SHORT_FILE).is_file() else None
         self.action_values = LongitudinalChoices(path) if (path / ACTION_FILE).is_file() else None
         if self.short and self.action_values:
@@ -116,6 +118,7 @@ class ManeuverAdapter:
             or (self.horizons is not None and horizon_applicable(names))
             or (self.preview is not None and "track_lane" in names)
             or (self.following is not None and "follow" in names and "proceed" in names)
+            or (self.recovery is not None and set(names)=={"yield","abort_change"})
             or (self.lanes is not None and any(n in SHIFTS for n in names))
             or names in self.heads
             or (self.short is not None and short_applies(names))
@@ -138,7 +141,9 @@ class ManeuverAdapter:
             prob = self.horizons.predict(names, hidden, state, prob)
         if self.sequence:
             prob = self.sequence.predict(names, hidden, state, prob)
-        return self.supported.predict(names, hidden, state, prob) if self.supported else prob
+        if self.supported:
+            prob = self.supported.predict(names, hidden, state, prob)
+        return self.recovery.predict(names, hidden, state, prob) if self.recovery else prob
 
     def reference(self, names, hidden, state, prior):
         if names not in self.heads:

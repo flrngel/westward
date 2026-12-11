@@ -29,6 +29,7 @@ def prepare(source,case,out):
                 red+=sum(a["aspect"]=="red" for a in op.get("signalCrossings",[]))
                 if f+12 in (fr+3600,end):ref.append(dict(frame=f+12,remainingM=op["remainingM"],odometerM=op["odometerM"]))
             if f+12>=end:last=op;break
+    if target and (not target["decisionInterval"]["modelCalled"] or q.get("alternative","proceed") not in target["modelInput"]["feasiblePaths"]):raise ValueError("First native decision lacks the requested alternative")
     if len(ref)!=2 or first["observationFrame"]!=0 or last is None or not target:raise ValueError("Wait for the full two-minute native reference")
     base=dict(seed=seed,startFrame=0,routeStartM=0,decisionInputSchema="road",partialTrainingPrefix=True,observedThroughFrame=fr)
     prefix.with_suffix(".result.json").write_text(json.dumps(base))
@@ -38,16 +39,16 @@ def prepare(source,case,out):
 
 
 def grade(case,out):
-    a=json.loads((out/"reference.json").read_text());q=json.loads(case.read_text());src=out/"stay";r=json.loads(src.with_suffix(".result.json").read_text());fr=a["frame"];rows=[]
+    a=json.loads((out/"reference.json").read_text());q=json.loads(case.read_text());alternative=q.get("alternative","proceed");src=out/"stay";r=json.loads(src.with_suffix(".result.json").read_text());fr=a["frame"];rows=[]
     with src.with_suffix(".jsonl").open() as data:
         for l in data:rows.append(json.loads(l))
-    if (r["seed"]!=a["seed"] or r["startFrame"]!=fr or not r["exactCounterfactual"] or r["initialAlternative"]!="proceed" or
+    if (r["seed"]!=a["seed"] or r["startFrame"]!=fr or not r["exactCounterfactual"] or r["initialAlternative"]!=alternative or
             rows[0]["inputSHA256"]!=a["cam"] or rows[0]["modelViewSHA256"]!=a["pixels"] or r["policyRevision"]!=a["sourceRevision"]):raise ValueError("Different native start or checkpoint")
     if q["input"]["frame"]!=fr or q["input"]["pixels"]!=a["pixels"] or q["input"]["seed"]!=a["seed"]:
         raise ValueError("Different registered training case")
     first=rows[0]["decisionInterval"]
-    if (not first["modelCalled"] or first["authority"]!="experiment" or first["maneuver"]!="proceed"
-            or a["chosen"] not in ("change_right","change_left")):
+    if (not first["modelCalled"] or first["authority"]!="experiment" or first["maneuver"]!=alternative
+            or (a["chosen"]!=q["expected"] if "expected" in q else a["chosen"] not in ("change_right","change_left"))):
         raise ValueError("Wrong measured alternative")
     # The forced intent may be held over several 0.2s controller updates.
     # The next newly committed intent must return control to the model or guard.
@@ -60,7 +61,7 @@ def grade(case,out):
         row=actual[ref["frame"]];t.append(ref["remainingM"]-row["operator"]["remainingM"])
     red=sum(v["aspect"]=="red" for row in rows for v in row["operator"].get("signalCrossings",[]))
     clean=not any(v["operator"]["motion"]!="road" or v["operator"]["disabled"] or v["operator"]["collisions"] or v["operator"]["contacts"]["contacts"] or v["operator"]["contacts"]["peopleHit"] for v in rows) and not red
-    grade=dict(shift=a,heldLaneGainM=t,cleanAlternative=clean,cleanReference=not any(a[k] for k in ("red","offFrames","contacts","collisions","peopleHit")),
+    grade=dict(original=a,alternative=alternative,alternativeGainM=t,cleanAlternative=clean,cleanReference=not any(a[k] for k in ("red","offFrames","contacts","collisions","peopleHit")),
         decisions=sum(v["decisionInterval"]["modelCalled"] for v in rows),elapsedSeconds=(rows[-1]["operator"]["frame"]-fr)/60)
     (out/"grade.json").write_text(json.dumps(grade,indent=2));print(grade,flush=True)
 if __name__=="__main__":
