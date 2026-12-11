@@ -14,7 +14,7 @@ def lane_offset(options, side, reach):
     return side * min(p["pitch"] for p in pieces)
 
 
-def approach_x(lane, z, offset, speed):
+def approach_x(lane, z, offset, speed, *, lateral_limit=3.0):
     # A lane change starts from the actual ego centre and heading. Replan the
     # remaining displacement as the vehicle moves laterally.
     center = path_axes(lane, z)[0] + offset
@@ -22,7 +22,7 @@ def approach_x(lane, z, offset, speed):
     # Bound the initial lateral acceleration of the cubic shift at
     # traffic speed. Recompute from the remaining offset at each exposure.
     delta = abs(path_axes(lane, 0)[0] + offset)
-    reach = max(reach, min(30., abs(speed) * math.sqrt(6 * delta / 3.0)))
+    reach = max(reach, min(30., abs(speed) * math.sqrt(6 * delta / lateral_limit)))
     u = min(1.0, max(0.0, z / reach))
     return center * u * u * (3.0 - 2.0 * u)
 

@@ -450,6 +450,8 @@ class TrajectoryPlanner:
         self.registered_rear_divider = False
         self.staged_offers = set()
         self.return_bar = None
+        self.entry_reserve = None
+        self.rolling_return = False
         self.change_from = None
         self.slow_lead_since = None
         self.lane_change_time = -1000.0
@@ -470,6 +472,7 @@ class TrajectoryPlanner:
 
     def state(self):
         return dict(
+            **({"rollingReturn": True} if self.rolling_return else {}),
             **({"returnBarM": self.return_bar} if self.return_bar is not None else {}),
             laneSide=self.lane_side,
             changeFrom=self.change_from,
@@ -492,6 +495,7 @@ class TrajectoryPlanner:
 
     def restore(self, data):
         self.return_bar=data.get("returnBarM")
+        self.rolling_return=data.get("rollingReturn", False)
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
@@ -800,7 +804,9 @@ class TrajectoryPlanner:
                       and not (junction_first or crossing_first)
                       and staged_room(speed,route_center,line,intersection,light))
         self.staged_line=line
-        if self.change_from is None:self.return_bar=None
+        if self.change_from is None:
+            self.return_bar = None
+            self.rolling_return = False
         # At the exit crossing of a signalized junction the receiving lane
         # can be the only paved way forward. Keep checking both tire tracks,
         # the rear gap and every swept actor for a walking-speed merge.
@@ -866,7 +872,8 @@ class TrajectoryPlanner:
                         continue
                 self.lane_changes[name] = side
                 if staged and side==0:self.staged_offers.add(name)
-                choices.append((name, min(1.25, cap) if clearing_taper or name in self.staged_offers else merge_speed, 0.0))
+                entry_cap = 3.4 if name in self.staged_offers and self.entry_reserve is not None else 1.25
+                choices.append((name, min(entry_cap, cap) if clearing_taper or name in self.staged_offers else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
@@ -890,10 +897,19 @@ class TrajectoryPlanner:
             approaching_taper = taper_line is not None and not change and not reverse
             path_stop = stop_line
             staged_active = name in self.staged_offers or self.return_bar is not None
+            rolling = (name in self.staged_offers and self.entry_reserve is not None) or (
+                self.rolling_return and name == "proceed" and self.return_bar is not None)
+            receiving_limit = None
             if staged_active and not reverse:
                 bar=(line if name in self.staged_offers else self.return_bar-route.station)-1.0
                 path_stop=bar if path_stop is None else min(bar,path_stop)
-                target=min(target,1.25,stop_speed(bar,speed))
+                if rolling:
+                    from .receiver_evidence import terminal_limit
+                    tangent=math.atan2(path_axes(lane, 1)[0]-path_axes(lane,0)[0],1.)
+                    receiving_limit=terminal_limit(bar+1.,speed,.2,tangent)
+                    target=min(target,3.4,stop_speed(bar,speed),receiving_limit)
+                else:
+                    target=min(target,1.25,stop_speed(bar,speed))
             if approaching_taper and (path_stop is None or taper_line < path_stop):
                 path_stop = taper_line
             # If an opaque flank hides the side gap, the normal lane-follow
@@ -938,7 +954,7 @@ class TrajectoryPlanner:
                 if name == "clear_rear" or straight_creep:
                     return 0.0
                 if change:
-                    return approach_x(lane, z, aim + offset + merge_adjustment, speed)
+                    return approach_x(lane, z, aim + offset + merge_adjustment, 3.4 if rolling else speed, lateral_limit=2.1 if rolling else 3.)
                 if name == "keep_right":
                     return approach_x(travel_lane, z, offset, speed)
                 if name in ("ease_left", "ease_right") and speed < 1.5 and (
@@ -950,7 +966,7 @@ class TrajectoryPlanner:
                     aim_x = max(left + 1.09, min(right - 1.09, center + offset * 1.35))
                     return round(aim_x * min(1., max(0., z / 3.7)), 2)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
-                    return approach_x(travel_lane, z, offset + merge_adjustment, speed)
+                    return approach_x(travel_lane, z, offset + merge_adjustment, 3.4 if rolling else speed, lateral_limit=2.1 if rolling else 3.)
                 center, left, right = path_axes(travel_lane, z)
                 if not offset and self.meeting_offset and not reverse:
                     center += min(self.meeting_offset, max(0., right - 1.18 - center))
@@ -985,7 +1001,7 @@ class TrajectoryPlanner:
                 if path_stop is not None and not reverse:
                     step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
-                if name == "slow_for_traffic" or pace:
+                if name == "slow_for_traffic" or pace or rolling:
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
                     accel = pedal_acceleration(v, step_target)
@@ -995,12 +1011,17 @@ class TrajectoryPlanner:
                     # command lasts 200 ms, shorter than either prefix.
                     if reserve and t > reserve:
                         vnew = max(0., v - 6.4 * dt)
+                if rolling:
+                    vnew = min(vnew,terminal_limit(bar+1.-d,v,dt,tangent-pose[2]))
                 distance = (v + vnew) * dt / 2
                 d += distance
-                if rolling_start or turning:
+                if rolling_start or turning or rolling:
                     # The lane line is a steering target. The first tyre movement
                     # starts at the observed car, including its current wheel angle.
+                    start_heading = pose[2]
                     pose = roll_forward(pose, preview, v, distance, dt, apex_ahead=apex_ahead if turning else None)
+                    if rolling and abs(pose[2]-start_heading)*vnew/dt>2.1:
+                        reason = reason or "lateral acceleration during return"
                     x, z, heading, _ = pose
                 else:
                     z = -min(reverse_room, d) if reverse else d
@@ -1203,6 +1224,8 @@ class TrajectoryPlanner:
                 dict(
                     name=name,
                     targetLaneSide=self.lane_changes.get(name, self.lane_side),
+                    **({"receivingLimitMps":receiving_limit} if rolling else {}),
+                    **({"receiverReserveM":self.entry_reserve} if rolling and name in self.staged_offers else {}),
                     **({"upstreamReturnBarM": round(line,2)} if name in self.staged_offers else {}),
                     indicator=indicator,
                     allowed=reason is None,
@@ -1341,8 +1364,11 @@ class TrajectoryPlanner:
     def accept(self, name, now, station):
         if name in self.staged_offers:
             self.return_bar=station+self.staged_line
+            self.rolling_return = self.entry_reserve is not None
         elif name in self.lane_changes and name!="abort_change":self.return_bar=None
         if name in self.lane_changes:
+            if name == "abort_change":
+                self.rolling_return = False
             self.change_from = None if name == "abort_change" else self.lane_side
             self.lane_side = self.lane_changes[name]
             self.lane_change_time = now

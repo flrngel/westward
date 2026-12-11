@@ -104,6 +104,8 @@ class SensorPolicy:
         self.queue_model = None
         self.corridor_model = None
         self.pace_model = None
+        self.receiver_cut = None
+        self.receiver_history = []
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
         path = str(checkpoint) if checkpoint is not None and not adapter else snapshot_download(
             MODEL,
@@ -113,7 +115,10 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
-            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace
+            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace, receiver_evidence
+            self.receiver_cut = receiver_evidence.load(Path(checkpoint)/receiver_evidence.FILE, Path(checkpoint)/WEIGHTS)
+            if self.receiver_cut is not None and not registered_rear_divider:
+                raise ValueError("A rolling return needs the rear-divider camera checks")
             self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
@@ -128,6 +133,7 @@ class SensorPolicy:
         self.road_users.restore(state.get("roadUserHistory", {}))
         self.intent.active = state.get("activeIntent", {})
         self.clear_since = state.get("clearSince")
+        self.receiver_history = state.get("receiverHistory", [])
         if getattr(self,"queue_model",None) is not None:
             self.queue_evidence.restore(state.get("queueEvidence", {}))
         self.recent_context = state.get("recentContext", [])
@@ -149,6 +155,14 @@ class SensorPolicy:
         corridor_model=getattr(self,"corridor_model",None)
         pace_model = getattr(self, "pace_model", None)
         prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model)) else None
+        if getattr(self, "receiver_cut", None) is not None:
+            from .receiver_evidence import observe as receive, reserve as rear_reserve
+            record = None
+            if self.planner.lane_side and self.planner.change_from is None and abs(speed) <= .45:
+                record = receive(self.harness, packet)
+            self.receiver_history = (self.receiver_history + [record])[-6:] if record else []
+            support = rear_reserve(self.receiver_history)
+            self.planner.entry_reserve = support if support is not None and support >= self.receiver_cut else None
         scene = self.planner.plan(
             packet,
             self.harness.route,
@@ -671,6 +685,8 @@ class SensorPolicy:
                 and gap > 2.7 + .65 * speed + speed**2 / (2*4.5)):
             onset = min(-.85, vehicle["longitudinalAccelMps2"] - 1.1)
             acceleration = max(acceleration, onset)
+        if "receivingLimitMps" in plan:
+            acceleration = min(acceleration,(plan["receivingLimitMps"]-speed)/.2)
         if "paceEvidence" in plan:
             acceleration = min(acceleration, (plan["paceEvidence"]["ceilingMps"] - speed) / .2)
         if "corridorEvidence" in plan:
@@ -743,6 +759,7 @@ class SensorPolicy:
             plannerState={**self.planner.state(), "roadUserHistory": self.road_users.tracks.copy(),
                           "activeIntent": self.intent.active, "recentContext": self.recent_context,
                           "clearSince": self.clear_since,
+                          **({"receiverHistory":self.receiver_history} if getattr(self,"receiver_cut",None) is not None else {}),
                           **({"queueEvidence": self.queue_evidence.state()} if queue_model is not None else {})},
             guard=scene["rule"] if len(allowed) == 1 else None,
             targetMph=target / MPS_PER_MPH,
