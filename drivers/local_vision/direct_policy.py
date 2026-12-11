@@ -84,7 +84,8 @@ def describe_open_lane(inputs, query, visible):
 
 
 class SensorPolicy:
-    def __init__(self, itinerary, *, harness=None, checkpoint=None):
+    def __init__(self, itinerary, *, harness=None, checkpoint=None, passing_lane_horizon=False):
+        self.passing_lane_horizon = passing_lane_horizon
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
         mx.set_memory_limit(4 * 1024**3)
@@ -434,6 +435,9 @@ class SensorPolicy:
                     " There is a slower vehicle in your lane. Consider an offered overtake while the adjacent "
                     "lane has more room. Defer if another road user conflicts with the maneuver."
                 )
+        if self.passing_lane_horizon:
+            from .passing_horizon import describe
+            describe(inputs, query, allowed, self.harness.route)
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
             merge = "change_" + side

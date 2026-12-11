@@ -90,7 +90,8 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
-def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None):
+def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None,
+           decision_input_schema="road", complete_episode=False, worker_python=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -103,6 +104,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
     output.parent.mkdir(parents=True, exist_ok=True)
     work = output.with_suffix(".parts")
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
+    session.update(decisionInputSchema=decision_input_schema, completeEpisode=complete_episode, workerPython=worker_python)
     if checkpoint:
         session["checkpoint"] = str(checkpoint.resolve())
     if seed is not None:
@@ -147,10 +149,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         flag = work / "release-memory"
         flag.unlink(missing_ok=True)
         cmd = [
-            "uv",
-            "run",
-            "--python",
-            "3.12",
+            *([worker_python] if worker_python else ["uv", "run", "--python", "3.12"]),
             str(Path(__file__).with_name("record-model.py")),
             str(part),
             "--url",
@@ -158,6 +157,9 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
             "--pressure-flag",
             str(flag),
         ]
+        cmd.extend(["--decision-input-schema", decision_input_schema])
+        if complete_episode:
+            cmd.append("--complete-episode")
         if episode_limit_seconds is not None:
             cmd.extend(["--episode-limit-seconds", str(episode_limit_seconds)])
         if seed is not None:
@@ -217,5 +219,9 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int)
     parser.add_argument("--route-start-m", type=float)
     parser.add_argument("--episode-limit-seconds", type=int, help="Simulation deadline from departure")
+    parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon"), default="road")
+    parser.add_argument("--complete-episode", action="store_true")
+    parser.add_argument("--worker-python", help="Use the same tested camera environment as the paired checks.")
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds,
+           args.decision_input_schema,args.complete_episode,args.worker_python)

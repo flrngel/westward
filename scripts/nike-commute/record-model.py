@@ -30,7 +30,8 @@ def evidence_scalar(value):
 
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
-           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None):
+           episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None,
+           decision_input_schema="road", complete_episode=False):
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if initial_alternative and history:
@@ -95,6 +96,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             source = branch or (history[0] if history else None)
             if source:
                 previous_run = json.loads(source.with_suffix(".result.json").read_text())
+                if not branch and previous_run.get("decisionInputSchema", "road") != decision_input_schema:
+                    raise ValueError("Cannot change decision inputs while resuming a drive")
                 if seed is not None and seed != previous_run["seed"]:
                     raise ValueError("Cannot change the traffic seed when replaying a recording")
                 seed = previous_run["seed"]
@@ -137,7 +140,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             if branch and not exact_alternative:
                 first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
-            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint)
+            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint,
+                                  passing_lane_horizon=decision_input_schema == "road-lane-horizon")
             archived_exposure = initial_exposure(branch, start_frame) if exact_alternative else None
             replay_camera_sha = None
             policy.initial_alternative = initial_alternative
@@ -269,7 +273,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         reason = "Contact with a pedestrian or cyclist"
                     elif state["collisions"]:
                         reason = "Contact with a vehicle or solid obstacle"
-                    elif state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
+                    elif not complete_episode and state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
                         reason = "Less than 2 m traveled in 90 seconds"
                     elif state["simSeconds"] >= episode_limit_seconds:
                         reason = "episode time limit"
@@ -310,6 +314,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             routeStartM=state.get("routeStartM", 0),
                             policy=policy_name,
                             policyRevision=policy_revision,
+                            decisionInputSchema=decision_input_schema,
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
                             roadSurfaceModel=SURFACE_MODEL,
@@ -350,6 +355,8 @@ if __name__ == "__main__":
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
     parser.add_argument("--seed", type=int, help="Traffic seed; inherited when replaying")
     parser.add_argument("--route-start-m", type=float, help="Start a fresh section on the original route")
+    parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon"), default="road")
+    parser.add_argument("--complete-episode", action="store_true", help="Measure the full time window through stationary traffic.")
     args = parser.parse_args()
     record(
         args.output,
@@ -364,4 +371,6 @@ if __name__ == "__main__":
         args.initial_alternative,
         args.seed,
         args.route_start_m,
+        args.decision_input_schema,
+        args.complete_episode,
     )
