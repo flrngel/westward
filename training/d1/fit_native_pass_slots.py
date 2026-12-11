@@ -8,7 +8,8 @@ from scipy.optimize import minimize
 from scipy.special import expit
 
 from drivers.local_vision.maneuver_features import WEIGHTS
-from drivers.local_vision.passing_cost import features,THROUGH
+from drivers.local_vision.passing_cost import THROUGH
+from drivers.local_vision.pass_margin import inputs
 
 
 def read(src,parent):
@@ -33,19 +34,7 @@ def read(src,parent):
 
 
 def vector(row,context):
-    names,p,s,n,g,h=row[:6]
-    stay=max((k for k in THROUGH if k in names),key=lambda k:p[names.index(k)])
-    a,b=names.index(stay),names.index(n)
-    y=np.log(max(1e-8,p[b])/max(1e-8,p[a]))
-    x=features(s,n,g);geom=s["feasiblePaths"]
-    advantage=geom[n]["inThreeSecondsM"][1]-geom[stay]["inThreeSecondsM"][1]
-    pace=geom[n]["targetMph"]-geom[stay]["targetMph"]
-    activation=(h/max(1e-9,np.linalg.norm(h))-context["mean"])@context["projection"]
-    a1=float(geom[n].get("fasterTrafficApproachingFromBehind",False))
-    f=np.r_[1.,x[1],x[2]-1.,x[3]-1.,x[4]-.5,x[5]-.5,x[6],x[8],a1,
-            np.clip(advantage/8.,-2,2),np.clip(pace/8.,-2,2),np.clip(y,-2,2),
-            np.clip(activation,-2,2)]
-    return f,a,b,y
+    return inputs(*row[:6],context)
 
 
 def learn(rows,reg,ncols):
@@ -112,7 +101,7 @@ def run(src,parent,out):
         scores={k:grade(outcome(r,m)for r in rows)for k,rows in groups.items()}
         good=(all(v["largestLoss"]<=3 and v["seconds"]>=0 for v in scores.values())
               and scores["validation"]["seconds"]+scores["test"]["seconds"]>0)
-        result.update(scores=scores,selected=best,passed=good)
+        result.update(scores=scores,selected=best,passed=bool(good))
         if good:
             np.savez_compressed(out.with_suffix(".npz"),**m)
     out.write_text(json.dumps(result,indent=2))

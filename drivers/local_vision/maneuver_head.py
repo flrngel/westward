@@ -52,7 +52,10 @@ class ManeuverAdapter:
         if self.new_lane_opportunities:
             if self.pass_preference is not None:raise ValueError("Two different pass readouts on one policy")
             self.pass_preference=load(path/NEW_FILE,path/WEIGHTS,early=True)
-        if self.return_cost is not None and self.pass_preference is not None:raise ValueError("Multiple pass models")
+        from . import pass_margin
+        self.pass_margin = pass_margin.load(path/pass_margin.FILE, path/WEIGHTS)
+        if sum(m is not None for m in (self.pass_margin,self.return_cost,self.pass_preference)) > 1:
+            raise ValueError("Multiple pass models")
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:
@@ -71,6 +74,9 @@ class ManeuverAdapter:
 
     def predict(self, names, hidden, state, prior, *, geometry=None):
         p=self.base_probabilities(names,hidden,state,prior)
+        if self.pass_margin is not None:
+            from .pass_margin import predict
+            return predict(names,hidden,state,p,self.pass_geometry if geometry is None else geometry,self.pass_margin)
         if self.return_cost is not None:
             from .passing_cost import predict
             return predict(names,state,p,self.pass_geometry if geometry is None else geometry,self.return_cost)
@@ -114,7 +120,7 @@ class ManeuverEngine(SystemOne):
             names = tuple(question.criteria)
             # A native choice menu can be new to the original residual yet covered by
             # a later learned pass model. Its frozen System One logits are still a valid prior.
-            active_cost = self.adapter.return_cost is not None and any(n in self.pass_geometry for n in names)
+            active_cost = (self.adapter.return_cost is not None or self.adapter.pass_margin is not None) and any(n in self.pass_geometry for n in names)
             active_pass = self.adapter.pass_preference is not None and any(n in ("change_left","change_right") for n in names)
             if names in self.adapter.heads or active_cost or active_pass:
                 (slot,) = slots

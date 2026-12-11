@@ -1,0 +1,60 @@
+"""Selective D1 pass preference learned from paired physical arrival clocks."""
+import hashlib
+import math
+import numpy as np
+from safetensors import safe_open
+
+from .passing_cost import features, THROUGH
+
+FILE = "native-pass-margin.safetensors"
+SCHEMA = "westward-d1-selective-pass-v1"
+
+
+def load(path, parent):
+    if not path.exists():
+        return None
+    with safe_open(path, framework="numpy") as f:
+        if f.metadata() != {"schema": SCHEMA, "base": hashlib.sha256(parent.read_bytes()).hexdigest()}:
+            raise ValueError("Different D1 parent for pass preference")
+        data = {k: f.get_tensor(k) for k in f.keys()}
+    if (data["cutoff"].shape != (1,) or not 0 < data["cutoff"][0] <= 1 or
+            data["beta"].shape not in ((4,), (12,), (14,)) or data["mean"].ndim != 1 or
+            data["projection"].shape != (len(data["mean"]), 2) or
+            not all(np.isfinite(v).all() for v in data.values())):
+        raise ValueError("Invalid selective pass parameters")
+    return data
+
+
+def inputs(names, p, s, n, g, h, context):
+    stay = max((k for k in THROUGH if k in names), key=lambda k: p[names.index(k)])
+    a, b = names.index(stay), names.index(n)
+    y = np.log(max(1e-8, p[b])/max(1e-8, p[a]))
+    x = features(s, n, g)
+    geom = s["feasiblePaths"]
+    advantage = geom[n]["inThreeSecondsM"][1]-geom[stay]["inThreeSecondsM"][1]
+    pace = geom[n]["targetMph"]-geom[stay]["targetMph"]
+    activation = (h/max(1e-9,np.linalg.norm(h))-context["mean"]) @ context["projection"]
+    rear = float(geom[n].get("fasterTrafficApproachingFromBehind", False))
+    f = np.r_[1., x[1], x[2]-1., x[3]-1., x[4]-.5, x[5]-.5, x[6], x[8], rear,
+              np.clip(advantage/8.,-2,2), np.clip(pace/8.,-2,2), np.clip(y,-2,2),
+              np.clip(activation,-2,2)]
+    return f, a, b, y
+
+
+def predict(names, hidden, state, p, geometry, model):
+    n = names[int(np.argmax(p))]
+    if (n not in geometry or not any(k in names for k in THROUGH)
+            or sum(k.startswith("change_") for k in names) != 1
+            or state["road"].get("merging") or state["road"]["signalForOurApproach"] in ("red","amber")
+            or not state["feasiblePaths"][n].get("overtake")):
+        return p
+    x, a, b, z = inputs(names, p, state, n, geometry[n], np.asarray(hidden, dtype=float), model)
+    beta = model["beta"]
+    adjusted = z + np.clip(x[:len(beta)] @ beta, -1.8, 1.8)
+    if adjusted > -model["cutoff"][0]:
+        return p
+    out = np.array(p, dtype=float)
+    mass = p[a] + p[b]
+    out[b] = mass / (1 + math.exp(-adjusted))
+    out[a] = mass - out[b]
+    return out if np.argmax(out) == a else p
