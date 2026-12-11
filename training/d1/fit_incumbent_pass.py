@@ -45,12 +45,17 @@ def grade(rows,m):
     return dict(seeds=len(scores),changes=changes,improvedSeeds=len(improved),returnSeconds=float(np.sum(scores)),worstLossS=loss)
 
 
-def run(corpus,parent,out):
+def run(corpus,parent,out,sections=None):
     out.mkdir(parents=True,exist_ok=True);head=ManeuverAdapter(parent);sets={};model=None;pop={}
     for group,seeds in GROUPS.items():
         rows=[];total=0;prior=Counter()
-        for seed in seeds:
-            folder=corpus/str(seed);c=json.loads((folder/"receipt.json").read_text());f=folder/"cases.jsonl"
+        locations=[(corpus,seed,corpus/str(seed)) for seed in seeds]
+        if sections:
+            from incumbent_route_cases import ROUTE_GROUPS,STATIONS
+            if set(seeds)&set(ROUTE_GROUPS[group]):raise ValueError("Overlapping traffic")
+            locations.extend((sections,seed,sections/str(seed)/str(idx*2)) for seed in ROUTE_GROUPS[group] for idx in range(len(STATIONS)))
+        for images,seed,folder in locations:
+            c=json.loads((folder/"receipt.json").read_text());f=folder/"cases.jsonl"
             if c["seed"]!=seed or c["cases"]!=sha(f) or c["tape"]!=sha(folder/"drive.jsonl.gz"):raise ValueError("Changed sensor episode")
             for l in f.open():
                 a=json.loads(l);i=a["input"];fr=a["frame"];side=a["side"];z=folder/f"{fr:07d}-{side}.json"
@@ -59,7 +64,7 @@ def run(corpus,parent,out):
                 if not a["valid"] or dt is None:continue
                 if not q["repeated"] or q["seed"]!=seed or q["frame"]!=fr:raise ValueError("Different physical return")
                 if model is None:model=frozen_model()
-                with capture(model.engine) as slot:d=infer(model,corpus,{**i,"frame":fr})
+                with capture(model.engine) as slot:d=infer(model,images,{**i,"frame":fr})
                 n=tuple(i["menu"]);raw=np.array([d["probabilities"][k] for k in n]);h=slot["hidden"];s=i["state"];p=head.predict(n,h,s,raw);total+=1
                 if pair(n,s,p):
                     rows.append((n,h,s,p,dt,seed,fr,raw));prior[n[np.argmax(p)]]+=1
@@ -92,4 +97,5 @@ def run(corpus,parent,out):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("corpus","parent","out"):p.add_argument(k,type=Path)
+    p.add_argument("--sections",type=Path)
     run(**vars(p.parse_args()))
