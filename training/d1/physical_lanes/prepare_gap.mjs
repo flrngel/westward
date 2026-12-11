@@ -6,8 +6,9 @@ import {recorder} from './snapshot.mjs';
 import {road,trial} from './teacher_control.mjs';
 import seeds from './demonstration_seeds.json' with {type:'json'};
 import early from './early_lane_sites.json' with {type:'json'};
+import {acceptedSeeds as sampled} from './opportunity_scout.mjs';
 const original = Object.values(seeds).flat();
-const fresh = [...early.train,...early.validation,...early.test];
+const fresh = [...early.train,...early.validation,...early.test,...sampled];
 if(new Set([...original,...fresh]).size!==original.length+fresh.length||fresh.includes(61583))throw Error('Overlapping traffic assignments');
 const names=['stay','shift','delayShift','easeStay','easeShift'];
 export function compareGap(sim,trip,net,job){
@@ -33,7 +34,7 @@ export function compareGap(sim,trip,net,job){
       sim.step=function(dt){const q=originalStep.call(sim,dt);if((sim.frame-frame)%12===0){prev=project(prev).s;if(sim.frame-frame===3600)mid=prev-origin.s;}return q;};
       if(first){phase=runPhase(first,0,ease?Math.max(.45,v-1.6):Infinity);if(!check(phase,first))return {ok:false,phase};}
       const end=runPhase(120-first,shift?side:0);
-      return {ok:check(end,120-first)&&(!shift||end.settled),mid,endM:prev-origin.s,phase,end};
+      return {ok:check(end,120-first)&&(!shift||end.settled),mid:mid??(sim.arrived?prev-origin.s:null),endM:prev-origin.s,arrived:sim.arrived,elapsedS:(sim.frame-frame)/60,phase,end};
     }finally{if(own)sim.step=originalStep;else delete sim.step;restore();}
   }
   if(job.study==='checkedLane'){

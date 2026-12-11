@@ -6,8 +6,10 @@ import {recorder} from './snapshot.mjs';
 import {road,trial} from './teacher_control.mjs';
 import registry from './demonstration_seeds.json' with {type:'json'};
 
+import {acceptedSeeds as sampled} from './opportunity_scout.mjs';
+
 export function compareReturn(sim,trip,net,{seed,frame,station,side}){
-  if(seed===61583||!Object.values(registry).flat().includes(seed)||sim.initialSeed!==seed||
+  if(seed===61583||!(Object.values(registry).flat().includes(seed)||sampled.includes(seed))||sim.initialSeed!==seed||
      sim.frame!==frame||![-1,1].includes(side)||sim.ego.collisions||sim.safety.current.counts.contacts||
      sim.disabled||sim.ego.motion!=='road')throw Error('Invalid return-lane origin');
   const rr=road(onboardItinerary(trip.route,trip.start,net),trip.start);
@@ -45,7 +47,7 @@ export function compareReturn(sim,trip,net,{seed,frame,station,side}){
       const end=trial(sim,rr,origin.s,dest,mod,120,0,true);
       const incident=end.invalid||end.collisions||end.contacts||end.red||end.off||end.disabled;
       const ok=Boolean(!incident&&!unsafeRear&&(end.frames===7200||sim.arrived)&&(dest!==0||earlySettled));
-      return {ok,mid:mid??(sim.arrived?prev-origin.s:null),endM:prev-origin.s,lat3,unsafeRear,end};
+      return {ok,mid:mid??(sim.arrived?prev-origin.s:null),endM:prev-origin.s,arrived:sim.arrived,elapsedS:(sim.frame-frame)/60,lat3,unsafeRear,end};
     }finally{
       if(own)sim.step=step;else delete sim.step;
       op.restore(snap);if(digest()!==original)throw Error('Return fork changed its original traffic');

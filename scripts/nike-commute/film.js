@@ -146,7 +146,7 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
     return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
   if(modelDrive){
-    let lastReference, trainingCapture;
+    let lastReference, trainingCapture, trainingScout;
     let captureId=0;
     let auditSignals=routeSignalCrossings(s);
     function step(command,clearance=null){
@@ -228,6 +228,11 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
           return search(s,trip,net,seed,lookahead);
         },
+        async scoutOpportunities(job) {
+          const {scout}=await import('../../training/d1/physical_lanes/opportunity_scout.mjs');
+          trainingScout=scout(s,trip,net,job);return trainingScout.info;
+        },
+        verifyOpportunity(frame) {return trainingScout.verify(frame);},
         async measureLaneReturn(job) {
           const {compareReturn}=await import('../../training/d1/physical_lanes/return_lane.mjs');
           return compareReturn(s,trip,net,job);

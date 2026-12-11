@@ -62,6 +62,10 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
     pol.planner.compare_visible_lanes = (ck / LANE_FILE).is_file()
+    if pol.planner.compare_visible_lanes:
+        from safetensors import safe_open
+        with safe_open(ck / LANE_FILE, framework="numpy") as f:
+            pol.planner.compare_route_return = f.metadata()["schema"] == "westward-entry-and-return-v1"
     if (ck / QUEUE_FILE).is_file():
         pol.queue_departure = QueueDeparture(ck / QUEUE_FILE)
     h = pol.harness
@@ -92,6 +96,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
     pol.model = model
     model.engine.adapter = ManeuverAdapter(ck)
     pol.planner.compare_visible_lanes = model.engine.adapter.lanes is not None
+    pol.planner.compare_route_return = getattr(model.engine.adapter.lanes, "route_returns", False)
     pol.intent.active = {}
     pol.recent_context = []
     state = page.evaluate("rec.trialState()")

@@ -18,7 +18,7 @@ def actions(names, state):
     if state["road"].get("merging"):
         return [], []
     through = [n for n in names if n in THROUGH]
-    shifts = [n for n in names if n in SHIFTS and paths[n].get("observedTraffic")]
+    shifts = [n for n in names if n in SHIFTS and paths[n].get("observedTraffic") and not paths[n].get("returnToRouteLane")]
     return through, shifts
 
 
@@ -83,6 +83,9 @@ def risks_and_values(x, model):
 
 
 def predict(names, h, state, prior, model):
+    if "policyWeights" in model:
+        from .route_lane_policy import predict as route_policy
+        return route_policy(names, h, state, prior, model)
     if "switchWeights" in model:
         from .lasting_switch import predict as reciprocal
 
@@ -117,12 +120,17 @@ class LaneDecisions:
         with safe_open(path / FILE, framework="numpy") as f:
             meta = f.metadata()
             if (
-                meta.get("schema") not in (SCHEMA, "westward-reciprocal-lane-return-v1")
+                meta.get("schema") not in (SCHEMA, "westward-reciprocal-lane-return-v1", "westward-entry-and-return-v1")
                 or meta.get("parent") != hashlib.sha256(parent.read_bytes()).hexdigest()
             ):
                 raise ValueError("Incompatible lane choice weights")
             self.model = {k: f.get_tensor(k) for k in f.keys()}  # noqa: SIM118
         m = self.model
+        self.route_returns = meta["schema"] == "westward-entry-and-return-v1"
+        if self.route_returns:
+            from .route_lane_policy import validate
+            validate(m)
+            return
         if meta["schema"] == "westward-reciprocal-lane-return-v1":
             from .lasting_switch import validate
 

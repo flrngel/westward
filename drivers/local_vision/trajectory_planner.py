@@ -6,7 +6,7 @@ import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target, following_speed_after_step
 from .lane_motion import predict_tracks
-from .lane_traffic import observed_choices
+from .lane_traffic import observed_choices, lane_evidence
 from .oncoming import predict_oncoming
 from .traffic_pose import forecast_traffic
 from .taper_return import before_line
@@ -449,6 +449,7 @@ class TrajectoryPlanner:
     def __init__(self):
         self.lane_side = 0
         self.compare_visible_lanes = False
+        self.compare_route_return = False
         self.observe_taper_returns = False
         self.change_from = None
         self.slow_lead_since = None
@@ -805,6 +806,21 @@ class TrajectoryPlanner:
                 and (line is None or line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
                 and not (upcoming and upcoming["distanceM"] < 100)):
             window = observed_choices(lane, options, actors, speed, pitch)
+        # Offer a discretionary way back while both lanes continue. Mandatory taper
+        # and recovery maneuvers retain the original behavior and safety envelope.
+        return_window = None
+        if (self.compare_route_return and self.lane_side and self.change_from is None
+                and not (need_gap or close_to_turn or lane_end is not None or stop_required)
+                and room_to_change and not (block or occluded_sides or self.tight_flank or turn_lane)
+                and 1.4 < speed <= cap + 1.2 and abs(route_center) > 1.55
+                and (line is None or line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
+                and not (upcoming and upcoming["distanceM"] < 100)
+                and lane_offset(options, self.lane_side, max(32., 3*speed)) is not None):
+            current = lane_evidence(actors, lane, bias, pitch)
+            receiving = lane_evidence(actors, lane, 0., pitch)
+            if (current["observedVehicles"] or receiving["observedVehicles"]) and not any(
+                    -max(8., 3.+speed) < a["at"][1] < 0 and abs(a["at"][0]-route_center)<2.35 for a in actors):
+                return_window = {"current":current, "adjacent":receiving, "side":"left" if self.lane_side>0 else "right"}
         # At the exit crossing of a signalized junction the receiving lane
         # can be the only paved way forward. Keep checking both tire tracks,
         # the rear gap and every swept actor for a walking-speed merge.
@@ -838,7 +854,7 @@ class TrajectoryPlanner:
                 # A through lane remains a valid route after an overtake.
                 # Returning merely because a timer expired can cut back into
                 # the same queue even with kilometres until the next turn.
-                sides = [0] if need_gap or close_to_turn or lane_end is not None else []
+                sides = [0] if need_gap or close_to_turn or lane_end is not None or return_window is not None else []
             else:
                 sides = [-1, 1] if need_gap and not close_to_turn else list(window)
             for side in sides:
@@ -914,7 +930,8 @@ class TrajectoryPlanner:
                 returning = name == "abort_change"
                 entering = abs(route_center + aim) > (1.7 if returning else 1.2)
                 if entering:
-                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, stopped_return=bool(short_return and aim == 0))
+                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, stopped_return=bool(short_return and aim == 0),
+                                          check_forward_gap=return_window is not None and change and aim == 0)
                     if reason == "protected lane boundary" and aim == 0 and offset == 0 and not returning:
                         merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
                         if merge_adjustment:
@@ -1233,6 +1250,7 @@ class TrajectoryPlanner:
                     **({"observedQueueDeparture": departure} if name == "queue_follow" else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
                     **({"laneTraffic": window[self.lane_changes[name]]} if change and self.lane_changes[name] in window else {}),
+                    **({"laneTraffic": return_window, "returnToRouteLane": True} if return_window is not None and change and aim == 0 else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],
                 )
@@ -1243,7 +1261,7 @@ class TrajectoryPlanner:
         clear = {}
         for proposal in proposals:
             if (proposal["allowed"] and proposal["name"].startswith("change_")
-                    and proposal["targetLaneSide"] and speed > 2.):
+                    and (proposal["targetLaneSide"] or proposal.get("returnToRouteLane")) and speed > 2.):
                 key = proposal["name"]
                 clear[key] = self.clear_passes.get(key, now)
                 if now - clear[key] < .4 - 1e-6:

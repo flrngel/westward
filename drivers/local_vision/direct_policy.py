@@ -219,6 +219,7 @@ class SensorPolicy:
                 self.following_calibration = LeadClearance(info)
             attach(self.model, Path(checkpoint))
             self.planner.compare_visible_lanes = self.model.engine.adapter.lanes is not None
+            self.planner.compare_route_return = getattr(self.model.engine.adapter.lanes, "route_returns", False)
 
     def restore(self, state):
         self.planner.restore(state)
@@ -597,6 +598,9 @@ class SensorPolicy:
                 criteria[name] = ("Change into the checked " + plan["indicator"]
                                   + " lane if its visible traffic will make better progress. "
                                   "A lane with no tracked vehicle may still contain unseen traffic.")
+            if plan.get("returnToRouteLane"):
+                inputs["feasiblePaths"][name]["returnToRouteLane"] = True
+                criteria[name] = "Return to the continuing route lane through the checked gap, if its traffic makes that worthwhile."
             if "slowerLeadM" in plan:
                 side = plan["indicator"]
                 inputs["feasiblePaths"][name]["overtake"] = dict(
