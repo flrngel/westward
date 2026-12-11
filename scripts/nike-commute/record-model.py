@@ -369,7 +369,7 @@ if __name__ == "__main__":
     parser.add_argument("--seconds", type=float)
     parser.add_argument("--episode-limit-seconds", type=int, default=4200,
                         help="Maximum simulated seconds since departure (default: 4200)")
-    parser.add_argument("--decision-input-schema", choices=["road", "road-and-brake-lamps"],
+    parser.add_argument("--decision-input-schema", choices=["road", "road-and-brake-lamps", "road-lane-horizon"],
                         help="Match the D1 input used in training. New recordings include brake lamp observations by default.")
     parser.add_argument("--checkpoint", type=Path, help="Local MLX D1 checkpoint")
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")

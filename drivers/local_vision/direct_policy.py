@@ -175,9 +175,10 @@ class SensorPolicy:
     decision_input_schema = "road-and-brake-lamps"
 
     def __init__(self, itinerary, *, harness=None, checkpoint=None, decision_input_schema="road-and-brake-lamps"):
-        if decision_input_schema not in ("road", "road-and-brake-lamps"):
+        if decision_input_schema not in ("road", "road-and-brake-lamps", "road-lane-horizon"):
             raise ValueError("Unknown D1 decision input schema")
         self.decision_input_schema = decision_input_schema
+        self.describe_passing_lanes = decision_input_schema == "road-lane-horizon"
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
         mx.set_memory_limit(4 * 1024**3)
@@ -221,7 +222,7 @@ class SensorPolicy:
             # Only new checkpoints trained with this schema receive its extra context.
             lanes = self.model.engine.adapter.lanes
             self.planner.bound_recovery_lane = self.model.engine.adapter.recovery is not None
-            self.describe_passing_lanes = bool(lanes is not None and "horizonInput" in lanes.model)
+            self.describe_passing_lanes |= bool(lanes is not None and "horizonInput" in lanes.model)
             self.planner.compare_visible_lanes = self.model.engine.adapter.lanes is not None
             self.planner.compare_route_return = getattr(self.model.engine.adapter.lanes, "route_returns", False)
 
