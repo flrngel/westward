@@ -37,8 +37,12 @@ def values(raw):
     return dict(keep=keep,shift=shift,delta=delta,arrivalSecondsSaved=departure)
 
 
+SHORT=json.loads((Path(__file__).parent/"physical_lanes/passing_horizon_sites.json").read_text())
+SHORT_SEEDS={s for k in ("train","validation","test") for s in SHORT[k]}
+
 def one(pg,out,seed,idx,mode,sensor):
-    station,side=CFG["sites"][idx];sec=2*idx+int(mode=="return")
+    config=SHORT if seed in SHORT_SEEDS else CFG
+    station,side=config["sites"][idx];sec=2*idx+int(mode=="return")
     path=out/str(seed)/str(sec);path.mkdir(exist_ok=True,parents=True);rf=path/"receipt.json";cf=path/"cases.jsonl"
     if rf.exists():
         r=json.loads(rf.read_text())
@@ -49,7 +53,7 @@ def one(pg,out,seed,idx,mode,sensor):
     win=scout["windows"];ctl=scout["controls"]
     if any(f!=12*k for k,(f,c) in enumerate(ctl)):raise ValueError("Discontinuous physical source")
     (path/"source-controls.json").write_text(json.dumps(ctl,separators=(",",":")))
-    p=CollectionPolicy(nav,random.Random(seed));p.model=PreviousControl();p.decision_input_schema="road"
+    p=CollectionPolicy(nav,random.Random(seed));p.model=PreviousControl();p.decision_input_schema="road";p.describe_passing_lanes=seed in SHORT_SEEDS
     p.harness.inertial_calibration=CalibratedGyro(sensor);p.planner.compare_visible_lanes=True;p.planner.compare_route_return=True
     masks={i:(j, w["at"]) for j,w in enumerate(win) for i in range(w["at"]-18,min(len(ctl),w["at"]+26))}
     k=0;matched=exposures=0;exclusions={};done=set();memory=(None,0);counts={}
@@ -103,14 +107,14 @@ def one(pg,out,seed,idx,mode,sensor):
 
 
 def run(out,sensor,seed,url,index=None,mode=None):
-    if seed not in SEEDS:raise ValueError("Unregistered population")
+    if seed not in SEEDS and seed not in SHORT_SEEDS:raise ValueError("Unregistered population")
     cv2.setNumThreads(1)
     with sync_playwright() as pw:
         b=pw.chromium.launch(channel="chrome",args=["--use-angle=metal"])
         try:
             pg=b.new_page(viewport={"width":1600,"height":900});pg.route("**/opportunity-training",lambda r:r.fulfill(content_type="text/html",body="<canvas></canvas>"))
             pg.goto(url.rstrip("/")+"/opportunity-training");pg.evaluate("async seed=>{const{run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed})}",seed)
-            for idx in range(len(CFG["sites"])):
+            for idx in range(len((SHORT if seed in SHORT_SEEDS else CFG)["sites"])):
                 if index is not None and idx!=index:continue
                 for m in ("entry","return"):
                     if mode is None or mode==m:one(pg,out,seed,idx,m,sensor)

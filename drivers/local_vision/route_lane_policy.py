@@ -14,7 +14,7 @@ def options(names,state):
         if dest.get("returnToRouteLane") or (m.get("gapCheckedClear") and
                 dest.get("routeLane")=="continues to destination" and m["continuingLane"]==("right" if side>0 else "left")):
             values[n]="return"
-        elif not m and dest.get("observedTraffic"):values[n]="entry"
+        elif not m and (dest.get("observedTraffic") or dest.get("passingLane")):values[n]="entry"
     return thru,values
 
 
@@ -43,11 +43,18 @@ def vector(n,h,s,p,k,m):
     gap=lambda a:50. if a["nearestClearanceM"] is None else min(50.,a["nearestClearanceM"])
     pace=lambda a:v if a["nearestPaceMps"] is None else a["nearestPaceMps"]
     own,adj=pair["current"],pair["adjacent"]
-    return np.r_[f,mode=="return",measured is not None,side,end,min(40.,end/max(1.,v)),min(85.,85 if line is None else line),
+    v0=np.r_[f,mode=="return",measured is not None,side,end,min(40.,end/max(1.,v)),min(85.,85 if line is None else line),
       min(45.,45. if front is None else front),np.clip(close or 0.,-10,10),bool(plan.get("fasterTrafficApproachingFromBehind")),
       gap(adj)-gap(own),pace(adj)-pace(own),float(road["signalForOurApproach"]=="green"),
       float(road["signalForOurApproach"] in ("red","amber")),len(road["occludedSides"]),
       plan["targetMph"]*.44704,plan["inThreeSecondsM"][1],abs(plan["inThreeSecondsM"][0])]
+    if "horizonInput" not in m:return v0
+    lane=plan.get("passingLane") or {};room=lane.get("availableM",0.)
+    seconds=lane.get("travelSeconds",0.);delta=pace(adj)-pace(own)
+    required=gap(own)+9.+max(0.,pace(own))*.8
+    return np.r_[v0,bool(lane),min(1200.,room)/100.,seconds, bool(lane.get("endsNearSignal")),
+        bool(lane.get("atLeast")),min(100.,required),np.clip(seconds*delta-required,-100.,100.)]
+
 
 
 def predict(n,h,s,p,m):

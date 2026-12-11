@@ -57,10 +57,11 @@ def prepare(sites,entries,returns,original,out):
     return d,media,stats
 
 
-def learn(rows, *, balance_windows=False):
+def learn(rows, *, balance_windows=False, horizon_input=False):
     hh=np.stack([h/max(1e-8,np.linalg.norm(h)) for _,h,*_ in rows]).astype("f8")
     center=hh.mean(0);_,_,vv=np.linalg.svd(hh-center,full_matrices=False);basis=vv[:min(4,max(1,len(rows)//12))].T
     m=dict(center=center,basis=basis,spread=np.maximum(1e-4,((hh-center)@basis).std(0)))
+    if horizon_input:m["horizonInput"]=np.array([1.])
     X=[];Y=[];ss=[];mult=[];windows=[]
     for n,h,s,p,branches,loc in rows:
         for k,b in branches.items():
