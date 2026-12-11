@@ -42,7 +42,8 @@ def evaluate(rows,m):
                 gainS=sum(values),downsideS=-sum(min(0.,v) for v in values),worstS=min(values,default=0),native=native)
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out):
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None):
+    if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
     prior=media/"prior"
     if not prior.exists():prior.symlink_to((previous/"photos").resolve(),target_is_directory=True)
@@ -66,10 +67,14 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out):
             else:continue
             rows.append(z);used.add(key);traffic.add(key[0])
         if group=="train":
-            for z,meta in independent_pairs(pairs,baseline,media):
-                i=z["input"];k=(i["seed"],i["section"],i["frame"]);side=meta["passChoice"]
-                if k in used:raise ValueError("Duplicate native clock")
-                z["target"]["arms"][side]["clock"]=from_logs(pairs/str(i["seed"]),z);rows.append(z);used.add(k);traffic.add(i["seed"])
+            for folder,placement in [(pairs,None)]+([(left_pairs,scout)] if scout else []):
+                count=0
+                for z,meta in independent_pairs(folder,baseline,media,scout=placement):
+                    i=z["input"];k=(i["seed"],i["section"],i["frame"]);side=meta["passChoice"]
+                    if k in used:raise ValueError("Duplicate native clock")
+                    z["target"]["arms"][side]["clock"]=from_logs(folder/str(i["seed"]),z)
+                    rows.append(z);used.add(k);traffic.add(i["seed"]);count+=1
+                if placement and not count:raise ValueError("No verified new native left pass")
         if 61583 in traffic or traffic & split_seeds:raise ValueError("Split leak")
         split_seeds |= traffic;pop[group]=dict(rows=len(rows),trafficSeeds=len(traffic))
         (data/(group+".jsonl")).write_text("".join(json.dumps(z,allow_nan=False)+"\n" for z in rows))
@@ -108,4 +113,5 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
+    p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
     p.add_argument("--cache",type=Path,required=True,nargs="+");run(**vars(p.parse_args()))

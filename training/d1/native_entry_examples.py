@@ -47,19 +47,26 @@ def measured(source,fork,nav,parent,photos):
     return dict(input=item,target=dict(arms={name:dict(shift=win,keep=stay,delta=diff[1],earlierSignedM=diff[0])})),dict(seed=seed,frame=fr,passChoice=name,relativeProgressM=diff,sourceModelCalls=[stay['modelCalls'],win['modelCalls']],passingLane=s['feasiblePaths'][name]['passingLane'])
 
 
-def independent_pairs(root,parent,media):
+def independent_pairs(root,parent,media,*,scout=None):
     from PIL import Image
     import hashlib
     from teacher_queue_returns import sha
-    link=media/"native-pairs"
+    from collect_early_lane_sites import SETTINGS
+    name = "native-left-pairs" if scout else "native-pairs"
+    link=media/name
     if not link.exists():
         link.symlink_to(root.resolve(),target_is_directory=True)
     if link.resolve()!=root.resolve():
         raise ValueError("Different native-pair photographs")
-    for seed in splits(True)["train"]:
+    for seed in (SETTINGS["train"] if scout else splits(True)["train"]):
         folder=root/str(seed);r=json.loads((folder/"receipt.json").read_text())
         if r["seed"]!=seed or r["revision"]!=identity(parent):
             raise ValueError("Different paired driver or traffic")
+        if scout:
+            folder_s = scout/str(seed)
+            origin = json.loads((folder_s/"receipt.json").read_text())
+            if origin["seed"] != seed or r["scout"] != origin["tape"] or origin["tape"] != sha(folder_s/"scout.jsonl.gz") or origin["site"] != r["site"]:
+                raise ValueError("Different independent left-pass placement")
         if not r["valid"]:
             continue
         case=folder/"example.json";q=json.loads(case.read_text());i=q["input"];fr,side=r["site"]
@@ -74,5 +81,5 @@ def independent_pairs(root,parent,media):
                 or any(not v["valid"] or v["incident"] or v["elapsedS"]!=120 or v["calls"]<2 for v in r["outcomes"].values())
                 or {sha(folder/(a+".jsonl")) for a in ("reference","alternative")}!={v["log"] for v in r["outcomes"].values()}):
             raise ValueError("Unverified physical return or D1 continuation")
-        i["image"]="native-pairs/"+i["image"]
-        yield q,dict(seed=seed,frame=fr,passChoice=side,relativeProgressM=d,placement="independent demonstration prefix")
+        i["image"]=name+"/"+i["image"]
+        yield q,dict(seed=seed,frame=fr,passChoice=side,relativeProgressM=d,placement="independent camera through-action scout" if scout else "independent demonstration prefix")

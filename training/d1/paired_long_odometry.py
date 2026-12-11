@@ -76,7 +76,7 @@ class NoPassingChoice(Exception):
 
 
 def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=False,
-        first_pass=None, initial_alternative=None, photograph=None, corner_envelope=False):
+        first_pass=None, initial_alternative=None, photograph=None, corner_envelope=False, scout=None):
     pol = CollectionPolicy(nav, random.Random(seed))
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
@@ -92,26 +92,43 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
         h.inertial_calibration = CalibratedGyro(ck / WEIGHTS)
     # Only prior wheel, applied actuation and visual markings are supplied. The
     # operator pose, traffic table and arrival labels never enter the harness.
-    cut = len(rows) - 1 - 50
-    for fr, bus, c, _ in rows[:cut]:
-        h.ingest_instruments(bus)
-        if fr in marks:
-            h.route.register_paint(marks[fr])
-        h.route.observe(bus[-1]["wheelSpeedMps"])
-        h.applied_rack_request = 450 * c["steer"]
-    mem = (None, 0)
-    for i in range(cut, len(rows) - 1):
-        fr, bus, c, _ = rows[i]
-        rgb, tr = observe(page)
-        if not equal_bus(bus, tr):
-            raise ValueError("Different warm camera clock")
-        _, _, _, r = pol.decide(rgb, tr)
-        mem = synchronize(pol, r, c, mem)
-        pol.model.indicator = c.get("indicator", "off")
-        h.applied_rack_request = 450 * c["steer"]
-        post = drive(page, c)
-        if any(post["incidents"]) or abs(post["odometerM"] - rows[i + 1][3]) > 1e-6:
-            raise ValueError("Different physical prefix")
+    if scout is not None:
+        from collect_early_lane_sites import LaneKeeper
+        pol.model = LaneKeeper()
+        pol.describe_passing_lanes = True
+        pol.planner.compare_visible_lanes = False
+        pol.planner.compare_route_return = False
+        for i, (fr, bus, cmd, _) in enumerate(rows[:-1]):
+            rgb, actual = observe(page)
+            if hashlib.sha256(rgb).hexdigest() != scout[fr] or not equal_bus(bus, actual):
+                raise ValueError(f"Unmatched scout sensors at frame {fr}")
+            selected, _, _, _ = pol.decide(rgb, actual)
+            if selected != cmd:
+                raise ValueError(f"Unmatched scout controls at frame {fr}")
+            post = drive(page, selected)
+            if any(post["incidents"]) or abs(post["odometerM"]-rows[i+1][3]) > 1e-6:
+                raise ValueError("Different physical scout prefix")
+    else:
+        cut = len(rows) - 1 - 50
+        for fr, bus, c, _ in rows[:cut]:
+            h.ingest_instruments(bus)
+            if fr in marks:
+                h.route.register_paint(marks[fr])
+            h.route.observe(bus[-1]["wheelSpeedMps"])
+            h.applied_rack_request = 450 * c["steer"]
+        mem = (None, 0)
+        for i in range(cut, len(rows) - 1):
+            fr, bus, c, _ = rows[i]
+            rgb, tr = observe(page)
+            if not equal_bus(bus, tr):
+                raise ValueError("Different warm camera clock")
+            _, _, _, r = pol.decide(rgb, tr)
+            mem = synchronize(pol, r, c, mem)
+            pol.model.indicator = c.get("indicator", "off")
+            h.applied_rack_request = 450 * c["steer"]
+            post = drive(page, c)
+            if any(post["incidents"]) or abs(post["odometerM"] - rows[i + 1][3]) > 1e-6:
+                raise ValueError("Different physical prefix")
     pol.model = model
     model.engine.adapter = ManeuverAdapter(ck)
     lanes = model.engine.adapter.lanes
@@ -146,6 +163,8 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
             rgb, bus = observe(page)
             camera = hashlib.sha256(rgb).hexdigest()
             if k == 0:
+                if scout is not None and (camera != scout[rows[-1][0]] or not equal_bus(bus, rows[-1][1])):
+                    raise ValueError("Different scout fork sensors")
                 first = dict(frame=rows[-1][0], pixels=camera, bus=bus)
             cmd, _, _, r = pol.decide(rgb, bus)
             e = r["decisionInterval"]
