@@ -7,13 +7,16 @@ import {road,trial} from './teacher_control.mjs';
 import seeds from './demonstration_seeds.json' with {type:'json'};
 import early from './early_lane_sites.json' with {type:'json'};
 import {acceptedSeeds as sampled} from './opportunity_scout.mjs';
+import incumbent from './incumbent_traffic.json' with {type:'json'};
+const home=Object.values(incumbent).flat();
+if(home.includes(61583)||new Set(home).size!==home.length)throw Error('Invalid incumbent training registry');
 const original = Object.values(seeds).flat();
 const fresh = [...early.train,...early.validation,...early.test,...sampled];
 if(new Set([...original,...fresh]).size!==original.length+fresh.length||fresh.includes(61583))throw Error('Overlapping traffic assignments');
 const names=['stay','shift','delayShift','easeStay','easeShift'];
 export function compareGap(sim,trip,net,job){
   const {seed,frame,station,side}=job;
-  if(!(original.includes(seed)||(job.study==='checkedLane'&&fresh.includes(seed)))||seed===61583||sim.initialSeed!==seed||
+  if(!(original.includes(seed)||(job.study==='checkedLane'&&(fresh.includes(seed)||home.includes(seed))))||seed===61583||sim.initialSeed!==seed||
      sim.frame!==frame||![-1,1].includes(side)||sim.ego.collisions||sim.safety.current.counts.contacts||
      sim.disabled||sim.ego.motion!=='road')throw Error('Unregistered gap trial');
   const navigation=onboardItinerary(trip.route,trip.start,net);
