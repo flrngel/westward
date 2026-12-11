@@ -20,7 +20,7 @@ export function road(itinerary,start){
  }
  return {p,index,at,project,turnAhead:(s)=>{const a=turns.find(t=>t>s-5);return a==null?Infinity:a-s},span:(s,side)=>side?(runs[side].find(v=>v[0]-.02<=s&&s<v[1])||[s,s,3.2]):[0,Infinity,0]}
 }
-export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=false,tape=null,bias=0,turnPace=Infinity,queueSpace=0){
+export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=false,tape=null,bias=0,turnPace=Infinity,queueSpace=0,approachLimit=null){
  const {vehicleProfiles,referenceGeometry,routeSignalCrossings}=mod;
  const audit=routeSignalCrossings(sim);const e=sim.ego; const startFrame=sim.frame,originalCount=sim.safety.current.counts.contacts;let red=0,off=0,minimumRear=120,minimumFront=120,redStop=false,previouslyClear=false;
  const cap=(x,a,b)=>Math.max(a,Math.min(b,x));let center=road.project(e.x,e.z,road.index(startStation),-8,8),start=center.s,idx=center.ix,endSpan=road.span(start,side),width=endSpan[2];
@@ -28,13 +28,14 @@ export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=
  const already=side!==0&&Math.abs(center.side-side*width)<.75;
  let phaseStart=start, from=center.side,to=side*width+bias,run=cap(Math.max(13.,Math.abs(e.speed)*3.2,Math.abs(to-from)*4.5),13.,53.);let settleAt=null;let settled=false,minTargetLaneRoom=Infinity;const reach=Math.min(seconds,Math.max(6,((endSpan[1]-start)-12)/Math.max(2,e.speed)));
  if(side&&!already&&endSpan[1]-start<Math.max(65,e.speed*8))return {invalid:'lane too short'};
+ if(approachLimit?.nativeReach)run=approachLimit.nativeReach(to-from);
  let returned=false,hasPassed=false,mergeWait=0;const sh=st=>{let u=cap((st-phaseStart)/run,0,1);return from+(to-from)*u*u*(3-2*u)};
  function point(st){const [x,z,lim,ya]=road.at(st);return [x-sh(st)*Math.cos(ya),z+sh(st)*Math.sin(ya),lim,ya]}
  let paceAtStart=e.speed;
  for(let k=0;k<Math.ceil(seconds*5)&&!sim.disabled&&!sim.arrived&&!e.collisions;k++){
   center=road.project(e.x,e.z,idx,-7,12);idx=center.ix;const st=center.s;const v=Math.max(0,e.speed);
   if(side&&!returned&&st>endSpan[1]-3){return {invalid:'left a taper before returning'}}
-  if(side&&!returned&&settled && (endSpan[1]-st<Math.max(36.,v*6.5+v*v/7.) || road.turnAhead(st)<Math.max(60.,9*v+18))){
+  if(side&&!returned&&settled && !approachLimit?.holdLane && (endSpan[1]-st<Math.max(36.,v*6.5+v*v/7.) || road.turnAhead(st)<Math.max(60.,9*v+18))){
    let slot=true;
    for(const other of sim.actors){
     if(Math.abs(other.y-e.y)>3.3||Math.hypot(other.x-e.x,other.z-e.z)>62)continue;
@@ -77,9 +78,11 @@ export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=
   }
   for(const b of scene.stopControls)if(b.onRoute&&b.center[1]>0&&Math.abs(b.center[0])<7&&!redStop){line=Math.min(line,b.center[1]-4.3);if(v<.2&&line<1.7)redStop=true;}
   if(Number.isFinite(line))target=Math.min(target,Math.sqrt(6.8*Math.max(0,line-.2*v)));
+  if(approachLimit)target=Math.min(target,approachLimit(st,v,center));
   if(mode===2)target=0;
   let a=cap((target-v)*(target>v?2.4:1.2),-6.4,3.55);
   if(v>leader&&Number.isFinite(gap)){let b=3.8*.55;let maxV=Math.max(0,Math.sqrt(b*b+7.6*Math.max(0,gap-2.7+leader**2/12-.1*v))-b);a=Math.min(a,(maxV-v)/.2)}
+  if(approachLimit?.acceleration)a=Math.min(a,approachLimit.acceleration(st,v,center));
   const force=a-9.81*Math.sin(e.pitch)+.92+.0024*v*v;
   const command={steer,throttle:target>.08?cap(force/(.92+4.8*Math.max(.18,1-v/54)),0,.95):0,brake:target>.08||v>.15?cap(-force/8.5,0,1):.92,indicator:side&&Math.abs(center.side-to)>.5?(side<0?'left':'right'):'off'};tape?.push([sim.frame,command]);sim.command(command);
   for(let j=0;j<12&&!sim.disabled&&!sim.arrived;j++){sim.step(1/60);const events=[];audit(events);red+=events.filter(q=>q.aspect==='red').length;off+=e.motion==='road'?0:1;}
