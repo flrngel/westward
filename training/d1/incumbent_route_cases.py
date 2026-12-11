@@ -13,7 +13,7 @@ ROUTE_GROUPS={"train":(351007,351017,351029,351047,351061,351077),
 STATIONS=(32,680,1400,2360,9780,13935)
 
 
-def section(pg,source,out,seed,idx):
+def section(pg,source,out,seed,idx,prospective=False):
     sec=2*idx;family=source/str(seed)/str(sec);old=json.loads((family/"receipt.json").read_text())
     old_cmd=family/"source-controls.json";root=out/str(seed)/str(sec);root.mkdir(parents=True,exist_ok=True)
     card=root/"receipt.json";path=root/"cases.jsonl";tape=root/"drive.jsonl.gz"
@@ -22,7 +22,7 @@ def section(pg,source,out,seed,idx):
         raise ValueError("Unexpected recorded placement")
     if card.exists():
         c=json.loads(card.read_text())
-        if c["source"]!=old["source"] or c["cases"]!=sha(path) or c["tape"]!=sha(tape):raise ValueError("Changed source")
+        if bool(c.get("prospective"))!=prospective or c["source"]!=old["source"] or c["cases"]!=sha(path) or c["tape"]!=sha(tape):raise ValueError("Changed source")
         return
     times=old["windows"];matched=sites=0;done=set();k=-1
     with gzip.open(tape,"wt") as log,path.open("w") as sink:
@@ -32,7 +32,7 @@ def section(pg,source,out,seed,idx):
             commands=json.loads(old_cmd.read_text())
             if commands!=scout["controls"] or times!=scout["windows"] or not scout["sourceValid"]:
                 raise ValueError("Different independent physics placement")
-            sampler=CameraSampler(nav);stop=min(len(commands),times[-1]["at"]+26)
+            sampler=CameraSampler(nav);sampler.planner.compare_visible_lanes=prospective;sampler.passing_lane_horizon=not prospective;stop=min(len(commands),times[-1]["at"]+26)
             for k,(at,cmd) in enumerate(commands[:stop]):
                 if at!=k*12:raise ValueError("Skipped recorded commands")
                 if k%35==0:require_headroom()
@@ -42,7 +42,7 @@ def section(pg,source,out,seed,idx):
                 for j,w in enumerate(times):
                     side=w["side"];n="change_right" if side==1 else "change_left"
                     if (j in done or not w["at"]<=k<w["at"]+26 or not r["decisionInterval"]["modelCalled"] or
-                        "passingLane" not in menu.get(n,{}) or not any(v in menu for v in THROUGH) or sampler.planner.change_from is not None):
+                        "passingLane" not in menu.get(n,{}) or (prospective and "observedTraffic" not in menu[n]) or not any(v in menu for v in THROUGH) or sampler.planner.change_from is not None):
                         continue
                     pg.evaluate("f=>rec.verifyOpportunity(f)",at);sites+=1
                     arg=dict(seed=seed,frame=at,station=r["observation"]["routeEstimate"]["stationM"],side=side,study="checkedLane",arrivalTimes=True)
@@ -59,11 +59,11 @@ def section(pg,source,out,seed,idx):
                 st=pg.evaluate("""c=>{const {info:i}=rec.trialStep(c);return [i.frame,i.collisions,i.contacts.contacts,i.contacts.peopleHit,i.disabled,i.motion!=='road',i.signalCrossings.some(a=>a.aspect==='red')]}""",cmd)
                 if st[0]!=at+12 or any(st[1:]):raise ValueError("Incident in independently replayed placement")
                 if len(done)==len(times):break
-    receipt=dict(seed=seed,section=sec,station=STATIONS[idx],source=old["source"],steps=k+1,windows=len(times),registered=sites,matched=matched,cases=sha(path),tape=sha(tape))
+    receipt=dict(seed=seed,section=sec,prospective=prospective,station=STATIONS[idx],source=old["source"],steps=k+1,windows=len(times),registered=sites,matched=matched,cases=sha(path),tape=sha(tape))
     card.write_text(json.dumps(receipt,indent=2));print(seed,sec,len(times),matched,flush=True)
 
 
-def run(source,out,seed,url):
+def run(source,out,seed,url,prospective=False):
     if not any(seed in v for v in ROUTE_GROUPS.values()):raise ValueError("Unregistered traffic")
     cv2.setNumThreads(1)
     with sync_playwright() as pw:
@@ -71,11 +71,11 @@ def run(source,out,seed,url):
         try:
             pg=b.new_page(viewport={"width":1600,"height":900});pg.route("**/original-route-training",lambda r:r.fulfill(content_type="text/html",body="<canvas></canvas>"));pg.goto(url.rstrip("/")+"/original-route-training")
             pg.evaluate("""async seed=>{const{run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed})}""",seed)
-            for idx in range(len(STATIONS)):section(pg,source,out,seed,idx)
+            for idx in range(len(STATIONS)):section(pg,source,out,seed,idx,prospective)
         finally:b.close()
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("source","out"):p.add_argument(k,type=Path)
-    p.add_argument("--seed",type=int,required=True);p.add_argument("--url",required=True);run(**vars(p.parse_args()))
+    p.add_argument("--prospective",action="store_true");p.add_argument("--seed",type=int,required=True);p.add_argument("--url",required=True);run(**vars(p.parse_args()))

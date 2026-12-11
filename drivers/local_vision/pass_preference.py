@@ -6,6 +6,8 @@ from safetensors import safe_open
 
 FILE="pass-preference.safetensors"
 SCHEMA="westward-incumbent-pass-clock-v1"
+NEW_FILE="early-lane-preference.safetensors"
+NEW_SCHEMA="westward-early-lane-clock-v1"
 
 
 def pair(names,s,p):
@@ -29,12 +31,20 @@ def vector(names,h,s,p,m):
         v/cap,lead,c is not None,min(40,g)/25 if g is not None else 0.,min(20,max(movement,default=0))/8.,
         min(40,abs(bus["yawRateDegS"]))/20.,a.get("fasterTrafficApproachingFromBehind",False),
         np.clip((unit-m["center"])@m["direction"]/m["spread"][0],-3,3)]
+    if m.get("earlyOnly",np.zeros(1))[0]:
+        seen=a["observedTraffic"];own,adj=seen["current"],seen["adjacent"]
+        def speed(side):
+            v=side.get("nearestPaceMps");return np.clip(v/cap,0.,1.4) if v is not None else 0.
+        def clearance(side):
+            g=side.get("nearestClearanceM");return min(68.,max(0.,g))/50. if g is not None else 0.
+        f=np.r_[f,min(4,own["observedVehicles"])/2,min(4,adj["observedVehicles"])/2,
+                clearance(own),clearance(adj),speed(own),speed(adj)]
     return f,z
 
 
 def predict(names,h,s,p,m):
     ab=pair(names,s,p)
-    if not ab:return p
+    if not ab or (m.get("earlyOnly",np.zeros(1))[0] and "observedTraffic" not in s["feasiblePaths"][ab[1]]):return p
     x,z=vector(names,h,s,p,m);shift=float(x@m["beta"])
     if m["reduceOnly"][0]:shift=min(0.,shift)
     n,j=map(names.index,ab);v=1/(1+math.exp(-float(np.clip(z+shift,-25.,25.))));result=np.array(p,dtype="f8")
@@ -42,11 +52,11 @@ def predict(names,h,s,p,m):
     return result if int(np.argmax(result)) in (j,n) else p
 
 
-def load(path,parent):
+def load(path,parent,*,early=False):
     if not path.is_file():return None
     with safe_open(path,framework="numpy") as f:
-        if f.metadata()!={"schema":SCHEMA,"base":hashlib.sha256(parent.read_bytes()).hexdigest()}:raise ValueError("Different original D1 readout")
+        if f.metadata()!={"schema":NEW_SCHEMA if early else SCHEMA,"base":hashlib.sha256(parent.read_bytes()).hexdigest()}:raise ValueError("Different original D1 readout")
         m={k:f.get_tensor(k) for k in f.keys()}
-    if (m["beta"].shape!=(12,) or m["direction"].ndim!=1 or m["center"].shape!=m["direction"].shape or m["spread"].shape!=(1,) or m["spread"][0]<=0
+    if (early!=bool(m.get("earlyOnly",np.zeros(1))[0]) or m["beta"].shape!=((18,) if early else (12,)) or m["direction"].ndim!=1 or m["center"].shape!=m["direction"].shape or m["spread"].shape!=(1,) or m["spread"][0]<=0
         or m["reduceOnly"].shape!=(1,) or m["reduceOnly"][0] not in (0,1) or any(not np.isfinite(v).all() for v in m.values())):raise ValueError("Invalid native time preference")
     return m

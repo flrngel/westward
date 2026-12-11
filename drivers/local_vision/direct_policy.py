@@ -107,6 +107,7 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
+            self.planner.compare_visible_lanes = bool(getattr(self.model.engine.adapter,"new_lane_opportunities",False))
 
     def restore(self, state):
         self.planner.restore(state)
@@ -426,6 +427,9 @@ class SensorPolicy:
                     "until there is space for your whole vehicle beyond it."
                 )
         for name, plan in allowed.items():
+            if "laneTraffic" in plan:
+                inputs["feasiblePaths"][name]["observedTraffic"] = plan["laneTraffic"]
+                criteria[name] = "Consider the checked adjacent lane if its observed traffic has a sustained advantage. An unobserved vehicle can still be present."
             if "slowerLeadM" in plan:
                 side = plan["indicator"]
                 inputs["feasiblePaths"][name]["overtake"] = dict(
@@ -435,9 +439,10 @@ class SensorPolicy:
                     " There is a slower vehicle in your lane. Consider an offered overtake while the adjacent "
                     "lane has more room. Defer if another road user conflicts with the maneuver."
                 )
-        if self.passing_lane_horizon:
+        new_options = {name: p for name, p in allowed.items() if "laneTraffic" in p}
+        if self.passing_lane_horizon or new_options:
             from .passing_horizon import describe
-            describe(inputs, query, allowed, self.harness.route)
+            describe(inputs, query, allowed if self.passing_lane_horizon else new_options, self.harness.route)
         if "laneEndAheadM" in scene:
             side = "left" if self.planner.lane_side > 0 else "right"
             merge = "change_" + side

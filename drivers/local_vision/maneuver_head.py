@@ -40,8 +40,12 @@ class ManeuverAdapter:
             raise ValueError("Incompatible maneuver head or base revision")
         self.encode = {SCHEMA: lane_representation, LANE_SCHEMA: v5_representation,
                        LEGACY_SCHEMA: legacy_representation}[meta["schema"]]
-        from .pass_preference import FILE,load
+        from .pass_preference import FILE,NEW_FILE,load
         self.pass_preference=load(path/FILE,path/WEIGHTS)
+        self.new_lane_opportunities=(path/NEW_FILE).is_file()
+        if self.new_lane_opportunities:
+            if self.pass_preference is not None:raise ValueError("Two different pass readouts on one policy")
+            self.pass_preference=load(path/NEW_FILE,path/WEIGHTS,early=True)
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:
