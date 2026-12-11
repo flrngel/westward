@@ -487,6 +487,10 @@ class SensorPolicy:
                                   trigger=trigger, frontGapM=vision["frontGapM"], closingMps=closing,
                                   timeToContactS=vision["timeToContactS"],
                                   recent=[dict(secondsAgo=round(now-t, 2), **v) for t, v in self.recent_context])
+        from .passing_cost import observe
+        geometry = observe(inputs, allowed, self.harness.route)
+        adapter = getattr(getattr(self.model, "engine", None),"adapter",None)
+        if adapter is not None:adapter.pass_geometry=geometry
         answers, preference, scores = {}, None, {}
         if forced:
             choice = "yield"
@@ -615,6 +619,7 @@ class SensorPolicy:
         scene["forecastSeconds"] = [1, 2, 3]
         detail = dict(
             modelInput=inputs,
+            onboardPassGeometry=geometry,
             modelQuery=query if interval["modelCalled"] else {},
             modelViewSHA256=hashlib.sha256(media.tobytes()).hexdigest(),
             answers=answers,

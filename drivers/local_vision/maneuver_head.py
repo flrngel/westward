@@ -42,10 +42,17 @@ class ManeuverAdapter:
                        LEGACY_SCHEMA: legacy_representation}[meta["schema"]]
         from .pass_preference import FILE,NEW_FILE,load
         self.pass_preference=load(path/FILE,path/WEIGHTS)
+        from .passing_cost import FILE as COST,REGION_FILE,load as cost_model,load_regions
+        self.return_cost=cost_model(path/COST,path/WEIGHTS)
+        if (path/REGION_FILE).exists():
+            if self.return_cost is not None:raise ValueError("Duplicate pass-return models")
+            self.return_cost=load_regions(path/REGION_FILE,path/WEIGHTS)
+        self.pass_geometry={}
         self.new_lane_opportunities=(path/NEW_FILE).is_file()
         if self.new_lane_opportunities:
             if self.pass_preference is not None:raise ValueError("Two different pass readouts on one policy")
             self.pass_preference=load(path/NEW_FILE,path/WEIGHTS,early=True)
+        if self.return_cost is not None and self.pass_preference is not None:raise ValueError("Multiple pass models")
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:
@@ -64,6 +71,9 @@ class ManeuverAdapter:
 
     def predict(self, names, hidden, state, prior):
         p=self.base_probabilities(names,hidden,state,prior)
+        if self.return_cost is not None:
+            from .passing_cost import predict
+            return predict(names,state,p,self.pass_geometry,self.return_cost)
         if self.pass_preference is None:return p
         from .pass_preference import predict
         return predict(names,hidden,state,p,self.pass_preference)
