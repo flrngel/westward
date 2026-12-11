@@ -40,6 +40,8 @@ class ManeuverAdapter:
             raise ValueError("Incompatible maneuver head or base revision")
         self.encode = {SCHEMA: lane_representation, LANE_SCHEMA: v5_representation,
                        LEGACY_SCHEMA: legacy_representation}[meta["schema"]]
+        from .pass_preference import FILE,load
+        self.pass_preference=load(path/FILE,path/WEIGHTS)
         self.heads = {}
         self.restart = None
         if "restart.centers" in tensors:
@@ -57,6 +59,12 @@ class ManeuverAdapter:
             self.heads[tuple(names)] = centers, weights
 
     def predict(self, names, hidden, state, prior):
+        p=self.base_probabilities(names,hidden,state,prior)
+        if self.pass_preference is None:return p
+        from .pass_preference import predict
+        return predict(names,hidden,state,p,self.pass_preference)
+
+    def base_probabilities(self, names, hidden, state, prior):
         if names not in self.heads:
             return prior
         centers, weights = self.heads[names]

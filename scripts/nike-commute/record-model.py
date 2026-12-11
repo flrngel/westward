@@ -73,6 +73,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
 
     check_memory()
     import cv2
+    from drivers.local_vision.camera_runtime import camera_runtime
+    runtime = camera_runtime()
     from drivers.local_vision.front_objects import DETECTOR, DETECTOR_REVISION
     from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
     from drivers.local_vision.sensor_harness import SensorHarness
@@ -315,6 +317,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             policy=policy_name,
                             policyRevision=policy_revision,
                             decisionInputSchema=decision_input_schema,
+                            cameraRuntime=runtime,
+                            stopOnStall=not complete_episode,
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
                             roadSurfaceModel=SURFACE_MODEL,
