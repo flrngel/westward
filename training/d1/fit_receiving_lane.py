@@ -13,15 +13,30 @@ GROUPS={"train":(361003,361019,361037,361051),"validation":(363017,363029),"test
 def examples(root):
     for epoch in (409,412):
         for group,seeds in GROUPS.items():
-            for seed in seeds:
+            for original in seeds:
                 for site in ("bridge","ramp"):
+                    seed=original
                     case=root/f"round{epoch}/cases/{seed}-{site}.json"
                     q=json.loads(case.read_text())
                     if not q["at"]:
                         continue
                     img=root/f"round413/cameras-{epoch}"/case.name
+                    # The original approach fails before the exposure in Chrome.
+                    # Replace only this held-out slot, using the first reachable
+                    # repeat in the predeclared browser_validation_return order.
+                    if (epoch,group,seed,site)==(412,"validation",363017,"bridge") and not img.exists():
+                        alt=root/"round429/cases"
+                        for candidate in (353017,353039):
+                            if not (alt/f"{seed}-bridge.failed").is_file():
+                                raise ValueError("Missing proof of unavailable validation approach")
+                            seed=candidate
+                            case=alt/f"{seed}-bridge.json"
+                            if case.is_file():
+                                break
+                        q=json.loads(case.read_text())
+                        img=root/"round429/cameras"/case.name
                     photo=json.loads(img.read_text())
-                    if (q["sha"]!=photo["source"] or photo["seed"]!=seed or photo["site"]!=site
+                    if (q["seed"]!=seed or q["site"]!=site or q["sha"]!=photo["source"] or photo["seed"]!=seed or photo["site"]!=site
                             or photo["frame"]!=q["at"]["frame"] or len(photo["camera"])!=64
                             or hashlib.sha256(case.with_suffix(".tape.gz").read_bytes()).hexdigest()!=q["sha"]):
                         raise ValueError("Different camera source")
