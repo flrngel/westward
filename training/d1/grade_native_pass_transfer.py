@@ -8,9 +8,9 @@ from teacher_queue_returns import sha
 SEEDS=(367021,439031)
 
 
-def run(root,base,candidate):
-    def parents(p):return {f.name:sha(f) for f in p.glob("*.safetensors") if f.name!=FILE}
-    if parents(base)!=parents(candidate) or identity(base)==identity(candidate):raise ValueError("Expected a distinct pass head on the original D1")
+def run(root,base,candidate,head_file=FILE):
+    def parents(p):return {f.name:sha(f) for f in p.glob("*.safetensors") if f.name!=head_file}
+    if not (candidate/head_file).is_file() or parents(base)!=parents(candidate) or identity(base)==identity(candidate):raise ValueError("Expected a distinct pass head on the original D1")
     report=dict(passed=False,trials=[])
     for seed in SEEDS:
         originals={}
@@ -47,4 +47,5 @@ def run(root,base,candidate):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("root","base","candidate"):p.add_argument(k,type=Path)
+    p.add_argument("--head-file",choices=(FILE,"pass-preference.safetensors"),default=FILE)
     run(**vars(p.parse_args()))

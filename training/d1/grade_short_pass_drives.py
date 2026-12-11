@@ -9,10 +9,12 @@ def window_receipt(path):
     """A directly recorded window has no outer episode-session or worker-footprint record."""
     row=json.loads(path.with_suffix(".result.json").read_text())
     if (row["startFrame"] or row["routeStartM"] or row["branchedFrom"] or row["initialAlternative"]
-            or row["paused"] or row["stopOnStall"] or row["reason"] not in
+            or row["paused"] or row.get("stopOnStall", False) or row["reason"] not in
             ("Evaluation window complete","episode time limit","Nike entrance reached")
             or row["final"]["frame"]<=0):
         raise ValueError("Expected an uninterrupted native drive from frame zero")
+    if "stopOnStall" not in row and row["reason"]!="Evaluation window complete":
+        raise ValueError("Legacy recording did not reach the prescribed uninterrupted window")
     return row
 
 
