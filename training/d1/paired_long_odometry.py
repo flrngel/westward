@@ -22,6 +22,20 @@ from paired_policy_change import bound, digest
 from teacher_queue_returns import sha
 
 
+def pass_site(cams, seed, require_proceed=False):
+    """Select before looking at the actions or future outcomes of either arm."""
+    with gzip.open(cams / str(seed) / "camera-choices.jsonl.gz", "rt") as f:
+        for line in f:
+            row = json.loads(line)
+            paths = row["state"]["feasiblePaths"]
+            if row["frame"] < 600 or (require_proceed and "proceed" not in paths):
+                continue
+            matches = [name for name, v in paths.items() if "overtake" in v]
+            if len(matches) == 1:
+                return row["frame"], matches[0]
+    return None
+
+
 def prefix(source, cams, seed, target_frame=None):
     tape = source / f"{seed}-source.jsonl"
     card = json.loads((source / f"{seed}-browser-receipt.json").read_text())
@@ -57,7 +71,7 @@ def prefix(source, cams, seed, target_frame=None):
     return rows, marks, card["sourceTapeSHA256"]
 
 
-def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
+def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=False):
     pol = CollectionPolicy(nav, random.Random(seed))
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
@@ -95,15 +109,17 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
             raise ValueError("Different physical prefix")
     pol.model = model
     model.engine.adapter = ManeuverAdapter(ck)
-    pol.planner.compare_visible_lanes = model.engine.adapter.lanes is not None
-    pol.planner.compare_route_return = getattr(model.engine.adapter.lanes, "route_returns", False)
+    lanes = model.engine.adapter.lanes
+    pol.planner.compare_visible_lanes = lanes is not None and "entryVetoOnly" not in lanes.model and "nativeMenuOnly" not in lanes.model
+    pol.planner.compare_route_return = pol.planner.compare_visible_lanes and getattr(lanes, "route_returns", False)
+    pol.describe_passing_lanes = passing_horizon or (lanes is not None and "horizonInput" in lanes.model)
     pol.intent.active = {}
     pol.recent_context = []
     state = page.evaluate("rec.trialState()")
     initial = state["remainingM"]
     first = None
     calls = 0
-    certified = offers = taken = lanes = 0
+    certified = offers = taken = lanes = pass_calls = 0
     danger = [0] * 6
     trace = []
     elapsed = 0
@@ -118,6 +134,8 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
             cmd, _, _, r = pol.decide(rgb, bus)
             e = r["decisionInterval"]
             calls += int(e["modelCalled"])
+            passing = [k for k, v in r["modelInput"]["feasiblePaths"].items() if "overtake" in v]
+            pass_calls += int(bool(passing) and e["modelCalled"])
             lanes += int(e["maneuver"] in ("change_left", "change_right"))
             evidence = r["observation"]["vision"].get("observedQueueDeparture")
             offer = (
@@ -146,6 +164,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
                         applied=cmd,
                         action=e["maneuver"],
                         authority=e["authority"],
+                        optionalOvertakes=passing,
                         crossTrackM=r["observation"]["routeEstimate"]["crossTrackM"],
                         progressM=initial - current["remainingM"],
                         queueDeparture=evidence,
@@ -167,6 +186,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
             queueFollowOffered=offers,
             queueFollowTaken=taken,
             laneChangeTicks=lanes,
+            optionalPassCalls=pass_calls,
             progressM=initial - current["remainingM"],
             incidents=danger,
         ),
@@ -183,6 +203,7 @@ def compare(
     seconds,
     queue_examples=None,
     lane_examples=None,
+    passing_horizon=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     rep = dict(
@@ -193,8 +214,10 @@ def compare(
         passed=False,
     )
     # The calibration changes only the sensor estimator in this paired study.
-    if queue_examples and lane_examples:
+    if sum(map(bool, (queue_examples, lane_examples, passing_horizon))) > 1:
         raise ValueError("Evaluate one native change at a time")
+    if passing_horizon and digest(base) != digest(candidate):
+        raise ValueError("The isolated prompt comparison requires identical D1 weights")
     excluded = LANE_FILE if lane_examples else QUEUE_FILE if queue_examples else WEIGHTS
     if {p.name for p in base.glob("*.safetensors") if p.name != excluded} != {
         p.name for p in candidate.glob("*.safetensors") if p.name != excluded
@@ -216,6 +239,13 @@ def compare(
             pg.goto(url.rstrip("/") + "/long-wheel-trial")
             for seed in splits(True)["validation"] + splits(True)["test"]:
                 target = None
+                if passing_horizon:
+                    # The first genuinely checked, discretionary native pass is independent of
+                    # future returns and of either current model's answer to this photograph.
+                    site = pass_site(cams, seed)
+                    if site is None:
+                        raise ValueError("No eligible native overtake on this evaluation trip")
+                    target, _ = site
                 if lane_examples:
                     # First checked camera site on the independent trip; outcomes are never used for placement.
                     from checked_lane_returns import candidates
@@ -254,12 +284,12 @@ def compare(
                 cutoff = len(rows) - 1 - 50
                 for i in range(0, cutoff, 120):
                     pg.evaluate(
-                        RENDERED_REPLAY if queue_examples or lane_examples else REPLAY,
+                        RENDERED_REPLAY if queue_examples or lane_examples or passing_horizon else REPLAY,
                         [
                             [rows[k][0], rows[k][2], rows[k + 1][3]]
                             + (
                                 [rows[k][0] in marks]
-                                if queue_examples or lane_examples
+                                if queue_examples or lane_examples or passing_horizon
                                 else []
                             )
                             for k in range(i, min(i + 120, cutoff))
@@ -281,6 +311,7 @@ def compare(
                                 seed,
                                 seconds,
                                 out / f"{seed}-{name}.jsonl",
+                                passing_horizon=passing_horizon and name == "candidate",
                             )
                         )
                         gc.collect()
@@ -348,6 +379,15 @@ def compare(
             and sum(row["candidate"]["progressM"] for row in rr)
             >= 0.97 * sum(row["reference"]["progressM"] for row in rr)
         )
+    if passing_horizon:
+        rep["passed"] = (
+            len(rr) == 2
+            and all(v["frames"] == 60 * seconds and not any(v["incidents"])
+                    and v["optionalPassCalls"] > 0
+                    for row in rr for v in (row["reference"], row["candidate"]))
+            and min(row["gainM"] for row in rr) >= -20
+            and sum(row["gainM"] for row in rr) >= 20
+        )
     (out / "comparison.json").write_text(json.dumps(rep, indent=2))
 
 
@@ -358,5 +398,6 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     p.add_argument("--queue-examples", type=Path)
     p.add_argument("--lane-examples", type=Path)
+    p.add_argument("--passing-horizon", action="store_true",help="Compare factual passing-lane context at independent native overtake opportunities.")
     p.add_argument("--seconds", type=int, default=115)
     compare(**vars(p.parse_args()))
