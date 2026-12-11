@@ -225,6 +225,10 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
             return [a.id,a.kind,a.x,a.z,a.yaw,shape?.width??.55,shape?.length??.55];
           })};
         },
+        async approachPaceExample(seed, mph, seconds) {
+          const {approach}=await import('../../training/d1/physical_lanes/approach_pace.mjs');
+          return approach(s,trip,net,seed,mph,seconds);
+        },
         async createDemonstrationSearch(seed,lookahead=false) {
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
           return search(s,trip,net,seed,lookahead);
