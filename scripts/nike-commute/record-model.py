@@ -98,6 +98,10 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             source = branch or (history[0] if history else None)
             if source:
                 previous_run = json.loads(source.with_suffix(".result.json").read_text())
+                if previous_run.get("cameraRuntime", {}) != runtime and (
+                    "detector" in runtime or "detector" in (previous_run.get("cameraRuntime") or {})
+                ):
+                    raise ValueError("Cannot change the camera engine during a recording")
                 if not branch and previous_run.get("decisionInputSchema", "road") != decision_input_schema:
                     raise ValueError("Cannot change decision inputs while resuming a drive")
                 if seed is not None and seed != previous_run["seed"]:

@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import os
 from functools import lru_cache
 from importlib import metadata
 from pathlib import Path
@@ -10,6 +11,15 @@ import cv2
 
 HEADLESS = "opencv-python-headless"
 VERSION = "4.14.0.94"
+
+
+def fast_camera():
+    backend = os.environ.get("WESTWARD_CAMERA_ENGINE", "opencv")
+    if backend == "opencv":
+        return False
+    if backend != "mlx-fp32" or any(os.getenv(k) != "0" for k in ("MLX_ENABLE_TF32", "MLX_CONV_WINOGRAD")):
+        raise ValueError("Use mlx-fp32 with MLX_ENABLE_TF32=0 and MLX_CONV_WINOGRAD=0 before launch")
+    return True
 
 
 @lru_cache(maxsize=1)
@@ -40,9 +50,15 @@ def camera_runtime():
         raise RuntimeError(
             f"The installed cv2 binary is OpenCV {cv2.__version__}, inconsistent with the expected headless wheel. Use the recorder's uv script environment."
         )
-    return dict(
+    result = dict(
         distribution=HEADLESS,
         version=dist.version,
         loadedVersion=cv2.__version__,
         extensionSHA256=digest.hex(),
     )
+    if fast_camera():
+        from .mlx_detector import SOURCE
+        result.update(detector="mlx-fp32", graphSHA256=SOURCE, mlx=metadata.version("mlx"),
+                      onnx=metadata.version("onnx"), ort=metadata.version("onnxruntime"),
+                      surfaceWorkers=8, tf32=False, winograd=False)
+    return result
