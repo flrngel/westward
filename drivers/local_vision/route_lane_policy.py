@@ -60,6 +60,7 @@ def vector(n,h,s,p,k,m):
 def predict(n,h,s,p,m):
     thru,candidates=options(n,s);old=n[int(np.argmax(p))]
     if not thru or not candidates or old not in (*thru,*candidates):return p
+    if "entryVetoOnly" in m and candidates.get(old)!="entry":return p
     stay=max(thru,key=lambda t:p[n.index(t)]);best=None;cut,risk,agreement=m["policyLimits"]
     for shift in candidates:
         if old not in thru and old!=shift:continue

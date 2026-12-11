@@ -223,8 +223,8 @@ class SensorPolicy:
             lanes = self.model.engine.adapter.lanes
             self.planner.bound_recovery_lane = self.model.engine.adapter.recovery is not None
             self.describe_passing_lanes |= bool(lanes is not None and "horizonInput" in lanes.model)
-            self.planner.compare_visible_lanes = self.model.engine.adapter.lanes is not None
-            self.planner.compare_route_return = getattr(self.model.engine.adapter.lanes, "route_returns", False)
+            self.planner.compare_visible_lanes = lanes is not None and "entryVetoOnly" not in lanes.model
+            self.planner.compare_route_return = self.planner.compare_visible_lanes and getattr(lanes, "route_returns", False)
 
     def restore(self, state):
         self.planner.restore(state)
