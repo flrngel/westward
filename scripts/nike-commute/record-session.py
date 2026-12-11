@@ -219,7 +219,7 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int)
     parser.add_argument("--route-start-m", type=float)
     parser.add_argument("--episode-limit-seconds", type=int, help="Simulation deadline from departure")
-    parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon"), default="road")
+    parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon","road-checked-return"), default="road")
     parser.add_argument("--complete-episode", action="store_true")
     parser.add_argument("--worker-python", help="Use the same tested camera environment as the paired checks.")
     args = parser.parse_args()

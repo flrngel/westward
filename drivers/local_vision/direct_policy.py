@@ -84,7 +84,7 @@ def describe_open_lane(inputs, query, visible):
 
 
 class SensorPolicy:
-    def __init__(self, itinerary, *, harness=None, checkpoint=None, passing_lane_horizon=False):
+    def __init__(self, itinerary, *, harness=None, checkpoint=None, passing_lane_horizon=False, checked_upstream_return=False):
         self.passing_lane_horizon = passing_lane_horizon
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
@@ -93,6 +93,7 @@ class SensorPolicy:
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
         self.planner = TrajectoryPlanner()
+        self.planner.checked_upstream_return = checked_upstream_return
         self.road_users = RoadUserHistory()
         self.intent = DecisionInterval()
         self.clear_since = None

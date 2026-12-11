@@ -445,6 +445,9 @@ class TrajectoryPlanner:
     def __init__(self):
         self.lane_side = 0
         self.compare_visible_lanes = False
+        self.checked_upstream_return = False
+        self.staged_offers = set()
+        self.return_bar = None
         self.change_from = None
         self.slow_lead_since = None
         self.lane_change_time = -1000.0
@@ -465,6 +468,7 @@ class TrajectoryPlanner:
 
     def state(self):
         return dict(
+            **({"returnBarM": self.return_bar} if self.return_bar is not None else {}),
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
@@ -485,6 +489,7 @@ class TrajectoryPlanner:
         )
 
     def restore(self, data):
+        self.return_bar=data.get("returnBarM")
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
@@ -724,6 +729,7 @@ class TrajectoryPlanner:
             and not stop_required
         )
         self.lane_changes.clear()
+        self.staged_offers.clear()
         # The same goal (stop at the bar) applies at 50 m and 5 m. Renaming
         # the distant approach "proceed" made D1 stop at the current position.
         forward_name = "approach_stop" if stop_required and not light["clearingIntersection"] else "proceed"
@@ -782,6 +788,13 @@ class TrajectoryPlanner:
                 and (line is None or line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
                 and not (upcoming and upcoming["distanceM"] < 100)):
             window = observed_choices(lane, options, actors, speed, pitch)
+        from .staged_return import available as staged_room
+        staged = bool(self.checked_upstream_return and self.lane_side and self.change_from is None and not room_to_change
+                      and taper_line is not None and -3<taper_line<8 and not (crossing or crossing_line is not None or occluded_sides or hazard or turn_lane or self.tight_flank)
+                      and not (junction_first or crossing_first)
+                      and staged_room(speed,route_center,line,intersection,light))
+        self.staged_line=line
+        if self.change_from is None:self.return_bar=None
         # At the exit crossing of a signalized junction the receiving lane
         # can be the only paved way forward. Keep checking both tire tracks,
         # the rear gap and every swept actor for a walking-speed merge.
@@ -807,7 +820,8 @@ class TrajectoryPlanner:
             if original is not None and abs(route_center + original) < abs(route_center + bias):
                 self.lane_changes["abort_change"] = self.change_from
                 choices.append(("abort_change", min(2.4, cap), 0.0))
-        elif (room_to_change or clearing_taper) and now - self.lane_change_time >= 6 and (
+        elif (room_to_change or clearing_taper or staged) and now - self.lane_change_time >= 6 and (
+            staged or
             not stop_required or (taper_line is not None and line > 35 and not crossing)
             or (pace_limited and not crossing and line > max(40., 3*speed + speed**2/(2*SERVICE_DECEL) + 4))
         ):
@@ -845,7 +859,8 @@ class TrajectoryPlanner:
                            abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
                         continue
                 self.lane_changes[name] = side
-                choices.append((name, min(1.25, cap) if clearing_taper else merge_speed, 0.0))
+                if staged and side==0:self.staged_offers.add(name)
+                choices.append((name, min(1.25, cap) if clearing_taper or name in self.staged_offers else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         proposals = []
@@ -868,6 +883,11 @@ class TrajectoryPlanner:
             shifting_lane = change or self.change_from is not None
             approaching_taper = taper_line is not None and not change and not reverse
             path_stop = stop_line
+            staged_active = name in self.staged_offers or self.return_bar is not None
+            if staged_active and not reverse:
+                bar=(line if name in self.staged_offers else self.return_bar-route.station)-1.0
+                path_stop=bar if path_stop is None else min(bar,path_stop)
+                target=min(target,1.25,stop_speed(bar,speed))
             if approaching_taper and (path_stop is None or taper_line < path_stop):
                 path_stop = taper_line
             # If an opaque flank hides the side gap, the normal lane-follow
@@ -881,9 +901,9 @@ class TrajectoryPlanner:
                 returning = name == "abort_change"
                 entering = abs(route_center + aim) > (1.7 if returning else 1.2)
                 if entering:
-                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection)
+                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, forward_room=bool(staged_active and aim==0))
                     if reason == "protected lane boundary" and aim == 0 and offset == 0 and not returning:
-                        merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
+                        merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection, forward_room=bool(staged_active))
                         if merge_adjustment:
                             reason = None
                 target = min(target, merge_speed)
@@ -1170,6 +1190,7 @@ class TrajectoryPlanner:
                 dict(
                     name=name,
                     targetLaneSide=self.lane_changes.get(name, self.lane_side),
+                    **({"upstreamReturnBarM": round(line,2)} if name in self.staged_offers else {}),
                     indicator=indicator,
                     allowed=reason is None,
                     reason=reason,
@@ -1305,6 +1326,9 @@ class TrajectoryPlanner:
         return choice, scores
 
     def accept(self, name, now, station):
+        if name in self.staged_offers:
+            self.return_bar=station+self.staged_line
+        elif name in self.lane_changes and name!="abort_change":self.return_bar=None
         if name in self.lane_changes:
             self.change_from = None if name == "abort_change" else self.lane_side
             self.lane_side = self.lane_changes[name]
