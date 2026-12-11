@@ -77,8 +77,9 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
   const sensorContext=sensors.getContext('2d',{alpha:false});
   const before={lateral:0,speed:0};
   let samples=modelDrive?[vehicleSample(s.ego,before,0)]:[];
+  let lastSensorFrame=-1;
   function observe(){
-    expose();
+    expose();lastSensorFrame=s.frame;
     // One 640x360 front camera plus seven 320x180 views, without overlays.
     for(const [i,v] of views.entries()){
       const w=i===0?640:320,h=i===0?360:180;
@@ -146,7 +147,7 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
     return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
   if(modelDrive){
-    let lastReference, trainingCapture, trainingScout;
+    let lastReference, trainingCapture, trainingScout, trainingLabeler;
     let captureId=0;
     let auditSignals=routeSignalCrossings(s);
     function step(command,clearance=null){
@@ -228,6 +229,15 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
           return search(s,trip,net,seed,lookahead);
         },
+        async trainingSurfaceLabels() {
+          if(lastSensorFrame!==s.frame)throw Error('Photograph this pose before requesting detached labels');
+          if(!trainingLabeler){
+            const {makeSurfaceLabeler}=await import('../../training/d1/physical_lanes/visible_surface_labels.mjs');
+            trainingLabeler=makeSurfaceLabeler(g);
+          }
+          return trainingLabeler.capture();
+        },
+        closeSurfaceLabels() {trainingLabeler?.dispose();trainingLabeler=null;},
         async scoutOpportunities(job) {
           const {scout}=await import('../../training/d1/physical_lanes/opportunity_scout.mjs');
           trainingScout=scout(s,trip,net,job);return trainingScout.info;
