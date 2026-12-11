@@ -16,9 +16,14 @@ STEP="""items=>{
   all.push(p);
  }return {all,rep};
 }"""
-def run(source,out,url):
+def run(source,out,url,section=False):
     rc=json.loads(source.with_suffix(".result.json").read_text());seed=rc["seed"]
-    if seed!=11003 or rc["routeIndex"]!=2 or rc["trafficDensity"]!="moderate" or rc["startFrame"] or rc["branchedFrom"] or not rc["final"]["atGoal"]:raise ValueError("Expected a complete independent original training drive")
+    if rc["routeIndex"]!=2 or rc["trafficDensity"]!="moderate" or rc["startFrame"] or rc["branchedFrom"]:raise ValueError("Expected an independent original drive")
+    if section:
+        registered={439031:0,367021:0,481091:3900}
+        if seed not in registered or rc["routeStartM"]!=registered[seed] or rc["policyRevision"]!="99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430":
+            raise ValueError("Unregistered camera section")
+    elif seed!=11003 or rc["routeStartM"] or not rc["final"]["atGoal"]:raise ValueError("Expected a complete independent original training drive")
     out.mkdir(exist_ok=True,parents=True)
     with source.open("rb") as f:digest=hashlib.file_digest(f,"sha256").hexdigest()
     count=anchors=0
@@ -26,7 +31,7 @@ def run(source,out,url):
         b=pw.chromium.launch(channel="chrome",args=["--use-angle=metal"])
         try:
             pg=b.new_page();pg.route("**/native-body-poses",lambda r:r.fulfill(content_type="text/html",body="<canvas></canvas>"));pg.goto(url.rstrip("/")+"/native-body-poses")
-            pg.evaluate("""async seed=>{const{run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed});rec.resetTrial({seed,station:0})}""",seed)
+            pg.evaluate("""async ([seed,station])=>{const{run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed});rec.resetTrial({seed,station})}""",[seed,rc["routeStartM"]])
             with source.open()as f,gzip.open(out/f"{seed}.partial.gz","wt",compresslevel=2)as sink:
                 while lines:=list(itertools.islice(f,60)):
                     items=[]
@@ -43,4 +48,4 @@ def run(source,out,url):
     (out/f"{seed}.partial.gz").replace(out/f"{seed}.jsonl.gz")
     v=dict(seed=seed,source=digest,ticks=count,verifiedTrafficAnchors=anchors,complete=True);(out/f"{seed}.json").write_text(json.dumps(v,indent=2));print(v)
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("source",type=Path);p.add_argument("out",type=Path);p.add_argument("--url",required=True);run(**vars(p.parse_args()))
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("source",type=Path);p.add_argument("out",type=Path);p.add_argument("--url",required=True);p.add_argument("--section",action="store_true");run(**vars(p.parse_args()))
