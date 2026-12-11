@@ -255,6 +255,10 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           const {compareGap}=await import('../../training/d1/physical_lanes/prepare_gap.mjs');
           return compareGap(s,trip,net,job);
         },
+        async measureNativeOptionClock(job) {
+          const {measure}=await import('../../training/d1/physical_lanes/native_option_clock.mjs');
+          return measure(s,trip,net,job);
+        },
         async measureTeacherWait(job) {
           const {measure}=await import('../../training/d1/physical_lanes/teacher_wait.mjs');
           return measure(s,trip,net,job);
