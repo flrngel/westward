@@ -24,7 +24,7 @@ def evidence(r):
     if not a['valid'] or not t['valid']:raise ValueError('Unverified branch')
     return [a[k]-t[k] for k in ('mid','end')]
 
-def fit(rows,reg):
+def fit(rows,reg,native_share=None):
     rr=[r for r in rows if evidence(r) is not None];hh=np.stack([h/max(1e-8,np.linalg.norm(h)) for _,h,*_ in rr]).astype('f8');u=hh.mean(axis=0)
     _,_,vt=np.linalg.svd(hh-u,full_matrices=False);m=dict(center=u,basis=vt[:2].T,horizonInput=np.ones(1),nativeMenuOnly=np.ones(1))
     xf=[];base=[];ys=[];weight=[];locs=[]
@@ -36,7 +36,13 @@ def fit(rows,reg):
     for j,l in enumerate(locs):w[j]/=cnt[l]
     for sid in {l[0] for l in locs}:
         yes=np.array([l[0]==sid for l in locs]);w[yes]/=w[yes].sum()
-    w/=w.sum();y=np.asarray(ys)
+    w/=w.sum()
+    if native_share is not None:
+        native=np.array([l[1]<0 for l in locs])
+        if native.any() and (~native).any():
+            w[native]*=native_share/w[native].sum()
+            w[~native]*=(1-native_share)/w[~native].sum()
+    y=np.asarray(ys)
     def loss(beta):
         z=np.asarray(base)+x@beta;pen=reg*beta
         return float(w@(np.logaddexp(0,z)-y*z)+.5*beta@pen),x.T@(w*(expit(z)-y))+pen
@@ -54,7 +60,7 @@ def grade(rows,m):
         windows[loc[:2]].append(val)
     values=[np.mean(a,axis=0) for a in windows.values()]
     return dict(changes=changes,unsupported=unsupported,win=sum(int(min(u)>6) for u in values),
-                loss=sum(int(min(u)<-6) for u in values),gain=float(sum(.5*sum(u) for u in values)),student=held)
+                loss=sum(int(min(u)<-6) for u in values),downsideM=float(sum(max(0.,-.5*sum(u)) for u in values)),gain=float(sum(.5*sum(u) for u in values)),student=held)
 
 def run(root,timed,cams,navs,witness,source,parent,cache,forks,out,paired=None):
     data,media,stats=prepare(root,timed,cams,navs,witness,out);actual=[]
