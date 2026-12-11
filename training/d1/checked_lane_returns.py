@@ -77,14 +77,18 @@ def result(row):
     )
 
 
-def run(cams, tapes, out, seed, url, seconds=None):
+def run(cams, tapes, out, seed, url, seconds=None, *, returning=False):
     if seed not in SEEDS or not reuse_complete(
         tapes, cams, seed, seconds, True, clock="continuous-60hz-v1", inspect_lanes=True
     ):
         raise ValueError("Different or incomplete sensor archive")
     folder = out / str(seed)
     folder.mkdir(exist_ok=True, parents=True)
-    photos, jobs = candidates(cams, seed)
+    if returning:
+        from early_return_cases import return_candidates
+        photos, jobs = return_candidates(cams, seed)
+    else:
+        photos, jobs = candidates(cams, seed)
     src = tapes / f"{seed}-source.jsonl"
     rows = [
         (r["frame"], r["command"], r["bus"], r["odo"])
@@ -154,7 +158,7 @@ def run(cams, tapes, out, seed, url, seconds=None):
                     raw = {}
                     for n, side in j["choices"].items():
                         q = pg.evaluate(
-                            "j=>rec.measureGapPreparation(j)",
+                            "j=>rec.measureLaneReturn(j)" if returning else "j=>rec.measureGapPreparation(j)",
                             dict(
                                 seed=seed,
                                 frame=fr,
@@ -212,6 +216,7 @@ def run(cams, tapes, out, seed, url, seconds=None):
     rep = dict(
         seed=seed,
         partial=seconds is not None,
+        returning=returning,
         source=sha(src),
         cases=sha(path),
         selected=len(jobs),
@@ -246,4 +251,5 @@ if __name__ == "__main__":
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int)
+    p.add_argument("--returning", action="store_true")
     run(**vars(p.parse_args()))

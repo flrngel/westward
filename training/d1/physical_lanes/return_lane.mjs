@@ -1,0 +1,58 @@
+// Detached labels for early and late returns from an actually occupied parallel lane.
+import {onboardItinerary} from '../../../src/onboard-itinerary.js';
+import {vehicleProfiles} from '../../../src/vehicle-contact.js';
+import {referenceGeometry,routeSignalCrossings} from '../../../scripts/nike-commute/operator-reference.js';
+import {recorder} from './snapshot.mjs';
+import {road,trial} from './teacher_control.mjs';
+import registry from './demonstration_seeds.json' with {type:'json'};
+
+export function compareReturn(sim,trip,net,{seed,frame,station,side}){
+  if(seed===61583||!Object.values(registry).flat().includes(seed)||sim.initialSeed!==seed||
+     sim.frame!==frame||![-1,1].includes(side)||sim.ego.collisions||sim.safety.current.counts.contacts||
+     sim.disabled||sim.ego.motion!=='road')throw Error('Invalid return-lane origin');
+  const rr=road(onboardItinerary(trip.route,trip.start,net),trip.start);
+  const project=s=>rr.project(sim.ego.x,sim.ego.z,rr.index(s),-40,60);
+  const origin=project(station), span=rr.span(origin.s,side),offset=side*span[2];
+  if(span[1]-origin.s<7||Math.abs(origin.side-offset)>.8)
+    return {excluded:'Camera-inferred parallel lane differs from the physical lane'};
+  const op=recorder(sim),snap=op.snap();
+  const digest=()=>JSON.stringify([sim.frame,sim.seed,sim.ego.x,sim.ego.z,sim.ego.yaw,sim.ego.speed,sim.ego.odometer,
+    sim.safety.current.counts,sim.actors.map(a=>[a.id,a.x,a.z,a.yaw,a.speed,a.cruise])]);
+  const original=digest(),mod={vehicleProfiles,referenceGeometry,routeSignalCrossings};
+  function arm(dest){
+    let prev=origin.s,mid=null,lat3=null,earlySettled=false,unsafeRear=false;const step=sim.step,own=Object.hasOwn(sim,'step');
+    try{
+      sim.step=function(dt){
+        const val=step.call(sim,dt);if((sim.frame-frame)%12===0){
+          const p=project(prev);prev=p.s;
+          if(sim.frame-frame===180)lat3=p.side;
+          if(sim.frame-frame===3600)mid=prev-origin.s;
+          if(dest===0&&!earlySettled){
+            // Check the receiver's response room while actually entering its lane.
+            for(const car of sim.actors){
+              if(Math.abs(car.y-sim.ego.y)>3.3||Math.hypot(car.x-sim.ego.x,car.z-sim.ego.z)>45)continue;
+              const b=rr.project(car.x,car.z,p.ix,-36,75),a=b.yaw-car.yaw,f=vehicleProfiles[car.kind]??{length:1.9,width:.7};
+              const lx=.5*(Math.abs(Math.cos(a))*f.width+Math.abs(Math.sin(a))*f.length);
+              const lz=.5*(Math.abs(Math.sin(a))*f.width+Math.abs(Math.cos(a))*f.length);
+              if(Math.abs(b.side)>1.05+lx||b.s>=p.s)continue;
+              const pace=Math.max(0,(car.speed||0)*Math.cos(a)),rear=p.s-b.s-lz-2.33;
+              if(rear<2.7+.5*pace+Math.max(0,(pace**2-sim.ego.speed**2)/7.6))unsafeRear=true;
+            }
+            earlySettled=Math.abs(p.side)<.6;
+          }
+        }return val;
+      };
+      const end=trial(sim,rr,origin.s,dest,mod,120,0,true);
+      const incident=end.invalid||end.collisions||end.contacts||end.red||end.off||end.disabled;
+      const ok=Boolean(!incident&&!unsafeRear&&(end.frames===7200||sim.arrived)&&(dest!==0||earlySettled));
+      return {ok,mid:mid??(sim.arrived?prev-origin.s:null),endM:prev-origin.s,lat3,unsafeRear,end};
+    }finally{
+      if(own)sim.step=step;else delete sim.step;
+      op.restore(snap);if(digest()!==original)throw Error('Return fork changed its original traffic');
+    }
+  }
+  const arms={stay:arm(side),shift:arm(0)};
+  if(JSON.stringify(arm(0))!==JSON.stringify(arms.shift)||JSON.stringify(arm(side))!==JSON.stringify(arms.stay))
+    throw Error('Return fork depends on trial order');
+  return {seed,frame,side,start:origin.s,arms,repeated:true};
+}
