@@ -8,7 +8,8 @@ from capture_demonstration_bus import BLOCK
 from teacher_queue_returns import sha
 
 
-def run(root, out, url, seed, prefix, check, minimum_gain, queue_options=False):
+def run(root, out, url, seed, prefix, check, minimum_gain, queue_options=False, second_merge=False):
+    if queue_options and second_merge:raise ValueError("Select one instructor variant")
     if seed not in splits(True)["train"] or not 0 <= prefix < check < 1800:
         raise ValueError("Training seed and increasing clocks required")
     source = root / f"{seed}-source.jsonl"
@@ -54,7 +55,7 @@ def run(root, out, url, seed, prefix, check, minimum_gain, queue_options=False):
                         raise ValueError("Prefix did not reproduce actual teacher")
             pg.evaluate(
                 "async ([s,opts])=>{window.search=await rec.createDemonstrationSearch(s,opts)}",
-                [seed, "queueOptions" if queue_options else True],
+                [seed, "secondMerge" if second_merge else "queueOptions" if queue_options else True],
             )
             gate = None
             while True:
@@ -119,6 +120,7 @@ def run(root, out, url, seed, prefix, check, minimum_gain, queue_options=False):
                 source=sha(source),
                 prefixSeconds=prefix,
                 queueOptions=queue_options,
+                secondMerge=second_merge,
                 focused=gate,
                 search=report,
                 originalSeconds=card["actualEnd"][0] / 60,
@@ -138,4 +140,5 @@ if __name__ == "__main__":
         p.add_argument("--" + k, required=True, type=int)
     p.add_argument("--minimum-gain", type=float, default=18.0)
     p.add_argument("--queue-options",action="store_true")
+    p.add_argument("--second-merge",action="store_true")
     run(**vars(p.parse_args()))

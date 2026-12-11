@@ -4,6 +4,7 @@ import {vehicleProfiles} from '../../../src/vehicle-contact.js';
 import {referenceGeometry,routeSignalCrossings} from '../../../scripts/nike-commute/operator-reference.js';
 import {recorder} from './snapshot.mjs';
 import {road,trial} from './teacher_control.mjs';
+import {rankSecondMerge} from './teacher_second_merge.mjs';
 import {rankWithContinuation} from './teacher_lookahead.mjs';
 
 import registry from './demonstration_seeds.json' with {type:'json'};
@@ -72,7 +73,8 @@ export function search(sim,trip,net,seed,lookahead=false) {
       }
       if(!pool.length){done=true;return {done,why:'no safe continuation',reasons,cycles,seconds:winner.frame/60,station:winner.s};}
       const incumbent=lookahead?pool.reduce((a,b)=>a.score>b.score?a:b):null;
-      if(lookahead)rankWithContinuation(pool,sim,r,op,mods,safe,fingerprint,nearTurn);
+      if(lookahead==="secondMerge")rankSecondMerge(pool,sim,r,op,mods,safe,fingerprint,nearTurn);
+      else if(lookahead)rankWithContinuation(pool,sim,r,op,mods,safe,fingerprint,nearTurn);
       pool.sort((a,b)=>Number(b.arrived)-Number(a.arrived)||b.score-a.score);
       beam=[];
       if(nearTurn){for(const b of [0,-.46,.46]){
