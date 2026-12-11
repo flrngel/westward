@@ -33,14 +33,14 @@ def value(arms):
     return 0.
 
 
-def collect(photos,tapes,out,seed,url):
+def collect(photos,tapes,out,seed,url,transition=False):
     if seed not in SEEDS:raise ValueError("Independent physical splits only")
     root=photos/str(seed);dst=out/str(seed);dst.mkdir(parents=True,exist_ok=True)
     src=tapes/f"{seed}-source.jsonl";cams=root/'camera-choices.jsonl.gz';cf=dst/'cases.jsonl';receipt=dst/'receipt.json'
     card=json.loads((root/'complete.json').read_text());base=json.loads((tapes/f'{seed}-browser-receipt.json').read_text())
     if not(base["reachedGoal"] and not base["incident"] and card["source"]==base["sourceTapeSHA256"]==sha(src)):raise ValueError("Source not independently verified")
     if receipt.exists():
-        if json.loads(receipt.read_text())["cases"]!=sha(cf):raise ValueError("Modified recovery data")
+        if json.loads(receipt.read_text())["cases"]!=sha(cf) or bool(json.loads(receipt.read_text()).get('transition'))!=transition:raise ValueError("Modified recovery data")
         return
     rows=[(r['frame'],r['command'],r['bus'],r['odo']) for l in src.open() if (r:=json.loads(l))]
     allphotos=set();chosen=[];last=-1000;digest=hashlib.sha256()
@@ -73,15 +73,23 @@ def collect(photos,tapes,out,seed,url):
                 job=dict(type='teacher_wait',seed=seed,frame=fr,station=obs['routeEstimate']['stationM'],returnSeconds=90,
                     actions={n:maneuver_command(n,v,obs['vehicle'],obs['vision'],obs['routeEstimate'],sc,obs['surround']['cornerHazard']) for n,v in opts.items()},
                     wanted={n:v['targetMps'] for n,v in opts.items()},tape=[z[1] for z in rows[ix:ix+8]],odo=[z[3] for z in rows[ix+1:ix+9]])
-                arms=pg.evaluate('j=>rec.measureTeacherWait(j)',job);d=value(arms)
+                if transition:job.update(recoveryStudy=True,originalSide=original,intendedSide=desired)
+                physical=pg.evaluate('j=>rec.measureTeacherWait(j)',job)
+                if transition:
+                    if physical.get('excluded'):
+                        counts['outsideLegalPair']=counts.get('outsideLegalPair',0)+1;continue
+                    if not physical.get('repeated'):raise ValueError('Missing repeated original traffic')
+                    arms=physical['runs']
+                else:arms=physical
+                d=value(arms)
                 (dst/f'{fr}.json').write_text(json.dumps(dict(job=job,runs=arms),allow_nan=False))
                 if d is None:continue
                 i=dict(seed=seed,frame=fr,section=fr//600,state=s,query=query,menu=list(s['feasiblePaths']),image=str(Path(str(seed))/q['image']),pixels=q['pixels'])
                 sink.write(json.dumps(dict(input=i,target=dict(abortAdvantageM=d)),allow_nan=False)+'\n');counts['accepted']+=1;counts['signed']+=abs(d)>6
         finally:browser.close()
-    receipt.write_text(json.dumps(dict(seed=seed,**counts,source=sha(src),camera=sha(cams),cases=sha(cf)),indent=2));print(seed,counts,flush=True)
+    receipt.write_text(json.dumps(dict(seed=seed,transition=transition,**counts,source=sha(src),camera=sha(cams),cases=sha(cf)),indent=2));print(seed,counts,flush=True)
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for n in ('photos','tapes','out'):p.add_argument(n,type=Path)
-    p.add_argument('--seed',required=True,type=int);p.add_argument('--url',required=True);collect(**vars(p.parse_args()))
+    p.add_argument('--transition',action='store_true');p.add_argument('--seed',required=True,type=int);p.add_argument('--url',required=True);collect(**vars(p.parse_args()))
