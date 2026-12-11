@@ -35,6 +35,8 @@ def run(
     archive_scenes=False,
     pacing=False,
     odometry=None,
+    inspect_lanes=False,
+    queue_departure=None,
 ):
     if seed not in SEEDS:
         raise ValueError("Independent demonstrations only")
@@ -87,6 +89,11 @@ def run(
                 from drivers.local_vision.inertial_calibration import CalibratedGyro
 
                 p.harness.inertial_calibration = CalibratedGyro(odometry)
+            p.planner.compare_visible_lanes = inspect_lanes
+            if queue_departure:
+                from drivers.local_vision.queue_departure import QueueDeparture
+
+                p.queue_departure = QueueDeparture(queue_departure)
             p.model = PreviousControl()
             p.learned_preview = None if arch else PreviewForest(ck / FILE)
             if arch:
@@ -249,6 +256,8 @@ def run(
                 ticks=n,
                 schedule=plan["tickMaskSHA256"],
                 instrumentClock="continuous-60hz-v1",
+                inspectLanes=inspect_lanes,
+                queueDeparture=sha(queue_departure) if queue_departure else None,
                 odometry=sha(odometry) if odometry else "original",
                 cameraArchive=(
                     dict(count=arch.n, sha256=arch.digest.hexdigest()) if arch else None
@@ -269,6 +278,8 @@ if __name__ == "__main__":
     a.add_argument("--archive-scenes", action="store_true")
     a.add_argument("--odometry", type=Path)
     a.add_argument("--pacing", action="store_true")
+    a.add_argument("--inspect-lanes", action="store_true")
+    a.add_argument("--queue-departure", type=Path)
     args = a.parse_args()
     if not args.archive_scenes:
         run(**vars(args))
@@ -287,6 +298,10 @@ if __name__ == "__main__":
                 args.seconds,
                 args.pacing,
                 clock="continuous-60hz-v1",
+                inspect_lanes=args.inspect_lanes,
+                queue_departure=sha(args.queue_departure)
+                if args.queue_departure
+                else "none",
                 odometry=sha(args.odometry) if args.odometry else "original",
             ):
                 print(

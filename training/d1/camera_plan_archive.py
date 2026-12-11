@@ -78,7 +78,18 @@ class CameraArchive:
         self.labels.close()
 
 
-def reuse_complete(corpus, out, seed, seconds, pacing, *, clock=None, odometry=None):
+def reuse_complete(
+    corpus,
+    out,
+    seed,
+    seconds,
+    pacing,
+    *,
+    clock=None,
+    odometry=None,
+    inspect_lanes=None,
+    queue_departure=None,
+):
     """Accept a previously captured sensor stream only after verifying its paired labels and clock."""
     from teacher_queue_returns import sha
     from demonstration_seeds import SEEDS
@@ -104,6 +115,11 @@ def reuse_complete(corpus, out, seed, seconds, pacing, *, clock=None, odometry=N
         rows = sum(1 for l in source)
     if not (
         capture
+        and (inspect_lanes is None or card.get("inspectLanes", False) == inspect_lanes)
+        and (
+            queue_departure is None
+            or (card.get("queueDeparture") or "none") == queue_departure
+        )
         and card["model"] is None
         and card["schedule"] == ref["coverage"]["tickMaskSHA256"]
         and card["source"]
