@@ -46,8 +46,8 @@ def make(items):
     return dict(regions=np.stack([v[0] for v in items]) if items else np.empty((0,2,9)),penalties=np.array([v[1] for v in items]))
 
 
-def run(archive,bridge,parent,out,bounded=False):
-    out.mkdir(parents=True,exist_ok=True);sets=cases(archive,bridge);tr=sets["train"];items=[];recs=[]
+def run(archive,bridge,parent,out,bounded=False,route_sections=None):
+    out.mkdir(parents=True,exist_ok=True);sets=cases(archive,bridge,route_sections=route_sections);tr=sets["train"];items=[];recs=[]
     for key in itertools.product((0,1),repeat=2):
         sub=[r for r in tr if tuple(r[1][:2])==key];seeds={r[0] for r in sub}
         if len(seeds)<4:continue
@@ -68,6 +68,8 @@ def run(archive,bridge,parent,out,bounded=False):
     m=make(items);splits={k:evaluate(m,rows) for k,rows in sets.items()};v,t=splits["validation"],splits["test"]
     ok=bool(items and min(v["scoreS"],t["scoreS"])>=0 and max(v["worstHarmS"],t["worstHarmS"])<=3 and v["avoidedCost"]+t["avoidedCost"]>=1 and min(v["usefulPasses"],t["usefulPasses"])>=1 and all(z["untouchedUsefulPasses"]==z["usefulPasses"] for z in (v,t)))
     rep=dict(passed=ok,bounded=bounded,groups=recs,splits=splits,trainSeeds=sorted({r[0] for r in tr}),sourceHashes={k:sha(archive/(k+".jsonl")) for k in sets})
+    if route_sections is not None:
+        rep["sectionReceipts"]={str(p.relative_to(route_sections)):sha(p) for p in sorted(route_sections.glob("*/*/receipt.json"))}
     if ok:
         ck=out/"checkpoint";ck.mkdir(exist_ok=True);shutil.copy2(parent/WEIGHTS,ck/WEIGHTS)
         save_file(m,str(ck/REGION_FILE),metadata=dict(schema=REGION_SCHEMA,base=sha(ck/WEIGHTS)));reloaded=load_regions(ck/REGION_FILE,ck/WEIGHTS)
@@ -81,5 +83,5 @@ def run(archive,bridge,parent,out,bounded=False):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("archive","bridge","parent","out"):p.add_argument(k,type=Path)
-    p.add_argument("--bounded",action="store_true")
+    p.add_argument("--bounded",action="store_true");p.add_argument("--route-sections",type=Path)
     run(**vars(p.parse_args()))
