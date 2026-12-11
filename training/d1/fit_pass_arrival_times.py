@@ -42,7 +42,11 @@ def evaluate(rows,m):
                 gainS=sum(values),downsideS=-sum(min(0.,v) for v in values),worstS=min(values,default=0),native=native)
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None):
+class MissingActivations(Exception):
+    """The exact camera input needs a serialized native feature extraction."""
+
+
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False):
     if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
     if bool(more_left_pairs)!=bool(more_scout):raise ValueError("Missing extended traffic source")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
@@ -79,9 +83,12 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
         if 61583 in traffic or traffic & split_seeds:raise ValueError("Split leak")
         split_seeds |= traffic;pop[group]=dict(rows=len(rows),trafficSeeds=len(traffic))
         (data/(group+".jsonl")).write_text("".join(json.dumps(z,allow_nan=False)+"\n" for z in rows))
-    prepare(media,data,[previous/"data",*cache]);raw=extract(media,data);head=ManeuverAdapter(baseline)
+    reuse=prepare(media,data,[previous/"data",*cache])
+    if require_cached and any(v["matched"]!=v["rows"] for v in reuse.values()):
+        raise MissingActivations(str(reuse))
+    raw=extract(media,data);head=ManeuverAdapter(baseline)
     sets={g:assemble(rr,head) for g,rr in raw.items()};train=[r for r in sets["train"] if clock(r) is not None]
-    opts=[];history=[];seeds=sorted({r[-1][0] for r in train});rep=dict(passed=False,population=pop)
+    opts=[];history=[];seeds=sorted({r[-1][0] for r in train});rep=dict(passed=False,population=pop,verifiedFrozenInputs=reuse)
     for reg in (.03,.12,.48):
         for share in (.25,.5):
             score=0.
@@ -116,4 +123,8 @@ if __name__=="__main__":
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
     p.add_argument("--more-scout",type=Path);p.add_argument("--more-left-pairs",type=Path)
     p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
-    p.add_argument("--cache",type=Path,required=True,nargs="+");run(**vars(p.parse_args()))
+    p.add_argument("--require-cached",action="store_true",help="Refuse to load D1 when a measured input is missing from the cache.")
+    p.add_argument("--cache",type=Path,required=True,nargs="+")
+    try:run(**vars(p.parse_args()))
+    except MissingActivations as err:
+        print(err,flush=True);raise SystemExit(75)
