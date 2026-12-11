@@ -14,6 +14,7 @@ export function search(sim,trip,net,seed,lookahead=false) {
   if(!allowed.has(seed)||sim.initialSeed!==seed||
       sim.ego.collisions||sim.safety.current.counts.contacts||sim.disabled||sim.ego.motion!=='road')
     throw Error('Incomplete clean demonstration origin');
+  const queueOptions=lookahead==="queueOptions";
   const mods={vehicleProfiles,referenceGeometry,routeSignalCrossings};
   const nav=onboardItinerary(trip.route,trip.start,net),r=road(nav,trip.start),op=recorder(sim);
   const fingerprint=()=>JSON.stringify([sim.frame,sim.seed,sim.ego.x,sim.ego.z,sim.ego.yaw,sim.ego.speed,sim.ego.odometer,sim.remaining(),sim.safety.current.counts,sim.actors.map(a=>[a.id,a.x,a.z,a.yaw,a.speed])]);
@@ -40,14 +41,17 @@ export function search(sim,trip,net,seed,lookahead=false) {
         const side=Math.sign(l.side),active=Math.abs(l.side)>1.8&&r.span(s,side)[1]>s+1?side:0;
         const slots=[0,...[-1,1].filter(n=>n===active||r.span(s,n)[1]-s>Math.max(68,sim.ego.speed*9))];
         const canWait=sim.ego.speed<9&&(r.turnAhead(s)<65||referenceGeometry(sim,{trafficOnly:true}).signals.some(a=>a.onRoute&&a.stopLine[1]>5&&a.stopLine[1]<60&&Math.abs(a.stopLine[0])<8));
-        for(const n of slots)for(const mode of [...[0,1],...(active===n&&canWait?[3,2]:[]),...(nearTurn&&n===0?[4,5,6]:[])]) {
+        for(const n of slots)for(const mode of [...[0,1],...(active===n&&canWait?[3,2]:[]),...(nearTurn&&n===0?[4,5,6]:[]),...(queueOptions&&!nearTurn&&n!==active?[7,8]:[]),...(queueOptions&&!nearTurn&&n===active&&origin.speed<10?[9]:[])]) {
           let progress=s,ok=true,controls=[];
-          const schedule=mode===3?[[1,2],[horizon-1,0]]:[[horizon,mode>3?0:mode]];
+          const schedule=mode===7?[[2.4,0,active,0],[horizon-2.4,0,n,0]]:
+            mode===8?[[4,0,active,2.2],[horizon-4,0,n,0]]:
+            mode===9?[[horizon,0,n,2.2]]:mode===3?[[1,2],[horizon-1,0]]:[[horizon,mode>3?0:mode]];
           const bias=mode===4?-.46:mode===5?.46:0;
-          const turnPace=mode>3?3.2:Infinity;
-          for(const [sec,m] of schedule) {
+          const turningMode=mode>=4&&mode<=6;
+          const turnPace=turningMode?3.2:Infinity;
+          for(const [sec,m,stageSide=n,queueSpace=0] of schedule) {
             if(sim.arrived)break;
-            let q=trial(sim,r,progress,n,mods,sec,m,mode>3,controls,bias,turnPace);
+            let q=trial(sim,r,progress,stageSide,mods,sec,m,turningMode,controls,bias,turnPace,queueSpace);
             if(schedule.length===1&&mode<2&&!safe(q)&&nearTurn){
               op.restore(origin.snap);controls=[];q=trial(sim,r,progress,n,mods,sec,m,true,controls);
             }

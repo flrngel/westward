@@ -20,7 +20,7 @@ export function road(itinerary,start){
  }
  return {p,index,at,project,turnAhead:(s)=>{const a=turns.find(t=>t>s-5);return a==null?Infinity:a-s},span:(s,side)=>side?(runs[side].find(v=>v[0]-.02<=s&&s<v[1])||[s,s,3.2]):[0,Infinity,0]}
 }
-export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=false,tape=null,bias=0,turnPace=Infinity){
+export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=false,tape=null,bias=0,turnPace=Infinity,queueSpace=0){
  const {vehicleProfiles,referenceGeometry,routeSignalCrossings}=mod;
  const audit=routeSignalCrossings(sim);const e=sim.ego; const startFrame=sim.frame,originalCount=sim.safety.current.counts.contacts;let red=0,off=0,minimumRear=120,minimumFront=120,redStop=false,previouslyClear=false;
  const cap=(x,a,b)=>Math.max(a,Math.min(b,x));let center=road.project(e.x,e.z,road.index(startStation),-8,8),start=center.s,idx=center.ix,endSpan=road.span(start,side),width=endSpan[2];
@@ -66,7 +66,7 @@ export function trial(sim,road,startStation,side,mod,seconds=13,mode=0,steering=
    if(side&&k<4&&receiving&&Math.abs(a.side-center.side)>1.5&&z<=2&&z> -Math.max(7,1.1*(u-v)+6))return {invalid:'unsafe adjacent rear gap'};
   }
   minimumRear=Math.min(minimumRear,rearGap);minimumFront=Math.min(minimumFront,gap);
-  if(Number.isFinite(gap)){target=Math.min(target,Math.max(0,leader+.68*(gap-2.7-(mode===1?1.05:1.28)*leader)),Math.max(0,Math.sqrt((3.4*.55)**2+leader**2+6.8*Math.max(0,gap-2.7))-3.4*.55))}
+  if(Number.isFinite(gap)){target=Math.min(target,Math.max(0,leader+.68*(gap-2.7-queueSpace-(mode===1?1.05:1.28)*leader)),Math.max(0,Math.sqrt((3.4*.55)**2+leader**2+6.8*Math.max(0,gap-2.7))-3.4*.55))}
   let line=Infinity;const scene=referenceGeometry(sim,{trafficOnly:true});
   for(const a of scene.signals){
     if(!a.onRoute||a.aspect==='green')continue;
