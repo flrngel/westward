@@ -101,6 +101,7 @@ class SensorPolicy:
         self.recent_context = []
         self.initial_alternative = None
         self.bend_geometry = None
+        self.queue_model = None
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
         path = str(checkpoint) if checkpoint is not None and not adapter else snapshot_download(
             MODEL,
@@ -110,7 +111,10 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
-            from . import bend_geometry
+            from . import bend_geometry, queue_consensus
+            self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
+            if self.queue_model is not None:
+                self.queue_evidence = queue_consensus.Evidence()
             self.bend_geometry = bend_geometry.load(Path(checkpoint)/bend_geometry.FILE,Path(checkpoint)/WEIGHTS)
             self.planner.compare_visible_lanes = bool(getattr(self.model.engine.adapter,"new_lane_opportunities",False))
 
@@ -119,6 +123,8 @@ class SensorPolicy:
         self.road_users.restore(state.get("roadUserHistory", {}))
         self.intent.active = state.get("activeIntent", {})
         self.clear_since = state.get("clearSince")
+        if getattr(self,"queue_model",None) is not None:
+            self.queue_evidence.restore(state.get("queueEvidence", {}))
         self.recent_context = state.get("recentContext", [])
 
     def decide(self, jpeg, samples):
@@ -134,7 +140,8 @@ class SensorPolicy:
         )
         grid, crossing, edges = self.harness.ground, self.harness.crossing, self.harness.edges
         bend_model=getattr(self,"bend_geometry",None)
-        prior=self.planner.state() if bend_model is not None else None
+        queue_model=getattr(self,"queue_model",None)
+        prior=self.planner.state() if bend_model is not None or queue_model is not None else None
         scene = self.planner.plan(
             packet,
             self.harness.route,
@@ -145,6 +152,24 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
+        if queue_model is not None:
+            from .queue_consensus import checked_floor
+            approved=self.queue_evidence.observe(queue_model,self.harness.time,packet,scene)
+            original=next((i for i,p in enumerate(scene["plans"]) if p["name"]=="proceed"
+                           and not p["allowed"] and p["reason"]=="standing queue" and not p["conflict"]),None)
+            if approved and original is not None and self.planner.change_from is None and checked_floor(packet,scene):
+                cap=min(1.30,nav["curveSpeedMph"]*MPS_PER_MPH,following_speed_after_step(speed,vision["frontGapM"],0.,.2))
+                if cap>.1:
+                    trial=TrajectoryPlanner();trial.restore(prior)
+                    trial.checked_upstream_return=self.planner.checked_upstream_return
+                    trial.registered_rear_divider=self.planner.registered_rear_divider
+                    trial.compare_visible_lanes=self.planner.compare_visible_lanes
+                    source={**packet,"vision":{**vision,"closingMps":speed-1.30},
+                            "routeEstimate":{**nav,"curveSpeedMph":cap/MPS_PER_MPH}}
+                    checked=trial.plan(source,self.harness.route,grid,crossing,edges,self.harness.time,False,self.harness.vectors)
+                    forward=next((p for p in checked["plans"] if p["name"]=="proceed" and p["allowed"] and not p["conflict"]),None)
+                    if forward and not checked["rule"] and .1<forward["targetMps"]<=cap+.005:
+                        scene["plans"][original]={**forward,"queueLeadFloorMps":1.30}
         if bend_model is not None and self.planner.change_from is None and not self.queue_hold:
             from .bend_geometry import opportunity,within_lateral_bound
             entry=opportunity(bend_model,self.harness.route,packet,scene)
@@ -651,7 +676,8 @@ class SensorPolicy:
             decisionInterval=interval,
             plannerState={**self.planner.state(), "roadUserHistory": self.road_users.tracks.copy(),
                           "activeIntent": self.intent.active, "recentContext": self.recent_context,
-                          "clearSince": self.clear_since},
+                          "clearSince": self.clear_since,
+                          **({"queueEvidence": self.queue_evidence.state()} if queue_model is not None else {})},
             guard=scene["rule"] if len(allowed) == 1 else None,
             targetMph=target / MPS_PER_MPH,
         )
