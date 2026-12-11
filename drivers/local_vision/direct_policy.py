@@ -112,7 +112,8 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
-            from . import bend_geometry, queue_consensus, corridor_motion
+            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc
+            self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
             if self.queue_model is not None:
@@ -169,6 +170,7 @@ class SensorPolicy:
                 if cap>max(speed,base["targetMps"])+.10:
                     trial=TrajectoryPlanner()
                     trial.restore(prior)
+                    trial.arc_model=self.planner.arc_model
                     trial.checked_upstream_return=self.planner.checked_upstream_return
                     trial.registered_rear_divider=self.planner.registered_rear_divider
                     trial.compare_visible_lanes=self.planner.compare_visible_lanes
@@ -189,6 +191,7 @@ class SensorPolicy:
                 cap=min(1.30,nav["curveSpeedMph"]*MPS_PER_MPH,following_speed_after_step(speed,vision["frontGapM"],0.,.2))
                 if cap>.1:
                     trial=TrajectoryPlanner();trial.restore(prior)
+                    trial.arc_model=self.planner.arc_model
                     trial.checked_upstream_return=self.planner.checked_upstream_return
                     trial.registered_rear_divider=self.planner.registered_rear_divider
                     trial.compare_visible_lanes=self.planner.compare_visible_lanes
@@ -203,6 +206,7 @@ class SensorPolicy:
             entry=opportunity(bend_model,self.harness.route,packet,scene)
             if entry is not None:
                 trial=TrajectoryPlanner();trial.restore(prior)
+                trial.arc_model=self.planner.arc_model
                 trial.checked_upstream_return=self.planner.checked_upstream_return
                 trial.registered_rear_divider=self.planner.registered_rear_divider
                 trial.compare_visible_lanes=self.planner.compare_visible_lanes

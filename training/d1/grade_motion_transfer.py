@@ -2,7 +2,7 @@
 import argparse,json
 from pathlib import Path
 
-def grade(reference,candidate):
+def grade(reference,candidate,arc=False):
     receipts=[json.loads(p.with_suffix('.result.json').read_text())for p in (reference,candidate)]
     a,b=receipts
     for field in ('seed','trafficDensity','routeStartM','routeIndex','controlHz','instrumentHz','decisionInputSchema','cameraRuntime'):
@@ -19,10 +19,17 @@ def grade(reference,candidate):
                 if any(op['actualCommand'][k]!=x for k,x in q['command'].items()):raise ValueError('Intervention')
                 clean[j]&=d['authority']in ('model','guard') and op['motion']=='road' and not(op['disabled']or op['collisions']or c['contacts']or c['peopleHit']or any(t['aspect']=='red' for t in op.get('signalCrossings',[])))
             d=v['decisionInterval'];plan=v['roadScene']['plans'][1];proof=plan.get('corridorEvidence')
-            if proof and d['maneuver']=='proceed':
-                if d['authority']!='model' or not plan['allowed'] or plan['conflict']:raise ValueError("Motion without D1")
-                total+=1
-                if len(changed)<8:changed.append(dict(frame=fr,**proof,target=plan['targetMps']))
+            if arc:
+                projected=[a for a in v['roadScene']['actors'] if a.get('forecastSource')=='measured approach along bend']
+                proof=dict(actors=[a['id']for a in projected]) if projected else None
+            if proof and (arc or d['maneuver']=='proceed'):
+                if arc:
+                    total+=1
+                    if len(changed)<8:changed.append(dict(frame=fr,**proof,maneuver=d['maneuver']))
+                else:
+                    if d['authority']!='model' or not plan['allowed'] or plan['conflict']:raise ValueError("Motion without D1")
+                    total+=1
+                    if len(changed)<8:changed.append(dict(frame=fr,**proof,target=plan['targetMps']))
             if first is None:
                 if u['inputSHA256']!=v['inputSHA256'] or u['samples']!=v['samples']:raise ValueError('Source diverged before the first action')
                 if u['command']!=v['command']:
@@ -35,4 +42,4 @@ def grade(reference,candidate):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('reference','candidate','out'):p.add_argument(k,type=Path)
-    t=p.parse_args();q=grade(t.reference,t.candidate);t.out.write_text(json.dumps(q,indent=2));print(q)
+    p.add_argument('--arc',action='store_true');t=p.parse_args();q=grade(t.reference,t.candidate,t.arc);t.out.write_text(json.dumps(q,indent=2));print(q)
