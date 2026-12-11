@@ -77,14 +77,17 @@ def result(row):
     )
 
 
-def run(cams, tapes, out, seed, url, seconds=None, *, returning=False):
+def run(cams, tapes, out, seed, url, seconds=None, *, returning=False, temporal=False):
     if seed not in SEEDS or not reuse_complete(
         tapes, cams, seed, seconds, True, clock="continuous-60hz-v1", inspect_lanes=True
     ):
         raise ValueError("Different or incomplete sensor archive")
     folder = out / str(seed)
     folder.mkdir(exist_ok=True, parents=True)
-    if returning:
+    if temporal:
+        from temporal_lane_samples import candidates as timed
+        photos, jobs = timed(cams, seed, returning)
+    elif returning:
         from early_return_cases import return_candidates
         photos, jobs = return_candidates(cams, seed)
     else:
@@ -217,6 +220,7 @@ def run(cams, tapes, out, seed, url, seconds=None, *, returning=False):
         seed=seed,
         partial=seconds is not None,
         returning=returning,
+        temporal=temporal,
         source=sha(src),
         cases=sha(path),
         selected=len(jobs),
@@ -252,4 +256,5 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     p.add_argument("--seconds", type=int)
     p.add_argument("--returning", action="store_true")
+    p.add_argument("--temporal", action="store_true")
     run(**vars(p.parse_args()))
