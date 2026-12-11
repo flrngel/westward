@@ -46,7 +46,7 @@ class MissingActivations(Exception):
     """The exact camera input needs a serialized native feature extraction."""
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None,native_navigation=None,temporal_evidence=False):
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None,native_navigation=None,temporal_evidence=False,nonregression_screen=False):
     if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
     if bool(more_left_pairs)!=bool(more_scout):raise ValueError("Missing extended traffic source")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
@@ -110,7 +110,7 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
         raise MissingActivations(str(reuse))
     raw=extract(media,data);head=ManeuverAdapter(baseline)
     sets={g:assemble(rr,head) for g,rr in raw.items()};train=[r for r in sets["train"] if clock(r) is not None]
-    opts=[];history=[];seeds=sorted({r[-1][0] for r in train});rep=dict(passed=False,population=pop,verifiedFrozenInputs=reuse)
+    opts=[];history=[];seeds=sorted({r[-1][0] for r in train});rep=dict(passed=False,population=pop,verifiedFrozenInputs=reuse,screen=("nonregression before physical transfer" if nonregression_screen else "positive measured clock gain"))
     for reg in (.03,.12,.48):
         for share in (.25,.5):
             score=0.
@@ -127,6 +127,8 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
         score,reg,share,m,tr=max(opts,key=lambda v:v[:3]);rep.update(training=tr,selected=[reg,share])
         def useful(g):
             z=evaluate(sets[g],m);rep[g]=z
+            if nonregression_screen:
+                return tr["improvedSeeds"]>=2 and tr["gainS"]>=10 and z["worstS"]>=-1 and z["gainS"]>=0 and not z["unknown"]
             return z["improvedSeeds"]>=1 and z["gainS"]>=2 and z["worstS"]>=-3 and not z["unknown"]
         if useful("validation") and useful("test"):
             ck=out/"checkpoint";ck.mkdir(exist_ok=True)
@@ -145,6 +147,7 @@ if __name__=="__main__":
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
     p.add_argument("--more-scout",type=Path);p.add_argument("--more-left-pairs",type=Path)
     p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
+    p.add_argument("--nonregression-screen",action="store_true",help="Screen for regression before an independent closed-loop comparison.")
     p.add_argument("--temporal-evidence",action="store_true")
     p.add_argument("--native-navigation",type=Path,help="Replace earlier off-policy labels with freshly matched native continuations.")
     p.add_argument("--prior-clocks",type=Path)
