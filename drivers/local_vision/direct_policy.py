@@ -175,7 +175,7 @@ class SensorPolicy:
     decision_input_schema = "road-and-brake-lamps"
 
     def __init__(self, itinerary, *, harness=None, checkpoint=None, decision_input_schema="road-and-brake-lamps"):
-        if decision_input_schema not in ("road", "road-and-brake-lamps", "road-lane-horizon"):
+        if decision_input_schema not in ("road", "road-and-brake-lamps", "road-lane-horizon", "road-taper-return"):
             raise ValueError("Unknown D1 decision input schema")
         self.decision_input_schema = decision_input_schema
         self.describe_passing_lanes = decision_input_schema == "road-lane-horizon"
@@ -186,6 +186,7 @@ class SensorPolicy:
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
         self.planner = TrajectoryPlanner()
+        self.planner.observe_taper_returns = decision_input_schema == "road-taper-return"
         self.road_users = RoadUserHistory()
         self.intent = DecisionInterval()
         self.clear_since = None

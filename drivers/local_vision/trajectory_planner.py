@@ -451,6 +451,8 @@ class TrajectoryPlanner:
         self.compare_visible_lanes = False
         self.compare_route_return = False
         self.observe_taper_returns = False
+        self.short_return_offers = set()
+        self.walking_return = False
         self.bound_recovery_lane = False
         self.change_from = None
         self.slow_lead_since = None
@@ -474,6 +476,7 @@ class TrajectoryPlanner:
         return dict(
             laneSide=self.lane_side,
             changeFrom=self.change_from,
+            **({"walkingReturn": True} if self.walking_return else {}),
             clearPasses=dict(self.clear_passes),
             slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
@@ -494,6 +497,7 @@ class TrajectoryPlanner:
     def restore(self, data):
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
+        self.walking_return = bool(data.get("walkingReturn",False))
         self.clear_passes = data.get("clearPasses", {})
         self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
@@ -544,6 +548,8 @@ class TrajectoryPlanner:
         route_center = path_axes(lane, 0)[0]
         if abs(route_center + bias) < 0.55:
             self.change_from = None
+        if self.change_from is None:
+            self.walking_return = False
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
         apex_ahead = next((start - route.station for start, _, end in route.sharp_turns
                            if start - 18 <= route.station <= end + 6), None)
@@ -731,6 +737,7 @@ class TrajectoryPlanner:
             and not stop_required
         )
         self.lane_changes.clear()
+        self.short_return_offers.clear()
         # The same goal (stop at the bar) applies at 50 m and 5 m. Renaming
         # the distant approach "proceed" made D1 stop at the current position.
         forward_name = "approach_stop" if stop_required and not light["clearingIntersection"] else "proceed"
@@ -885,6 +892,8 @@ class TrajectoryPlanner:
                            abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
                         continue
                 self.lane_changes[name] = side
+                if short_return:
+                    self.short_return_offers.add(name)
                 choices.append((name, min(1.25, cap) if clearing_taper or short_return else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
@@ -921,7 +930,7 @@ class TrajectoryPlanner:
             if approaching_taper and (path_stop is None or taper_line < path_stop):
                 path_stop = taper_line
             recovery_pocket = None
-            if self.bound_recovery_lane and name == "abort_change":
+            if (self.bound_recovery_lane or self.walking_return) and name == "abort_change":
                 from .merge_recovery import recovery_limit
                 recovery_pocket = recovery_limit(route, self.lane_changes[name], nav["limitMph"])
                 if recovery_pocket is not None:
@@ -938,13 +947,13 @@ class TrajectoryPlanner:
                 returning = name == "abort_change"
                 entering = abs(route_center + aim) > (1.7 if returning else 1.2)
                 if entering:
-                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, stopped_return=bool(short_return and aim == 0),
-                                          check_forward_gap=return_window is not None and change and aim == 0)
+                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, stopped_return=bool((short_return or self.walking_return) and aim == 0),
+                                          check_forward_gap=bool(aim == 0 and ((return_window is not None and change) or short_return or self.walking_return)))
                     if reason == "protected lane boundary" and aim == 0 and offset == 0 and not returning:
                         merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection)
                         if merge_adjustment:
                             reason = None
-                target = min(target, merge_speed)
+                target = min(target, merge_speed, 1.25 if self.walking_return else math.inf)
                 if stop_line is not None or returning:
                     target = min(target, safe)
             elif name not in ("yield", "queue_follow") and not reverse:
@@ -1393,6 +1402,7 @@ class TrajectoryPlanner:
 
     def accept(self, name, now, station):
         if name in self.lane_changes:
+            self.walking_return = name in self.short_return_offers
             self.change_from = None if name == "abort_change" else self.lane_side
             self.lane_side = self.lane_changes[name]
             self.lane_change_time = now
