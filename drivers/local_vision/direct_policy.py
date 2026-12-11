@@ -102,6 +102,7 @@ class SensorPolicy:
         self.initial_alternative = None
         self.bend_geometry = None
         self.queue_model = None
+        self.corridor_model = None
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
         path = str(checkpoint) if checkpoint is not None and not adapter else snapshot_download(
             MODEL,
@@ -111,7 +112,8 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
-            from . import bend_geometry, queue_consensus
+            from . import bend_geometry, queue_consensus, corridor_motion
+            self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
             if self.queue_model is not None:
                 self.queue_evidence = queue_consensus.Evidence()
@@ -141,7 +143,8 @@ class SensorPolicy:
         grid, crossing, edges = self.harness.ground, self.harness.crossing, self.harness.edges
         bend_model=getattr(self,"bend_geometry",None)
         queue_model=getattr(self,"queue_model",None)
-        prior=self.planner.state() if bend_model is not None or queue_model is not None else None
+        corridor_model=getattr(self,"corridor_model",None)
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model)) else None
         scene = self.planner.plan(
             packet,
             self.harness.route,
@@ -152,6 +155,31 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
+        if corridor_model is not None and self.planner.change_from is None and not self.queue_hold:
+            from .corridor_motion import eligible,features,score
+            evidence=features(packet,scene) if eligible(packet,scene) else None
+            confidence=score(corridor_model,evidence) if evidence is not None else 0.
+            if confidence>=corridor_model["parameters"][2]:
+                # Replan the same steering arc with the calibrated range. Retain every
+                # body, the original raw camera packet and a stationary braking bound.
+                gap=vision["frontGapM"]
+                reserve=following_speed_after_step(speed,gap,0.,.2)
+                cap=min(nav["curveSpeedMph"]*MPS_PER_MPH,reserve)
+                base=scene["plans"][1]
+                if cap>max(speed,base["targetMps"])+.10:
+                    trial=TrajectoryPlanner()
+                    trial.restore(prior)
+                    trial.checked_upstream_return=self.planner.checked_upstream_return
+                    trial.registered_rear_divider=self.planner.registered_rear_divider
+                    trial.compare_visible_lanes=self.planner.compare_visible_lanes
+                    adjusted={**packet,"vision":{**vision,"frontGapM":gap+1.5},
+                              "routeEstimate":{**nav,"curveSpeedMph":cap/MPS_PER_MPH}}
+                    checked=trial.plan(adjusted,self.harness.route,grid,crossing,edges,self.harness.time,False,self.harness.vectors)
+                    path=checked["plans"][1]
+                    if (path["name"]=="proceed" and path["allowed"] and not path["conflict"] and not checked["rule"]
+                            and path["path"]==base["path"] and base["targetMps"]+.10<path["targetMps"]<=cap+.005):
+                        scene["plans"][1]={**path,"corridorEvidence":dict(originalGapM=gap,addedM=1.5,
+                            probability=confidence,stationaryMaximumMps=reserve,originalTargetMps=base["targetMps"])}
         if queue_model is not None:
             from .queue_consensus import checked_floor
             approved=self.queue_evidence.observe(queue_model,self.harness.time,packet,scene)
@@ -610,6 +638,9 @@ class SensorPolicy:
                 and gap > 2.7 + .65 * speed + speed**2 / (2*4.5)):
             onset = min(-.85, vehicle["longitudinalAccelMps2"] - 1.1)
             acceleration = max(acceleration, onset)
+        if "corridorEvidence" in plan:
+            bound=plan["corridorEvidence"]["stationaryMaximumMps"]
+            acceleration=min(acceleration,(bound-speed)/.2)
         if wanted == "D" and speed > 0 and line is not None:
             # Tracking a falling speed target with proportional feedback leaves
             # a speed error throughout braking. Apply the deceleration needed to
