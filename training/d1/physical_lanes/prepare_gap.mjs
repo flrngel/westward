@@ -32,6 +32,11 @@ export function compareGap(sim,trip,net,job){
       return {ok:check(end,120-first)&&(!shift||end.settled),mid,endM:prev-origin.s,phase,end};
     }finally{if(own)sim.step=originalStep;else delete sim.step;restore();}
   }
+  if(job.study==='checkedLane'){
+    const order=['stay','shift'],arms=Object.fromEntries(order.map(n=>[n,run(n)]));
+    for(const n of order.toReversed())if(JSON.stringify(run(n))!==JSON.stringify(arms[n]))throw Error('Non-reproducible lane comparison');
+    return {seed,frame,side,start:origin.s,arms,repeated:true};
+  }
   const arms=Object.fromEntries(names.map(n=>[n,run(n)]));
   const cand=arms.easeShift,controls=names.filter(n=>n!=='easeShift'&&arms[n].ok);
   const wins=cand.ok&&controls.includes('stay')&&controls.includes('easeStay')&&controls.every(n=>cand.mid-arms[n].mid>=10&&cand.endM-arms[n].endM>=20);

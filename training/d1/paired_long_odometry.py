@@ -16,10 +16,10 @@ from collect_recorded_maneuvers import PreviousControl, synchronize, equal_bus
 from demonstration_seeds import splits
 from drivers.local_vision.direct_policy import SensorPolicy
 from drivers.local_vision.maneuver_head import ManeuverAdapter
+from drivers.local_vision.lane_decisions import FILE as LANE_FILE
 from drivers.local_vision.inertial_calibration import CalibratedGyro, WEIGHTS
 from paired_policy_change import bound, digest
 from teacher_queue_returns import sha
-
 
 
 def prefix(source, cams, seed, target_frame=None):
@@ -61,6 +61,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
     pol = CollectionPolicy(nav, random.Random(seed))
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
+    pol.planner.compare_visible_lanes = (ck / LANE_FILE).is_file()
     if (ck / QUEUE_FILE).is_file():
         pol.queue_departure = QueueDeparture(ck / QUEUE_FILE)
     h = pol.harness
@@ -97,7 +98,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
     initial = state["remainingM"]
     first = None
     calls = 0
-    certified = offers = taken = 0
+    certified = offers = taken = lanes = 0
     danger = [0] * 6
     trace = []
     elapsed = 0
@@ -112,6 +113,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
             cmd, _, _, r = pol.decide(rgb, bus)
             e = r["decisionInterval"]
             calls += int(e["modelCalled"])
+            lanes += int(e["maneuver"] in ("change_left", "change_right"))
             evidence = r["observation"]["vision"].get("observedQueueDeparture")
             offer = (
                 r["modelInput"]["feasiblePaths"]
@@ -159,13 +161,24 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
             queueCertified=certified,
             queueFollowOffered=offers,
             queueFollowTaken=taken,
+            laneChangeTicks=lanes,
             progressM=initial - current["remainingM"],
             incidents=danger,
         ),
     )
 
 
-def compare(source, cams, base, candidate, out, url, seconds, queue_examples=None):
+def compare(
+    source,
+    cams,
+    base,
+    candidate,
+    out,
+    url,
+    seconds,
+    queue_examples=None,
+    lane_examples=None,
+):
     out.mkdir(exist_ok=True, parents=True)
     rep = dict(
         reference=digest(base),
@@ -175,7 +188,9 @@ def compare(source, cams, base, candidate, out, url, seconds, queue_examples=Non
         passed=False,
     )
     # The calibration changes only the sensor estimator in this paired study.
-    excluded = QUEUE_FILE if queue_examples else WEIGHTS
+    if queue_examples and lane_examples:
+        raise ValueError("Evaluate one native change at a time")
+    excluded = LANE_FILE if lane_examples else QUEUE_FILE if queue_examples else WEIGHTS
     if {p.name for p in base.glob("*.safetensors") if p.name != excluded} != {
         p.name for p in candidate.glob("*.safetensors") if p.name != excluded
     } or any(
@@ -196,6 +211,12 @@ def compare(source, cams, base, candidate, out, url, seconds, queue_examples=Non
             pg.goto(url.rstrip("/") + "/long-wheel-trial")
             for seed in splits(True)["validation"] + splits(True)["test"]:
                 target = None
+                if lane_examples:
+                    # First checked camera site on the independent trip; outcomes are never used for placement.
+                    from checked_lane_returns import candidates
+
+                    _, sites = candidates(lane_examples, seed)
+                    target = next(j["frame"] for j in sites if j["frame"] >= 720)
                 if queue_examples:
                     # Register at the first camera-only certificate, without selecting by physical outcome.
                     with np.load(
@@ -228,10 +249,14 @@ def compare(source, cams, base, candidate, out, url, seconds, queue_examples=Non
                 cutoff = len(rows) - 1 - 50
                 for i in range(0, cutoff, 120):
                     pg.evaluate(
-                        RENDERED_REPLAY if queue_examples else REPLAY,
+                        RENDERED_REPLAY if queue_examples or lane_examples else REPLAY,
                         [
                             [rows[k][0], rows[k][2], rows[k + 1][3]]
-                            + ([rows[k][0] in marks] if queue_examples else [])
+                            + (
+                                [rows[k][0] in marks]
+                                if queue_examples or lane_examples
+                                else []
+                            )
                             for k in range(i, min(i + 120, cutoff))
                         ],
                     )
@@ -293,6 +318,18 @@ def compare(source, cams, base, candidate, out, url, seconds, queue_examples=Non
         and any(z["changedAfterFrames"] is not None for z in rr)
         and sum(z["gainM"] for z in rr) >= 8
     )
+    if lane_examples:
+        rep["passed"] = (
+            len(rr) == 2
+            and all(
+                a["frames"] == 60 * seconds and not any(a["incidents"])
+                for q in rr
+                for a in (q["candidate"], q["reference"])
+            )
+            and any(q["changedAfterFrames"] is not None for q in rr)
+            and sum(q["candidate"]["laneChangeTicks"] for q in rr) > 0
+            and sum(q["gainM"] for q in rr) >= 0
+        )
     if queue_examples:
         rep["passed"] = (
             len(rr) == 2
@@ -315,5 +352,6 @@ if __name__ == "__main__":
         p.add_argument(k, type=Path)
     p.add_argument("--url", required=True)
     p.add_argument("--queue-examples", type=Path)
+    p.add_argument("--lane-examples", type=Path)
     p.add_argument("--seconds", type=int, default=115)
     compare(**vars(p.parse_args()))
