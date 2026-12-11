@@ -247,6 +247,11 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           trainingScout=scout(s,trip,net,job);return trainingScout.info;
         },
         verifyOpportunity(frame) {return trainingScout.verify(frame);},
+        async placeValidationReturn(seed) {
+          if(![363017,353017,353039].includes(seed)||routeStartM!==207)throw Error('Expected a validation placement');
+          const {placement}=await import('../../training/d1/physical_lanes/approach_source.mjs');
+          return placement(s,trip,net,seed,true);
+        },
         async measureLaneReturn(job) {
           const {compareReturn}=await import('../../training/d1/physical_lanes/return_lane.mjs');
           return compareReturn(s,trip,net,job);
