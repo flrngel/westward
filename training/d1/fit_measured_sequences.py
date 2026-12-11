@@ -29,6 +29,8 @@ def grade(rs, m):
         if i == j:
             continue
         c["changed"] += 1
+        if j in t.get("unsafeReleaseNames", ()):
+            c["newUnsafeReleases"] += 1
         d = {(a, b): v for a, b, v in t["pairs"]}
         if (j, i) in d:
             c["wins"] += 1
@@ -59,11 +61,13 @@ def good(q):
     return (
         q.get("wins", 0) > q.get("losses", 0)
         and q.get("weightedGain", 0) > 0.75
-        and not (q.get("newFalseStarts") or q.get("newHolds"))
+        and not (
+            q.get("newFalseStarts") or q.get("newHolds") or q.get("newUnsafeReleases")
+        )
     )
 
 
-def run(archive, data, parent, out):
+def run(archive, data, parent, out, long_returns=False):
     out.mkdir(parents=True, exist_ok=True)
     groups = extract(archive, data)
     base = ManeuverAdapter(parent)
@@ -73,13 +77,33 @@ def run(archive, data, parent, out):
             if (
                 loc[0] not in splits(True)[k]
                 or not eligible(n)
-                or t["ticks"] != 7
+                or not (
+                    (
+                        t.get("returnSeconds") == 180
+                        and t.get("commitmentTicks") == [2, 8]
+                    )
+                    if long_returns
+                    else t.get("ticks") == 7
+                )
                 or not t["pairs"]
             ):
                 raise ValueError("Wrong split or motion target")
             use.append((n, h, s, base.predict(n, h, s, p), t, loc, p))
         groups[k] = use
     rr = groups["train"]
+    if long_returns:
+        kinds = Counter(a == "yield" for row in rr for a, _, _ in row[4]["pairs"])
+        if len(kinds) < 2:
+            (out / "report.json").write_text(
+                json.dumps(
+                    dict(
+                        passed=False,
+                        reason="The matched training returns do not distinguish both safer holds and faster releases",
+                        signedTraining=dict(kinds),
+                    )
+                )
+            )
+            return
     if len(set(r[5][0] for r in rr)) != 4:
         raise ValueError("Missing a training commute")
     hs = np.stack([h / max(1e-9, np.linalg.norm(h)) for _, h, *_ in rr]).astype("f8")
@@ -116,6 +140,9 @@ def run(archive, data, parent, out):
     rep = dict(
         cases={k: len(v) for k, v in groups.items()},
         trainingPairs=len(xx),
+        objective="paired-180-second-returns"
+        if long_returns
+        else "sustained-actuator-imitation",
         passed=False,
         validation=[],
     )
@@ -177,7 +204,9 @@ def run(archive, data, parent, out):
             a,
             str(ck / FILE),
             metadata=dict(
-                scheme="actual-actuator-sequence-v1", parent=sha(parent / WEIGHTS)
+                scheme="actual-actuator-sequence-v1",
+                objective=rep["objective"],
+                parent=sha(parent / WEIGHTS),
             ),
         )
         loaded = ManeuverAdapter(ck)
@@ -205,4 +234,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for k in ("archive", "data", "parent", "out"):
         p.add_argument(k, type=Path)
+    p.add_argument("--long-returns", action="store_true")
     run(**vars(p.parse_args()))

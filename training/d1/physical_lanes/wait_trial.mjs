@@ -4,6 +4,8 @@ import {laneTrial} from './return_trial.mjs';
 // actors and wheel state. The same feedback controller drives the continuation.
 export function waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same,occupiedLane=0){
   const {routeSignalCrossings}=mod34;
+  const horizon=job.returnSeconds ?? 90;
+  if(![90,180].includes(horizon))throw Error('Unsupported physical return horizon');
   function roll(name,ticks){
       const car=sim.ego,start=sim.frame,events=[],aud=routeSignalCrossings(sim),contact=sim.safety.current.counts.contacts;
       const loc=rr.project(car.x,car.z,rr.index(job.station),-24,42);let here=loc,off=0;
@@ -35,7 +37,7 @@ export function waitTrials(sim,rr,job,mod34,vehicleSample,fork,base,fp,same,occu
       let onward;const fn=sim.step,own=Object.hasOwn(sim,'step');
       try{
         sim.step=function(dt){const value=fn.call(sim,dt);if((sim.frame-start)%12===0)measure();return value};
-        onward=laneTrial(sim,rr,here.s,occupiedLane,mod34,90-.2*ticks);
+        onward=laneTrial(sim,rr,here.s,occupiedLane,mod34,horizon-.2*ticks);
       }finally{if(own)sim.step=fn;else delete sim.step}
       return {bad,after:onward,frames:sim.frame-start,firstMark,milestones:marks,progressM:here.s-loc.s,at:bySecond,arrived:sim.arrived};
     }
