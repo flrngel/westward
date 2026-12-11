@@ -11,12 +11,8 @@ from collect_recorded_maneuvers import equal_bus
 from demonstration_seeds import SEEDS, splits
 from drivers.local_vision.direct_policy import maneuver_command
 from drivers.local_vision.sequence_preference import eligible
-from paired_long_odometry import REPLAY
+from camera_tape_replay import RENDERED_REPLAY
 
-RENDERED_REPLAY = REPLAY.replace("[fr,c,odo]", "[fr,c,odo,photo]").replace(
-    "rec.takeTrainingInstruments();",
-    "if(photo){rec.observe();}else{rec.takeTrainingInstruments();}",
-)
 from teacher_queue_returns import sha
 from measured_action_sequences import merge
 

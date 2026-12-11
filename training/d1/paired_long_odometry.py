@@ -4,7 +4,7 @@ import argparse, gc, gzip, hashlib, json, random
 from pathlib import Path
 import numpy as np
 from playwright.sync_api import sync_playwright
-from long_queue_targets import RENDERED_REPLAY
+from camera_tape_replay import REPLAY, RENDERED_REPLAY
 from drivers.local_vision.queue_departure import (
     FILE as QUEUE_FILE,
     QueueDeparture,
@@ -20,9 +20,6 @@ from drivers.local_vision.inertial_calibration import CalibratedGyro, WEIGHTS
 from paired_policy_change import bound, digest
 from teacher_queue_returns import sha
 
-REPLAY = """items=>{for(const [fr,c,odo] of items){rec.takeTrainingInstruments();const {info:i}=rec.trialStep(c);
-if(i.frame!==fr+12||Math.abs(i.odometerM-odo)>1e-6||i.collisions||i.contacts.contacts||i.disabled||
-i.motion!=='road'||i.signalCrossings.some(x=>x.aspect==='red'))throw Error('Native prefix did not match the clean tape');}}"""
 
 
 def prefix(source, cams, seed, target_frame=None):
