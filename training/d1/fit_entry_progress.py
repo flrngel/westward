@@ -13,7 +13,7 @@ from drivers.local_vision.maneuver_features import WEIGHTS
 from drivers.local_vision.maneuver_head import ManeuverAdapter
 from fit_lane_decisions import assemble
 from fit_passing_horizon import prepare
-from native_entry_examples import measured
+from native_entry_examples import measured, independent_pairs
 from reuse_answer_slots import prepare as reuse
 from teacher_queue_returns import sha
 
@@ -56,7 +56,7 @@ def grade(rows,m):
     return dict(changes=changes,unsupported=unsupported,win=sum(int(min(u)>6) for u in values),
                 loss=sum(int(min(u)<-6) for u in values),gain=float(sum(.5*sum(u) for u in values)),student=held)
 
-def run(root,timed,cams,navs,witness,source,parent,cache,forks,out):
+def run(root,timed,cams,navs,witness,source,parent,cache,forks,out,paired=None):
     data,media,stats=prepare(root,timed,cams,navs,witness,out);actual=[]
     with (data/'train.jsonl').open('a') as w:
         for folder in forks:
@@ -64,8 +64,18 @@ def run(root,timed,cams,navs,witness,source,parent,cache,forks,out):
             row,s=measured(source,folder,navs/f'{seed}-itinerary.json',parent,media/'native')
             if any(v['frame']==s['frame'] and v['seed']==s['seed'] for v in actual):raise ValueError('Duplicate native comparison')
             actual.append(s);w.write(json.dumps(row,allow_nan=False)+'\n')
+        if paired:
+            other = list(independent_pairs(paired, parent, media))
+            if not other:
+                rep=dict(passed=False,reason="No independently reproduced safe native entry pairs",native=actual)
+                (out/"report.json").write_text(json.dumps(rep,indent=2));return
+            for row,s in other:
+                if any((v["seed"],v["frame"])==(s["seed"],s["frame"]) for v in actual):
+                    raise ValueError("Duplicate native entry site")
+                actual.append(s);w.write(json.dumps(row,allow_nan=False)+"\n")
     rep=dict(passed=False,population=stats,native=actual)
-    target={s['frame']:s['passChoice'] if min(s['relativeProgressM'])>6 else 'proceed' for s in actual}
+    target={(s['seed'],s['frame']):s['passChoice'] if min(s['relativeProgressM'])>6 else 'proceed' for s in actual
+            if min(s['relativeProgressM'])>6 or max(s['relativeProgressM']) < -6}
     reuse(media,data,cache);raw=extract(media,data);base=ManeuverAdapter(parent);rows={g:assemble(rs,base) for g,rs in raw.items()}
     cv=[]
     for reg in (.05,.2,.8):
@@ -75,7 +85,7 @@ def run(root,timed,cams,navs,witness,source,parent,cache,forks,out):
         cv.append((sum(q['loss'] for q in rr),-sum(q['gain'] for q in rr),-reg,reg))
     reg=min(cv)[-1];m=fit(rows['train'],reg);tr=grade(rows['train'],m);v=grade(rows['validation'],m)
     rep.update(trainingCV=cv,regularization=reg,training=tr,validation=v)
-    ok=all(target[f]==k for seed,f,k in tr['student']) and len(tr['student'])==len(actual) and v['unsupported']==0 and v['loss']==0 and v['win']>0
+    ok=all(target.get((seed,f),k)==k for seed,f,k in tr['student']) and len(tr['student'])==len(actual) and v['unsupported']==0 and v['loss']==0 and v['win']>0
     if ok:
         te=grade(rows['test'],m);rep['independent']=te;ok=te['unsupported']==0 and te['loss']==0 and te['gain']>=0
     if ok:
@@ -93,4 +103,4 @@ def run(root,timed,cams,navs,witness,source,parent,cache,forks,out):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('root','timed','cams','navs','witness','source','parent','out'):p.add_argument(k,type=Path)
-    p.add_argument('--cache',type=Path,nargs='+',required=True);p.add_argument('--forks',type=Path,nargs='+',required=True);run(**vars(p.parse_args()))
+    p.add_argument('--paired',type=Path);p.add_argument('--cache',type=Path,nargs='+',required=True);p.add_argument('--forks',type=Path,nargs='+',required=True);run(**vars(p.parse_args()))

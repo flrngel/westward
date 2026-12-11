@@ -45,3 +45,34 @@ def measured(source,fork,nav,parent,photos):
     win=arms[name];stay=arms['proceed'];diff=[win[k]-stay[k] for k in ('mid','end')]
     item=dict(seed=seed,section=-fr-1,frame=fr,state=s,query=q,menu=list(s['feasiblePaths']),image='native/'+p.name,pixels=ref['modelViewSHA256'])
     return dict(input=item,target=dict(arms={name:dict(shift=win,keep=stay,delta=diff[1],earlierSignedM=diff[0])})),dict(seed=seed,frame=fr,passChoice=name,relativeProgressM=diff,sourceModelCalls=[stay['modelCalls'],win['modelCalls']],passingLane=s['feasiblePaths'][name]['passingLane'])
+
+
+def independent_pairs(root,parent,media):
+    from PIL import Image
+    import hashlib
+    from teacher_queue_returns import sha
+    link=media/"native-pairs"
+    if not link.exists():
+        link.symlink_to(root.resolve(),target_is_directory=True)
+    if link.resolve()!=root.resolve():
+        raise ValueError("Different native-pair photographs")
+    for seed in splits(True)["train"]:
+        folder=root/str(seed);r=json.loads((folder/"receipt.json").read_text())
+        if r["seed"]!=seed or r["revision"]!=identity(parent):
+            raise ValueError("Different paired driver or traffic")
+        if not r["valid"]:
+            continue
+        case=folder/"example.json";q=json.loads(case.read_text());i=q["input"];fr,side=r["site"]
+        if (sha(case)!=r["example"] or i["frame"]!=fr or i["seed"]!=seed or i["section"]!=-fr-1
+                or i["image"]!=f"{seed}/image.png" or set(q["target"]["arms"])!={side}):
+            raise ValueError("Different supervised native episode")
+        with Image.open(root/i["image"]) as im:
+            if hashlib.sha256(im.convert("RGB").tobytes()).hexdigest()!=i["pixels"]:
+                raise ValueError("Different native input image")
+        b=q["target"]["arms"][side];d=[b["shift"][k]-b["keep"][k] for k in ("mid","end")]
+        if (d!=r["pairedGainM"] or b["keep"]!=r["outcomes"]["proceed"] or b["shift"]!=r["outcomes"][side]
+                or any(not v["valid"] or v["incident"] or v["elapsedS"]!=120 or v["calls"]<2 for v in r["outcomes"].values())
+                or {sha(folder/(a+".jsonl")) for a in ("reference","alternative")}!={v["log"] for v in r["outcomes"].values()}):
+            raise ValueError("Unverified physical return or D1 continuation")
+        i["image"]="native-pairs/"+i["image"]
+        yield q,dict(seed=seed,frame=fr,passChoice=side,relativeProgressM=d,placement="independent demonstration prefix")

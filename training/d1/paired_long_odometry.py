@@ -71,7 +71,12 @@ def prefix(source, cams, seed, target_frame=None):
     return rows, marks, card["sourceTapeSHA256"]
 
 
-def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=False):
+class NoPassingChoice(Exception):
+    """The live reconstruction no longer offers the registered comparison."""
+
+
+def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=False,
+        first_pass=None, initial_alternative=None, photograph=None):
     pol = CollectionPolicy(nav, random.Random(seed))
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
@@ -115,6 +120,14 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
     pol.describe_passing_lanes = passing_horizon or (lanes is not None and "horizonInput" in lanes.model)
     pol.intent.active = {}
     pol.recent_context = []
+    capture = {}
+    if first_pass:
+        def remember(state, query, scene, packet, grid, changing, image):
+            if first_pass not in state["feasiblePaths"] or "proceed" not in state["feasiblePaths"] or changing:
+                raise NoPassingChoice("The current camera does not certify both starting choices")
+            capture["image"] = image
+        pol.observe_planning_input = remember
+        pol.initial_alternative = initial_alternative
     state = page.evaluate("rec.trialState()")
     initial = state["remainingM"]
     first = None
@@ -123,6 +136,8 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
     danger = [0] * 6
     trace = []
     elapsed = 0
+    first_sequence = None
+    midpoint = None
     with log.open("w") as dest:
         for k in range(seconds * 5):
             if k % 20 == 0:
@@ -133,6 +148,21 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
                 first = dict(frame=rows[-1][0], pixels=camera, bus=bus)
             cmd, _, _, r = pol.decide(rgb, bus)
             e = r["decisionInterval"]
+            if first_pass and k == 0:
+                del pol.observe_planning_input
+                im = capture.pop("image")
+                if not e["modelCalled"] or e["maneuver"] not in ("proceed", first_pass):
+                    raise NoPassingChoice("Native D1 made a different initial decision")
+                if not r["modelInput"]["feasiblePaths"][first_pass].get("passingLane"):
+                    raise NoPassingChoice("No camera and navigation pass-horizon description")
+                if hashlib.sha256(im.convert("RGB").tobytes()).hexdigest() != r["modelViewSHA256"]:
+                    raise ValueError("Mismatched native photograph")
+                if photograph is not None:
+                    im.save(photograph)
+                first.update(pixelsModel=r["modelViewSHA256"], modelInput=r["modelInput"], query=r["modelQuery"])
+                first_sequence = e["sequence"]
+            if first_pass and (e["authority"] == "experiment") != (bool(initial_alternative) and e["sequence"] == first_sequence):
+                raise ValueError("An experimental action persisted outside its registered first intent")
             calls += int(e["modelCalled"])
             passing = [k for k, v in r["modelInput"]["feasiblePaths"].items() if "overtake" in v]
             pass_calls += int(bool(passing) and e["modelCalled"])
@@ -152,6 +182,8 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
                 raise ValueError("Invalid mandatory choice")
             current = drive(page, cmd)
             elapsed += 12
+            if elapsed == 30 * seconds:
+                midpoint = initial - current["remainingM"]
             if current["frame"] != rows[-1][0] + elapsed:
                 raise ValueError("Skipped native wheel packets")
             danger = list(map(max, danger, current["incidents"]))
@@ -187,6 +219,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
             queueFollowTaken=taken,
             laneChangeTicks=lanes,
             optionalPassCalls=pass_calls,
+            midpointM=midpoint,
             progressM=initial - current["remainingM"],
             incidents=danger,
         ),
