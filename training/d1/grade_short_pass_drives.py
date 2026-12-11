@@ -1,8 +1,19 @@
 """Compare two native D1 policies on the same independent full-physics initial commutes."""
 import argparse,hashlib,json
 from pathlib import Path
-from compare_commute import audit,receipt
+from compare_commute import audit
 from collect_opportunity_windows import SHORT
+
+
+def window_receipt(path):
+    """A directly recorded window has no outer episode-session or worker-footprint record."""
+    row=json.loads(path.with_suffix(".result.json").read_text())
+    if (row["startFrame"] or row["routeStartM"] or row["branchedFrom"] or row["initialAlternative"]
+            or row["paused"] or row["stopOnStall"] or row["reason"] not in
+            ("Evaluation window complete","episode time limit","Nike entrance reached")
+            or row["final"]["frame"]<=0):
+        raise ValueError("Expected an uninterrupted native drive from frame zero")
+    return row
 
 
 def identity(ck):
@@ -13,10 +24,10 @@ def identity(ck):
 
 
 def one(p,ck,seed,seconds):
-    r=receipt(p);report={};origin=None;first=None;rows=0
+    r=window_receipt(p);report={};origin=None;first=None;rows=0
     if (r["startFrame"]!=0 or r["seed"]!=seed or r["routeIndex"]!=2 or r["trafficDensity"]!="moderate" or r["policyRevision"]!=identity(ck)
             or r.get("initialAlternative") or r.get("branchedFrom") or r["controlHz"]!=5 or r["instrumentHz"]!=60):raise ValueError("Wrong run settings")
-    for row in audit(p,r,None,report):
+    for row in audit(p,r,None,report,direct_window=True):
         tick=row["decisionInterval"];op=row["operator"]
         if origin is None:origin=(row["inputSHA256"],row["samples"][0])
         if tick["authority"]=="guard" and list(row["modelInput"]["feasiblePaths"])!=["yield"]:raise ValueError("Discretionary guard")

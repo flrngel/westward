@@ -1,11 +1,10 @@
 """Check whether the native driver can clear a photographed ending lane without intervention."""
 import argparse,json
 from pathlib import Path
-from grade_short_pass_drives import identity
-from compare_commute import receipt
+from grade_short_pass_drives import identity, window_receipt
 
 def run(reference,candidate,checkpoint,out,seed):
-    a,b=map(receipt,(reference,candidate));rev=identity(checkpoint)
+    a,b=map(window_receipt,(reference,candidate));rev=identity(checkpoint)
     if seed==61583 or a['decisionInputSchema']!='road' or b['decisionInputSchema']!='road-taper-return':raise ValueError('Independent matched taper study required')
     for r in (a,b):
         if r['seed']!=seed or r['routeIndex']!=2 or r['trafficDensity']!='moderate' or r['startFrame'] or r.get('branchedFrom') or r.get('initialAlternative') or r['policyRevision']!=rev or r['controlHz']!=5 or r['instrumentHz']!=60:raise ValueError('Unexpected driving settings')
