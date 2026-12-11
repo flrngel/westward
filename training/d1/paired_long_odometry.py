@@ -2,7 +2,14 @@
 
 import argparse, gc, gzip, hashlib, json, random
 from pathlib import Path
+import numpy as np
 from playwright.sync_api import sync_playwright
+from long_queue_targets import RENDERED_REPLAY
+from drivers.local_vision.queue_departure import (
+    FILE as QUEUE_FILE,
+    QueueDeparture,
+    departure_probability,
+)
 from collect_commitment_returns import observe, drive
 from collect_fresh_choices import CollectionPolicy
 from collect_recorded_maneuvers import PreviousControl, synchronize, equal_bus
@@ -18,7 +25,7 @@ if(i.frame!==fr+12||Math.abs(i.odometerM-odo)>1e-6||i.collisions||i.contacts.con
 i.motion!=='road'||i.signalCrossings.some(x=>x.aspect==='red'))throw Error('Native prefix did not match the clean tape');}}"""
 
 
-def prefix(source, cams, seed):
+def prefix(source, cams, seed, target_frame=None):
     tape = source / f"{seed}-source.jsonl"
     card = json.loads((source / f"{seed}-browser-receipt.json").read_text())
     if (
@@ -33,9 +40,15 @@ def prefix(source, cams, seed):
         rows.append((r["frame"], r["bus"], r["command"], r["odo"]))
         # Fixed map-independent selection. Sufficient wheel travel for accumulated
         # odometry error, then the first rolling low/moderate-speed exposure.
-        if r["odo"] >= 10300 and 2 < r["bus"][-1]["wheelSpeedMps"] < 10:
+        if (target_frame is not None and r["frame"] == target_frame) or (
+            target_frame is None
+            and r["odo"] >= 10300
+            and 2 < r["bus"][-1]["wheelSpeedMps"] < 10
+        ):
             break
-    if rows[-1][3] < 10300:
+    if (target_frame is None and rows[-1][3] < 10300) or (
+        target_frame is not None and rows[-1][0] != target_frame
+    ):
         raise ValueError("Missing registered site")
     marks = {}
     with gzip.open(cams / str(seed) / "camera-choices.jsonl.gz", "rt") as f:
@@ -51,6 +64,8 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
     pol = CollectionPolicy(nav, random.Random(seed))
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
+    if (ck / QUEUE_FILE).is_file():
+        pol.queue_departure = QueueDeparture(ck / QUEUE_FILE)
     h = pol.harness
     if (ck / WEIGHTS).exists():
         h.inertial_calibration = CalibratedGyro(ck / WEIGHTS)
@@ -85,6 +100,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
     initial = state["remainingM"]
     first = None
     calls = 0
+    certified = offers = taken = 0
     danger = [0] * 6
     trace = []
     elapsed = 0
@@ -99,6 +115,15 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
             cmd, _, _, r = pol.decide(rgb, bus)
             e = r["decisionInterval"]
             calls += int(e["modelCalled"])
+            evidence = r["observation"]["vision"].get("observedQueueDeparture")
+            offer = (
+                r["modelInput"]["feasiblePaths"]
+                .get("follow", {})
+                .get("observedQueueDeparture")
+            )
+            certified += evidence is not None
+            offers += offer is not None
+            taken += offer is not None and e["maneuver"] == "follow"
             if e["authority"] == "guard" and list(r["modelInput"]["feasiblePaths"]) != [
                 "yield"
             ]:
@@ -119,6 +144,8 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
                         authority=e["authority"],
                         crossTrackM=r["observation"]["routeEstimate"]["crossTrackM"],
                         progressM=initial - current["remainingM"],
+                        queueDeparture=evidence,
+                        queueFollowOffered=offer is not None,
                         incidents=danger,
                     )
                 ),
@@ -132,13 +159,16 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log):
         dict(
             frames=elapsed,
             calls=calls,
+            queueCertified=certified,
+            queueFollowOffered=offers,
+            queueFollowTaken=taken,
             progressM=initial - current["remainingM"],
             incidents=danger,
         ),
     )
 
 
-def compare(source, cams, base, candidate, out, url, seconds):
+def compare(source, cams, base, candidate, out, url, seconds, queue_examples=None):
     out.mkdir(exist_ok=True, parents=True)
     rep = dict(
         reference=digest(base),
@@ -148,10 +178,13 @@ def compare(source, cams, base, candidate, out, url, seconds):
         passed=False,
     )
     # The calibration changes only the sensor estimator in this paired study.
-    if any(
+    excluded = QUEUE_FILE if queue_examples else WEIGHTS
+    if {p.name for p in base.glob("*.safetensors") if p.name != excluded} != {
+        p.name for p in candidate.glob("*.safetensors") if p.name != excluded
+    } or any(
         sha(base / p.name) != sha(p)
         for p in candidate.glob("*.safetensors")
-        if p.name != WEIGHTS
+        if p.name != excluded
     ):
         raise ValueError("Different native heads")
     with sync_playwright() as pw:
@@ -165,7 +198,28 @@ def compare(source, cams, base, candidate, out, url, seconds):
             )
             pg.goto(url.rstrip("/") + "/long-wheel-trial")
             for seed in splits(True)["validation"] + splits(True)["test"]:
-                rows, marks, origin = prefix(source, cams, seed)
+                target = None
+                if queue_examples:
+                    # Register at the first camera-only certificate, without selecting by physical outcome.
+                    with np.load(
+                        queue_examples / f"{seed}.npz", allow_pickle=False
+                    ) as saved:
+                        xx, yy = saved["x"], saved["y"]
+                        if str(saved["source"]) != sha(source / f"{seed}-source.jsonl"):
+                            raise ValueError("Unlike site tapes")
+                    optical = QueueDeparture(candidate / QUEUE_FILE)
+                    hit = (
+                        (
+                            departure_probability(xx, optical.model)
+                            >= optical.model["threshold"][0]
+                        )
+                        & (xx[:, 2] >= 2.95)
+                        & (xx[:, 2] <= 4.7)
+                        & (yy[:, 4] > 0)
+                        & (yy[:, 0] >= 720)
+                    )
+                    target = int(yy[np.flatnonzero(hit)[0], 0])
+                rows, marks, origin = prefix(source, cams, seed, target)
                 nav = pg.evaluate(
                     """async seed=>{if(!window.rec){const {run}=await import('/scripts/nike-commute/film.js');window.rec=await run({modelDrive:true,trainingLaneTrials:true,trafficDensity:'moderate',seed});}return rec.resetTrial({seed,station:0});}""",
                     seed,
@@ -177,9 +231,10 @@ def compare(source, cams, base, candidate, out, url, seconds):
                 cutoff = len(rows) - 1 - 50
                 for i in range(0, cutoff, 120):
                     pg.evaluate(
-                        REPLAY,
+                        RENDERED_REPLAY if queue_examples else REPLAY,
                         [
                             [rows[k][0], rows[k][2], rows[k + 1][3]]
+                            + ([rows[k][0] in marks] if queue_examples else [])
                             for k in range(i, min(i + 120, cutoff))
                         ],
                     )
@@ -241,6 +296,19 @@ def compare(source, cams, base, candidate, out, url, seconds):
         and any(z["changedAfterFrames"] is not None for z in rr)
         and sum(z["gainM"] for z in rr) >= 8
     )
+    if queue_examples:
+        rep["passed"] = (
+            len(rr) == 2
+            and all(
+                arm["frames"] == 60 * seconds and not any(arm["incidents"])
+                for row in rr
+                for arm in (row["reference"], row["candidate"])
+            )
+            and any(row["changedAfterFrames"] is not None for row in rr)
+            and sum(row["candidate"]["queueFollowTaken"] for row in rr) > 0
+            and sum(row["candidate"]["progressM"] for row in rr)
+            >= 0.97 * sum(row["reference"]["progressM"] for row in rr)
+        )
     (out / "comparison.json").write_text(json.dumps(rep, indent=2))
 
 
@@ -249,5 +317,6 @@ if __name__ == "__main__":
     for k in ("source", "cams", "base", "candidate", "out"):
         p.add_argument(k, type=Path)
     p.add_argument("--url", required=True)
+    p.add_argument("--queue-examples", type=Path)
     p.add_argument("--seconds", type=int, default=115)
     compare(**vars(p.parse_args()))

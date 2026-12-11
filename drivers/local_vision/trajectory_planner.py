@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from .cruise import MPS_PER_MPH, following_target
+from .cruise import MPS_PER_MPH, following_target, following_speed_after_step
 from .lane_motion import predict_tracks
 from .lane_traffic import observed_choices
 from .oncoming import predict_oncoming
@@ -871,6 +871,16 @@ class TrajectoryPlanner:
                 choices.append((name, min(1.25, cap) if clearing_taper or short_return else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
+        departure = vision.get("observedQueueDeparture")
+        if (departure is not None and 0 <= speed <= 1.5 and gap is not None and 2.95 <= gap <= 4.7
+                and safe < .12 and not (rule or stop_line is not None or crossing or hazard or block
+                or occluded_sides or taper_line is not None or turn_lane or self.tight_flank
+                or self.change_from is not None or light["aspect"] in ("amber","red"))
+                and vehicle["gear"] == "D"):
+            # Reuse the full original sweep and keep the physical leader stationary for the stopping bound.
+            pace = min(cap, .9, following_speed_after_step(speed, gap, 0., .2))
+            if pace >= .12:
+                choices.append(("queue_follow", pace, 0.0))
         proposals = []
         reduced_speed_found = False
         for name, target, offset in choices:
@@ -912,7 +922,7 @@ class TrajectoryPlanner:
                 target = min(target, merge_speed)
                 if stop_line is not None or returning:
                     target = min(target, safe)
-            elif name != "yield" and not reverse:
+            elif name not in ("yield", "queue_follow") and not reverse:
                 target = min(target, following_pace if name == "follow" and follow_check else safe)
             if approaching_taper:
                 target = min(target, stop_speed(taper_line, speed))
@@ -981,10 +991,15 @@ class TrajectoryPlanner:
                         advance = min(elapsed,2.4)*observed_v + .5*(observed_v+lower_v)*min(extra,observed_v/6.)
                         clearance = min(gap,follow_check["gapM"]) + advance - d
                         nominal = min(nominal+.8, following_target(cap,v,lower_v,clearance))
+                    if name == "queue_follow":
+                        nominal = following_speed_after_step(v, gap - d, 0., dt)
                     step_target = min(step_target, nominal)
                 if path_stop is not None and not reverse:
                     step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
+                if name == "queue_follow":
+                    vnew = max(0., min(v + pedal_acceleration(v, step_target)*dt,
+                               following_speed_after_step(v, gap-d, 0., dt)))
                 if name == "slow_for_traffic":
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
@@ -1215,6 +1230,7 @@ class TrajectoryPlanner:
                     path=[[0, 0], [0, -1]] if reverse else preview,
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
+                    **({"observedQueueDeparture": departure} if name == "queue_follow" else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
                     **({"laneTraffic": window[self.lane_changes[name]]} if change and self.lane_changes[name] in window else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
@@ -1233,6 +1249,13 @@ class TrajectoryPlanner:
                 if now - clear[key] < .4 - 1e-6:
                     proposal.update(allowed=False, reason="confirming adjacent gap")
         self.clear_passes = clear
+        optional = next((p for p in proposals if p["name"] == "queue_follow"), None)
+        if optional is not None:
+            proposals.remove(optional)
+            if optional["allowed"] and [p["name"] for p in proposals if p["allowed"]] == ["yield"]:
+                # Never override an existing choice. D1 decides whether to take the newly checked path.
+                proposals = [p for p in proposals if p["name"] != "follow"]
+                proposals.append({**optional, "name": "follow"})
         location = (
             junction["kind"]
             if junction and abs(junction["distanceM"]) < 13

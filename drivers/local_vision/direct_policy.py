@@ -150,6 +150,10 @@ def maneuver_command(choice, plan, vehicle, vision, nav, scene, corner):
         if confirmed and not choice.startswith("change_"):
             reserve = following_speed_after_step(speed, gap, max(0., speed-closing), .2)
             acceleration = min(acceleration, max(-8.5, (reserve-speed)/.2))
+    if plan.get("observedQueueDeparture") is not None:
+        # Retain stopping room even if the photographed leader immediately stops.
+        vbound = following_speed_after_step(max(0., speed), gap, 0., .2)
+        acceleration = min(acceleration, (vbound - max(0., speed)) / .2)
     force = acceleration + uphill + 0.92 + 0.0024 * speed**2
     throttle = (
         min(0.95, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))
@@ -193,9 +197,13 @@ class SensorPolicy:
             allow_patterns=["*.safetensors", "*.json", "*.jinja"],
         )
         self.model = load(path)[0]
+        self.queue_departure = None
         self.following_calibration = None
         self.learned_preview = None
         if adapter:
+            from .queue_departure import FILE as QUEUE_FILE, QueueDeparture
+            if (Path(checkpoint) / QUEUE_FILE).is_file():
+                self.queue_departure = QueueDeparture(Path(checkpoint) / QUEUE_FILE)
             from .inertial_calibration import WEIGHTS as IMU_WEIGHTS, CalibratedGyro
             imu = Path(checkpoint) / IMU_WEIGHTS
             if imu.is_file():
@@ -218,12 +226,23 @@ class SensorPolicy:
         self.intent.active = state.get("activeIntent", {})
         self.clear_since = state.get("clearSince")
         self.recent_context = state.get("recentContext", [])
+        if getattr(self, "queue_departure", None):
+            self.queue_departure.restore(state.get("queueCameraHistory", []))
+        if getattr(self.harness, "inertial_calibration", None) and "appliedRackRequest" in state:
+            self.harness.applied_rack_request = state["appliedRackRequest"]
 
     def decide(self, jpeg, samples):
         packet = self.harness.observe(jpeg, samples)
+        if getattr(self, "queue_departure", None):
+            probability = self.queue_departure.update(self.harness.time, packet["vehicle"], packet["vision"])
+            if probability is not None:
+                packet["vision"]["observedQueueDeparture"] = probability
         out = self._decide_packet(jpeg, packet)
         if getattr(self.harness, "inertial_calibration", None) is not None:
             self.harness.applied_rack_request = 450.0 * out[0]["steer"]
+            out[3]["plannerState"]["appliedRackRequest"] = self.harness.applied_rack_request
+        if getattr(self, "queue_departure", None):
+            out[3]["plannerState"]["queueCameraHistory"] = self.queue_departure.state()
         return out
 
     def _decide_packet(self, jpeg, packet, original=None):
@@ -343,6 +362,8 @@ class SensorPolicy:
                 for name, p in allowed.items()
             },
         }
+        if allowed.get("follow", {}).get("observedQueueDeparture") is not None:
+            inputs["feasiblePaths"]["follow"]["observedQueueDeparture"] = allowed["follow"]["observedQueueDeparture"]
         if original is not None:
             inputs["feasiblePaths"]["follow"]["cameraVerifiedLeadMotion"] = True
         if (baseline is not None and "proceed" in allowed and "follow" not in allowed and
