@@ -60,7 +60,7 @@ def distances(origin, snapshot):
     return out, vru
 
 
-def collect(cams, src, out, seed, url):
+def collect(cams, src, out, seed, url, verify_each=False):
     if seed not in SEEDS or not reuse_complete(src, cams, seed, None, True):
         raise ValueError("Independent complete camera drive required")
     tape = src / f"{seed}-source.jsonl"
@@ -113,6 +113,9 @@ def collect(cams, src, out, seed, url):
             )
     frames = list(photos)
     wanted = {f + h for f in frames if f + 96 < rows[-1][0] for h in (0, 48, 96)}
+    if verify_each:
+        anchors = set(frames)
+    different = set()
     poses = {}
     with sync_playwright() as pw:
         b = pw.chromium.launch(channel="chrome", args=["--use-angle=metal"])
@@ -150,14 +153,20 @@ def collect(cams, src, out, seed, url):
                                     im.convert("RGB").tobytes()
                                 ).hexdigest()
                                 != digest
-                                or im.crop((0, 48, 624, 312)).convert("RGB").tobytes()
-                                != mosaic.convert("RGB")
-                                .resize((624, 264), Image.Resampling.BILINEAR)
-                                .tobytes()
                             ):
                                 raise ValueError(
-                                    "Optical or mechanical replay does not match source"
+                                    f"Changed physical bus or archived D1 image at {seed}/{fr}"
                                 )
+                            actual = mosaic.convert("RGB").resize(
+                                (624, 264), Image.Resampling.BILINEAR
+                            )
+                            recorded = im.crop((0, 48, 624, 312)).convert("RGB")
+                            if actual.tobytes() != recorded.tobytes():
+                                if not verify_each:
+                                    raise ValueError(
+                                        f"Changed rendered exposure at {seed}/{fr}; re-evaluate every image"
+                                    )
+                                different.add(fr)
         finally:
             b.close()
     if set(poses) != wanted:
@@ -170,6 +179,15 @@ def collect(cams, src, out, seed, url):
     )
     y = np.full((len(frames), 3, 3, 2), -1.0, dtype="f4")
     windows = []
+    # A non-identical view invalidates its entire continuous sequence. All remaining
+    # RGB frames in verify-each mode have been matched byte for byte, including history.
+    excluded = set()
+    if different:
+        for group in np.split(
+            np.asarray(frames), np.flatnonzero(np.diff(frames) != 12) + 1
+        ):
+            if any(int(f) in different for f in group):
+                excluded.update(map(int, group))
     for i, fr in enumerate(frames):
         name, digest = photos[fr]
         with Image.open(cams / str(seed) / name) as im:
@@ -180,7 +198,7 @@ def collect(cams, src, out, seed, url):
             pictures[i] = np.asarray(
                 im.crop((0, 48, 624, 312)).resize((256, 108), Image.Resampling.BILINEAR)
             )
-        if fr + 96 >= rows[-1][0]:
+        if fr in excluded or fr + 96 >= rows[-1][0]:
             continue
         for j, ofs in enumerate((0, 48, 96)):
             y[i, j] = np.stack(
@@ -202,7 +220,10 @@ def collect(cams, src, out, seed, url):
         seed=seed,
         exposures=len(frames),
         realWindows=len(windows),
-        verifiedWheelAndRGB=len(anchors),
+        verifiedWheelAndRGB=len(anchors) - len(different),
+        mismatchedRGB=sorted(different),
+        excludedFromContinuousSequences=len(excluded),
+        verifiedEveryExposure=verify_each,
         horizons=[0, 0.8, 1.6],
         tape=sha(tape),
         labels=sha(dest / "labels.npz"),
@@ -219,4 +240,5 @@ if __name__ == "__main__":
         ap.add_argument(n, type=Path)
     ap.add_argument("--seed", type=int, required=True)
     ap.add_argument("--url", required=True)
+    ap.add_argument("--verify-each", action="store_true")
     collect(**vars(ap.parse_args()))
