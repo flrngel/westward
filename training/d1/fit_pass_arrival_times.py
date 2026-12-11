@@ -46,7 +46,7 @@ class MissingActivations(Exception):
     """The exact camera input needs a serialized native feature extraction."""
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None,native_navigation=None):
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None,native_navigation=None,temporal_evidence=False):
     if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
     if bool(more_left_pairs)!=bool(more_scout):raise ValueError("Missing extended traffic source")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
@@ -115,10 +115,10 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
         for share in (.25,.5):
             score=0.
             for seed in seeds:
-                m=fit([r for r in train if r[-1][0]!=seed],reg,share,clock)
+                m=fit([r for r in train if r[-1][0]!=seed],reg,share,clock,temporal_evidence)
                 val=evaluate([r for r in train if r[-1][0]==seed],m)
                 score+=(val["gainS"]-.5*val["downsideS"])/max(1,val["windows"])/len(seeds)
-            fitted=fit(train,reg,share,clock);tr=evaluate(train,fitted)
+            fitted=fit(train,reg,share,clock,temporal_evidence);tr=evaluate(train,fitted)
             ok=all(v["consistent"] for v in tr["native"].values())
             history.append(dict(reg=reg,nativeShare=share,crossSeedSeconds=score,nativeConsistent=ok))
             if score>0 and ok:opts.append((score,reg,share,fitted,tr))
@@ -145,6 +145,7 @@ if __name__=="__main__":
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
     p.add_argument("--more-scout",type=Path);p.add_argument("--more-left-pairs",type=Path)
     p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
+    p.add_argument("--temporal-evidence",action="store_true")
     p.add_argument("--native-navigation",type=Path,help="Replace earlier off-policy labels with freshly matched native continuations.")
     p.add_argument("--prior-clocks",type=Path)
     p.add_argument("--require-cached",action="store_true",help="Refuse to load D1 when a measured input is missing from the cache.")

@@ -24,9 +24,10 @@ def evidence(r):
     if not a['valid'] or not t['valid']:raise ValueError('Unverified branch')
     return [a[k]-t[k] for k in ('mid','end')]
 
-def fit(rows,reg,native_share=None,clock_target=None):
+def fit(rows,reg,native_share=None,clock_target=None,temporal_evidence=False):
     rr=[r for r in rows if evidence(r) is not None];hh=np.stack([h/max(1e-8,np.linalg.norm(h)) for _,h,*_ in rr]).astype('f8');u=hh.mean(axis=0)
     _,_,vt=np.linalg.svd(hh-u,full_matrices=False);m=dict(center=u,basis=vt[:2].T,horizonInput=np.ones(1),nativeMenuOnly=np.ones(1))
+    if temporal_evidence:m["motionEvidence"]=np.ones(1)
     xf=[];base=[];ys=[];weight=[];locs=[]
     for r in rr:
         f,z=features(*r[:4],m);a,b=evidence(r);gain=(a+b)/2 if a*b>0 else 0.

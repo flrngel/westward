@@ -25,6 +25,9 @@ def features(names,h,s,p,m):
             g,g2-g,v,v2-v,min(100.,when*max(0.,v2-v)),min(12.,g/max(1.,speed)),min(300.,tstop if tstop is not None else 300.),
             dest['inThreeSecondsM'][1]-s['feasiblePaths'][t]['inThreeSecondsM'][1],bool(dest.get('fasterTrafficApproachingFromBehind')),
             (np.asarray(h,dtype='f8')/max(1e-9,np.linalg.norm(h))-m['center'])@m['basis']]
+    if "motionEvidence" in m:
+        from .pass_motion_evidence import features as motion_features
+        f=np.r_[f,motion_features(s,k)]
     base=math.log(max(1e-8,p[names.index(k)])/max(1e-8,p[names.index(t)]))
     return f,base
 
@@ -37,5 +40,5 @@ def predict(names,h,s,p,m):
     return out if int(np.argmax(out)) in (i,j) else p
 
 def validate(m):
-    if (m['entryProgress'].shape!=(len(m['mean'])+1,) or m['mean'].shape!=m['scale'].shape or len(m['mean'])!=15+m['basis'].shape[1] or
+    if (m['entryProgress'].shape!=(len(m['mean'])+1,) or m['mean'].shape!=m['scale'].shape or len(m['mean'])!=15+m['basis'].shape[1]+(13 if 'motionEvidence' in m else 0) or
         m['basis'].shape[0]!=len(m['center']) or np.any(m['scale']<=0) or any(not np.all(np.isfinite(x)) for x in m.values())):raise ValueError('Invalid native entry model')
