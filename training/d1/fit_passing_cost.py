@@ -18,7 +18,7 @@ def time(arms):
     return .7*ds[-1]+.3*ds[-min(2,len(ds))] if ds else None
 
 
-def cases(archive,bridge):
+def cases(archive,bridge,encode=features,route_sections=None):
     groups={};seen=set()
     for group in GROUPS:
         rows=[]
@@ -30,7 +30,7 @@ def cases(archive,bridge):
                 lane=s["feasiblePaths"].get(n,{}).get("passingLane")
                 if not lane or "clock" not in arm or not all(arm[k]["valid"] and not arm[k]["incident"] for k in ("keep","shift")):continue
                 d=time(arm["clock"])
-                if d is not None:rows.append((seed,features(s,n,lane),d,(i["section"],i["frame"],n),"physical archive"))
+                if d is not None:rows.append((seed,encode(s,n,lane),d,(i["section"],i["frame"],n),"physical archive"))
         for seed in GROUPS[group]:
             if seed in HOLD:raise ValueError("Evaluation traffic in bridge training")
             p=bridge/str(seed);rc=json.loads((p/"receipt.json").read_text())
@@ -40,7 +40,25 @@ def cases(archive,bridge):
                 if sha(f)!=a["physical"] or not z["repeated"] or z["frame"]!=a["frame"] or z["seed"]!=seed:raise ValueError("Unmatched journey")
                 if not a["valid"] or not all(check_arm(k) for k in z["arms"].values()):continue
                 d=time(z["arms"])
-                if d is not None:rows.append((seed,features(s,n,lane),d,(-1,a["frame"],n),"original physical replay"))
+                if d is not None:rows.append((seed,encode(s,n,lane),d,(-1,a["frame"],n),"original physical replay"))
+        if route_sections is not None:
+            from collect_original_lanes import GROUPS as roads,STATIONS
+            for seed in roads[group]:
+                if seed in HOLD:raise ValueError("Evaluation traffic in sectional training")
+                for section in range(len(STATIONS)):
+                    directory=route_sections/str(seed)/str(2*section);meta=json.loads((directory/"receipt.json").read_text())
+                    if meta["cases"]!=sha(directory/"cases.jsonl") or meta["tape"]!=sha(directory/"drive.jsonl.gz"):raise ValueError("Different original camera placement")
+                    for line in (directory/"cases.jsonl").open():
+                        v=json.loads(line);n=v["side"];f=v["frame"];p=directory/f"{f:07d}-{n}.json"
+                        if sha(p)!=v["physical"] or v["seed"]!=seed or v["section"]!=section*2:raise ValueError("Changed measured pass")
+                        q=json.loads(p.read_text());s=v["input"]["state"]
+                        if not v["valid"] or not q["repeated"] or q["frame"]!=f or not all(check_arm(a) for a in q["arms"].values()):continue
+                        dt=time(q["arms"])
+                        if dt is None:continue
+                        key=(section*2,f,n)
+                        # Prefer the original camera if both reconstructions measured the very same physical choice.
+                        rows=[r for r in rows if not(r[0]==seed and r[3]==key)]
+                        rows.append((seed,encode(s,n,v["geometry"]),dt,key,"original section camera"))
         seeds={r[0] for r in rows}
         if seen&seeds:raise ValueError("Traffic crosses splits")
         seen|=seeds;groups[group]=rows
