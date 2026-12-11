@@ -228,6 +228,10 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
           return search(s,trip,net,seed,lookahead);
         },
+        async measureGapPreparation(job) {
+          const {compareGap}=await import('../../training/d1/physical_lanes/prepare_gap.mjs');
+          return compareGap(s,trip,net,job);
+        },
         async measureTeacherWait(job) {
           const {measure}=await import('../../training/d1/physical_lanes/teacher_wait.mjs');
           return measure(s,trip,net,job);
