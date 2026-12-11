@@ -135,6 +135,11 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         digest.update(hashlib.file_digest(stream, "sha256").digest())
                 policy_name, policy_revision = checkpoint.name, digest.hexdigest()
             harness = SensorHarness(itinerary)
+            if checkpoint is not None:
+                from drivers.local_vision.inertial_calibration import WEIGHTS as IMU_WEIGHTS, CalibratedGyro
+                imu = checkpoint / IMU_WEIGHTS
+                if imu.is_file():
+                    harness.inertial_calibration = CalibratedGyro(imu)
             exact_alternative = bool(branch and initial_alternative)
             first_frame, hold, recent, planner_state = restore(
                 page, harness, [branch] if exact_alternative else history, check_memory, policy_revision,

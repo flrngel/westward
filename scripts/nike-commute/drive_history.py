@@ -84,6 +84,8 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
                     if observed != expected:
                         diff = first_difference(expected, observed)
                         raise ValueError(f"Checkpoint perception mismatch at {frame}: {diff}")
+                if getattr(harness, "inertial_calibration", None) is not None:
+                    harness.applied_rack_request = 450.0 * row["command"]["steer"]
                 speed = max(0.0, packet["vehicle"]["wheelSpeedMps"])
                 vision = packet["vision"]
                 closing = vision["closingMps"]
