@@ -46,7 +46,7 @@ class MissingActivations(Exception):
     """The exact camera input needs a serialized native feature extraction."""
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False):
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None,require_cached=False,prior_clocks=None):
     if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
     if bool(more_left_pairs)!=bool(more_scout):raise ValueError("Missing extended traffic source")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
@@ -62,15 +62,30 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
                 if c["seed"]!=seed or c["section"]!=sec or c["clocks"]!=sha(f):raise ValueError("Unverified measured clock")
                 for l in f.open():
                     v=json.loads(l);by[seed,sec,v["frame"]]=v["arms"]
-        for l in (previous/"data"/(group+".jsonl")).open():
+        source=previous/"data"/(group+".jsonl");prior={}
+        if prior_clocks:
+            f=prior_clocks/(group+".jsonl");card=json.loads((prior_clocks/(group+".json")).read_text())
+            if card["source"]!=sha(source) or card["clocks"]!=sha(f):raise ValueError("Different prior clock population")
+            for l in f.open():
+                v=json.loads(l);key=(v["seed"],v["section"],v["frame"])
+                if key in by or key in prior:raise ValueError("Overlapping prior clocks")
+                prior[key]=(v["arms"],v["pixels"])
+            if card["cases"]!=len(prior):raise ValueError("Incomplete remeasured clocks")
+        for l in source.open():
             z=json.loads(l);i=z["input"];key=(i["seed"],i["section"],i["frame"]);i["image"]="prior/"+i["image"]
             if key in by:
                 for k,b in z["target"]["arms"].items():b["clock"]=by[key][k]
+            elif key in prior:
+                arms,pixels=prior.pop(key)
+                if set(arms)!=set(z["target"]["arms"]) or pixels!=i["pixels"]:raise ValueError("Different paired camera inputs")
+                for k,b in z["target"]["arms"].items():b["clock"]=arms[k]
             elif i["section"]<0 and group=="train":
                 side=next(iter(z["target"]["arms"]));folder=positive if side=="change_left" else negative
                 z["target"]["arms"][side]["clock"]=from_departure(source,folder,z)
+            elif prior_clocks:raise ValueError("No measured crossing time for "+str(key))
             else:continue
             rows.append(z);used.add(key);traffic.add(key[0])
+        if prior:raise ValueError("Unexpected unused clock")
         if group=="train":
             for folder,placement in [(pairs,None)]+([(left_pairs,scout)] if scout else [])+([(more_left_pairs,more_scout)] if more_scout else []):
                 count=0
@@ -123,6 +138,7 @@ if __name__=="__main__":
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
     p.add_argument("--more-scout",type=Path);p.add_argument("--more-left-pairs",type=Path)
     p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
+    p.add_argument("--prior-clocks",type=Path)
     p.add_argument("--require-cached",action="store_true",help="Refuse to load D1 when a measured input is missing from the cache.")
     p.add_argument("--cache",type=Path,required=True,nargs="+")
     try:run(**vars(p.parse_args()))
