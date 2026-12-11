@@ -144,7 +144,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             check_memory()
             policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint,
                                   passing_lane_horizon=decision_input_schema == "road-lane-horizon",
-                                  checked_upstream_return=decision_input_schema == "road-checked-return")
+                                  checked_upstream_return=decision_input_schema in ("road-checked-return","road-registered-return"),
+                                  registered_rear_divider=decision_input_schema=="road-registered-return")
             archived_exposure = initial_exposure(branch, start_frame) if exact_alternative else None
             replay_camera_sha = None
             policy.initial_alternative = initial_alternative
@@ -360,7 +361,7 @@ if __name__ == "__main__":
     parser.add_argument("--initial-alternative", help="Offline comparison: intervene on the first feasible maneuver")
     parser.add_argument("--seed", type=int, help="Traffic seed; inherited when replaying")
     parser.add_argument("--route-start-m", type=float, help="Start a fresh section on the original route")
-    parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon","road-checked-return"), default="road")
+    parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon","road-checked-return","road-registered-return"), default="road")
     parser.add_argument("--complete-episode", action="store_true", help="Measure the full time window through stationary traffic.")
     args = parser.parse_args()
     record(

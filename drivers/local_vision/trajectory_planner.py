@@ -446,6 +446,7 @@ class TrajectoryPlanner:
         self.lane_side = 0
         self.compare_visible_lanes = False
         self.checked_upstream_return = False
+        self.registered_rear_divider = False
         self.staged_offers = set()
         self.return_bar = None
         self.change_from = None
@@ -901,7 +902,10 @@ class TrajectoryPlanner:
                 returning = name == "abort_change"
                 entering = abs(route_center + aim) > (1.7 if returning else 1.2)
                 if entering:
-                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, forward_room=bool(staged_active and aim==0))
+                    rear_divider = None
+                    if self.registered_rear_divider and self.return_bar is not None and self.change_from in (-1,1) and aim==0 and name!="abort_change":
+                        rear_divider=(vectors.get("markings",()),self.change_from)
+                    reason = check_change(lane, aim, grid, actors, speed, forecast_intersection, forward_room=bool(staged_active and aim==0),rear_divider=rear_divider)
                     if reason == "protected lane boundary" and aim == 0 and offset == 0 and not returning:
                         merge_adjustment = inset_merge(lane, grid, actors, speed, forecast_intersection, forward_room=bool(staged_active))
                         if merge_adjustment:
