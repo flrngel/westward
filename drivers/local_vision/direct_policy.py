@@ -99,6 +99,7 @@ class SensorPolicy:
         self.clear_since = None
         self.recent_context = []
         self.initial_alternative = None
+        self.bend_geometry = None
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
         path = str(checkpoint) if checkpoint is not None and not adapter else snapshot_download(
             MODEL,
@@ -108,6 +109,8 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
+            from . import bend_geometry
+            self.bend_geometry = bend_geometry.load(Path(checkpoint)/bend_geometry.FILE,Path(checkpoint)/WEIGHTS)
             self.planner.compare_visible_lanes = bool(getattr(self.model.engine.adapter,"new_lane_opportunities",False))
 
     def restore(self, state):
@@ -129,6 +132,8 @@ class SensorPolicy:
             max(0.0, speed - closing) if closing is not None else 0.0,
         )
         grid, crossing, edges = self.harness.ground, self.harness.crossing, self.harness.edges
+        bend_model=getattr(self,"bend_geometry",None)
+        prior=self.planner.state() if bend_model is not None else None
         scene = self.planner.plan(
             packet,
             self.harness.route,
@@ -139,6 +144,21 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
+        if bend_model is not None and self.planner.change_from is None and not self.queue_hold:
+            from .bend_geometry import opportunity,within_lateral_bound
+            entry=opportunity(bend_model,self.harness.route,packet,scene)
+            if entry is not None:
+                trial=TrajectoryPlanner();trial.restore(prior)
+                trial.checked_upstream_return=self.planner.checked_upstream_return
+                trial.compare_visible_lanes=self.planner.compare_visible_lanes
+                source={**packet,"routeEstimate":{**nav,"curveSpeedMph":entry/MPS_PER_MPH}}
+                checked=trial.plan(source,self.harness.route,grid,crossing,edges,self.harness.time,self.queue_hold,self.harness.vectors)
+                forward=next((p for p in checked["plans"]if p["name"]=="proceed" and p["allowed"]),None)
+                if forward and not checked["rule"] and not forward["conflict"] and within_lateral_bound(forward["timed"]):
+                    for i,original in enumerate(scene["plans"]):
+                        if original["name"]=="proceed" and original["allowed"] and forward["targetMps"]>=original["targetMps"]+.44:
+                            scene["plans"][i]={**forward,"originalBendMps":original["targetMps"]}
+                            break
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
         # All local tracks remain in the visual scene and collision checks.
