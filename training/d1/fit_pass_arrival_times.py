@@ -62,16 +62,16 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
                 if c["seed"]!=seed or c["section"]!=sec or c["clocks"]!=sha(f):raise ValueError("Unverified measured clock")
                 for l in f.open():
                     v=json.loads(l);by[seed,sec,v["frame"]]=v["arms"]
-        source=previous/"data"/(group+".jsonl");prior={}
+        previous_cases=previous/"data"/(group+".jsonl");prior={}
         if prior_clocks:
             f=prior_clocks/(group+".jsonl");card=json.loads((prior_clocks/(group+".json")).read_text())
-            if card["source"]!=sha(source) or card["clocks"]!=sha(f):raise ValueError("Different prior clock population")
+            if card["source"]!=sha(previous_cases) or card["clocks"]!=sha(f):raise ValueError("Different prior clock population")
             for l in f.open():
                 v=json.loads(l);key=(v["seed"],v["section"],v["frame"])
                 if key in by or key in prior:raise ValueError("Overlapping prior clocks")
                 prior[key]=(v["arms"],v["pixels"])
             if card["cases"]!=len(prior):raise ValueError("Incomplete remeasured clocks")
-        for l in source.open():
+        for l in previous_cases.open():
             z=json.loads(l);i=z["input"];key=(i["seed"],i["section"],i["frame"]);i["image"]="prior/"+i["image"]
             if key in by:
                 for k,b in z["target"]["arms"].items():b["clock"]=by[key][k]
