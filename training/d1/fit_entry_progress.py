@@ -24,13 +24,19 @@ def evidence(r):
     if not a['valid'] or not t['valid']:raise ValueError('Unverified branch')
     return [a[k]-t[k] for k in ('mid','end')]
 
-def fit(rows,reg,native_share=None):
+def fit(rows,reg,native_share=None,clock_target=None):
     rr=[r for r in rows if evidence(r) is not None];hh=np.stack([h/max(1e-8,np.linalg.norm(h)) for _,h,*_ in rr]).astype('f8');u=hh.mean(axis=0)
     _,_,vt=np.linalg.svd(hh-u,full_matrices=False);m=dict(center=u,basis=vt[:2].T,horizonInput=np.ones(1),nativeMenuOnly=np.ones(1))
     xf=[];base=[];ys=[];weight=[];locs=[]
     for r in rr:
         f,z=features(*r[:4],m);a,b=evidence(r);gain=(a+b)/2 if a*b>0 else 0.
-        xf.append(f);base.append(z);ys.append(.5+.475*np.tanh(gain/34));weight.append(.4+min(2.,abs(gain)/55));locs.append(r[5][:2])
+        if clock_target is None:
+            target=.5+.475*np.tanh(gain/34);confidence=.4+min(2.,abs(gain)/55)
+        else:
+            dt=clock_target(r)
+            if dt is None:raise ValueError("Missing observed crossing times")
+            target=.5+.475*np.tanh(dt/6.);confidence=.4+min(2.,abs(dt)/8.)
+        xf.append(f);base.append(z);ys.append(target);weight.append(confidence);locs.append(r[5][:2])
     x=np.asarray(xf);m['mean']=x.mean(axis=0);m['scale']=np.maximum(.01,x.std(axis=0));x=np.c_[np.ones(len(x)),np.clip((x-m['mean'])/m['scale'],-3.,3.)]
     w=np.asarray(weight);cnt=Counter(locs)
     for j,l in enumerate(locs):w[j]/=cnt[l]
