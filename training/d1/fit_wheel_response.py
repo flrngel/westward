@@ -11,6 +11,7 @@ from safetensors.numpy import save_file
 from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor
 
 from drivers.local_vision.maneuver_features import WEIGHTS
+from drivers.local_vision.cruise import following_speed_after_step
 from drivers.local_vision.rolling_pace import FILE, SCHEMA, confidence, infer, load, project, supported
 from drivers.local_vision.trajectory_planner import pedal_acceleration
 from measure_corridor import TEACHERS, SECTIONS, camera_source
@@ -94,32 +95,38 @@ def forest(model):
     return np.stack(nodes),np.array(starts,dtype="i8")
 
 
-def run(root,archive,parent,out):
+def run(root,archive,parent,out,stationary=False):
     with np.load(archive) as cached:
         x,meta=cached["x"],cached["meta"]
     actual,y=labels(root,meta)
     seeds=TEACHERS[:4]
-    folds={}
     native=meta[:,7].astype(bool)
-    for k in seeds:
-        take=(meta[:,0]==k)
-        est,risk=train(x,meta,y,[s for s in seeds if s!=k])
-        folds[k]=(meta[take],x[take],outputs(est,risk,x[take]),actual[take])
+    targets={"inverse":y}
+    if stationary:
+        targets["wheel"]=np.clip(meta[:,6],-3.,2.5)
+        for row,features in zip(meta,x,strict=True):
+            row[4]=min(row[4],following_speed_after_step(row[2],features[1]-.5,0.,.2))
     trials=[]
-    for cut in (.9,.95,.975,.99):
-        for fraction in (1.,.75,.5,.25):
-            results={k:measure(*data,cut,fraction) for k,data in folds.items()}
-            z=list(results.values())
-            ok=(sum(g["windows"] for g in z)>=8 and sum(g["improvement"]>0 for g in z)>=3
-                and not any(g["risk"] or g["improvement"]<0 for g in z))
-            trials.append(dict(cut=cut,fraction=fraction,folds=results,eligible=bool(ok),
-                               score=sum(g["improvement"] for g in z)))
+    for label,t in targets.items():
+        folds={}
+        for k in seeds:
+            take=(meta[:,0]==k)
+            est,risk=train(x,meta,t,[s for s in seeds if s!=k])
+            folds[k]=(meta[take],x[take],outputs(est,risk,x[take]),actual[take])
+        for cut in ((.5,.7,.8,.85,.9,.95) if stationary else (.9,.95,.975,.99)):
+            for fraction in (1.,.75,.5,.25):
+                results={k:measure(*data,cut,fraction) for k,data in folds.items()}
+                z=list(results.values())
+                ok=(sum(g["windows"] for g in z)>=8 and sum(g["improvement"]>0 for g in z)>=3
+                    and not any(g["risk"] or g["improvement"]<0 for g in z))
+                trials.append(dict(label=label,cut=cut,fraction=fraction,folds=results,eligible=bool(ok),
+                                   score=sum(g["improvement"] for g in z)))
     eligible=[r for r in trials if r["eligible"]]
     report=dict(source=hashlib.sha256(archive.read_bytes()).hexdigest(),trials=trials,passed=False)
     if eligible:
         best=max(eligible,key=lambda r:(r["score"],r["cut"]))
         cut,fraction=best["cut"],best["fraction"]
-        est,risk=train(x,meta,y,seeds)
+        est,risk=train(x,meta,targets[best["label"]],seeds)
         p=outputs(est,risk,x)
         masks=dict(train=np.isin(meta[:,0],seeds)&~native,validation=meta[:,0]==TEACHERS[4],
                    test=meta[:,0]==TEACHERS[5],native=native)
@@ -127,7 +134,7 @@ def run(root,archive,parent,out):
         passed=all(not r["risk"] and (g=="native" or (r["windows"]>=2 and r["improvement"]>0))
                    for g,r in results.items())
         report.update(chosen=best,results=results,passed=bool(passed))
-        if passed:
+        if passed and not stationary:
             ck=out/"checkpoint";ck.mkdir(exist_ok=True)
             shutil.copy2(parent/WEIGHTS,ck/WEIGHTS)
             trees,offset=forest(est)
@@ -147,4 +154,5 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("root","archive","parent","out"):
         p.add_argument(name,type=Path)
+    p.add_argument("--stationary",action="store_true",help="Diagnostic only. Check room for a stationary leader plus 0.5 m without exporting a policy.")
     run(**vars(p.parse_args()))
