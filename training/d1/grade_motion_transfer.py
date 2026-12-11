@@ -2,7 +2,7 @@
 import argparse,json
 from pathlib import Path
 
-def grade(reference,candidate,arc=False,pace=False):
+def grade(reference,candidate,arc=False,pace=False,combined=False):
     receipts=[json.loads(p.with_suffix('.result.json').read_text())for p in (reference,candidate)]
     a,b=receipts
     for field in ('seed','trafficDensity','routeStartM','routeIndex','controlHz','instrumentHz','decisionInputSchema','cameraRuntime'):
@@ -33,8 +33,14 @@ def grade(reference,candidate,arc=False,pace=False):
             if first is None:
                 if u['inputSHA256']!=v['inputSHA256'] or u['samples']!=v['samples']:raise ValueError('Source diverged before the first action')
                 if u['command']!=v['command']:
-                    if not proof:raise ValueError('First different command had no evidence')
+                    before=u['decisionInterval']
+                    vote=bool(combined and before["modelCalled"] and d["modelCalled"]
+                              and before["maneuver"] in u["onboardPassGeometry"]
+                              and d["maneuver"] in ("proceed","slow_for_traffic","follow")
+                              and all(u[k]==v[k] for k in ("modelInput","modelViewSHA256","onboardPassGeometry","modelQuery")))
+                    if not (proof or vote):raise ValueError('First different command had no evidence')
                     first=dict(frame=fr,sha=v['inputSHA256'],original=u['decisionInterval']['maneuver'],trained=d['maneuver'],before=u['command'],after=v['command'])
+                    if combined:first['passChoice']=vote
             original=u['operator']['remainingM'];trained=v['operator']['remainingM']
             if (i+1)%25==0:gains[(i+1)//5]=round(original-trained,3)
     if i+1!=b['controlTicks']:raise ValueError('Incomplete comparison')
