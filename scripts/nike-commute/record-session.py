@@ -239,7 +239,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--url", required=True)
     parser.add_argument("--resume-from", type=Path)
-    parser.add_argument("--decision-input-schema", choices=["road", "road-and-brake-lamps", "road-lane-horizon", "road-taper-return"],
+    parser.add_argument("--decision-input-schema", choices=["road", "road-and-brake-lamps", "road-lane-horizon", "road-taper-return", "road-corner-envelope"],
                         help="Match the D1 input used in training. New recordings include brake lamp observations by default.")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--seed", type=int)

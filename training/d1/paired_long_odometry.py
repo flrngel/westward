@@ -76,7 +76,7 @@ class NoPassingChoice(Exception):
 
 
 def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=False,
-        first_pass=None, initial_alternative=None, photograph=None):
+        first_pass=None, initial_alternative=None, photograph=None, corner_envelope=False):
     pol = CollectionPolicy(nav, random.Random(seed))
     pol.decision_input_schema = "road"
     pol.model = PreviousControl()
@@ -118,6 +118,7 @@ def arm(page, model, nav, ck, rows, marks, seed, seconds, log, passing_horizon=F
     pol.planner.compare_visible_lanes = lanes is not None and "entryVetoOnly" not in lanes.model and "nativeMenuOnly" not in lanes.model
     pol.planner.compare_route_return = pol.planner.compare_visible_lanes and getattr(lanes, "route_returns", False)
     pol.describe_passing_lanes = passing_horizon or (lanes is not None and "horizonInput" in lanes.model)
+    pol.planner.protect_unresolved_corner = corner_envelope
     pol.intent.active = {}
     pol.recent_context = []
     capture = {}
@@ -238,6 +239,7 @@ def compare(
     lane_examples=None,
     passing_horizon=False,
     pass_weights=False,
+    corner_envelope=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     rep = dict(
@@ -248,9 +250,9 @@ def compare(
         passed=False,
     )
     # The calibration changes only the sensor estimator in this paired study.
-    if sum(map(bool, (queue_examples, lane_examples, passing_horizon, pass_weights))) > 1:
+    if sum(map(bool, (queue_examples, lane_examples, passing_horizon, pass_weights, corner_envelope))) > 1:
         raise ValueError("Evaluate one native change at a time")
-    if passing_horizon and digest(base) != digest(candidate):
+    if (passing_horizon or corner_envelope) and digest(base) != digest(candidate):
         raise ValueError("The isolated prompt comparison requires identical D1 weights")
     excluded = LANE_FILE if lane_examples or pass_weights else QUEUE_FILE if queue_examples else WEIGHTS
     if {p.name for p in base.glob("*.safetensors") if p.name != excluded} != {
@@ -273,7 +275,7 @@ def compare(
             pg.goto(url.rstrip("/") + "/long-wheel-trial")
             for seed in splits(True)["validation"] + splits(True)["test"]:
                 target = None
-                if passing_horizon or pass_weights:
+                if passing_horizon or pass_weights or corner_envelope:
                     # The first genuinely checked, discretionary native pass is independent of
                     # future returns and of either current model's answer to this photograph.
                     site = pass_site(cams, seed)
@@ -318,12 +320,12 @@ def compare(
                 cutoff = len(rows) - 1 - 50
                 for i in range(0, cutoff, 120):
                     pg.evaluate(
-                        RENDERED_REPLAY if queue_examples or lane_examples or passing_horizon or pass_weights else REPLAY,
+                        RENDERED_REPLAY if queue_examples or lane_examples or passing_horizon or pass_weights or corner_envelope else REPLAY,
                         [
                             [rows[k][0], rows[k][2], rows[k + 1][3]]
                             + (
                                 [rows[k][0] in marks]
-                                if queue_examples or lane_examples or passing_horizon or pass_weights
+                                if queue_examples or lane_examples or passing_horizon or pass_weights or corner_envelope
                                 else []
                             )
                             for k in range(i, min(i + 120, cutoff))
@@ -345,7 +347,8 @@ def compare(
                                 seed,
                                 seconds,
                                 out / f"{seed}-{name}.jsonl",
-                                passing_horizon=pass_weights or (passing_horizon and name == "candidate"),
+                                passing_horizon=pass_weights or ((passing_horizon or corner_envelope) and name == "candidate"),
+                                corner_envelope=corner_envelope and name == "candidate",
                             )
                         )
                         gc.collect()
@@ -413,7 +416,7 @@ def compare(
             and sum(row["candidate"]["progressM"] for row in rr)
             >= 0.97 * sum(row["reference"]["progressM"] for row in rr)
         )
-    if passing_horizon or pass_weights:
+    if passing_horizon or pass_weights or corner_envelope:
         rep["passed"] = (
             len(rr) == 2
             and all(v["frames"] == 60 * seconds and not any(v["incidents"])
@@ -422,6 +425,12 @@ def compare(
             and min(row["gainM"] for row in rr) >= -20
             and sum(row["gainM"] for row in rr) >= 20
         )
+    if corner_envelope:
+        recovered=[q for q in rr if any(q["reference"]["incidents"])]
+        rep["passed"]=(len(rr)==2 and all(q["candidate"]["frames"]==60*seconds
+            and not any(q["candidate"]["incidents"]) and q["candidate"]["calls"]>0 for q in rr)
+            and len(recovered)==1 and recovered[0]["gainM"]>=20
+            and all(q["gainM"]>=-20 for q in rr) and sum(q["gainM"] for q in rr)>20)
     (out / "comparison.json").write_text(json.dumps(rep, indent=2))
 
 
@@ -432,6 +441,7 @@ if __name__ == "__main__":
     p.add_argument("--url", required=True)
     p.add_argument("--queue-examples", type=Path)
     p.add_argument("--lane-examples", type=Path)
+    p.add_argument("--corner-envelope",action="store_true",help="Test the measured close-corner failure with D1 in both arms.")
     p.add_argument("--pass-weights", action="store_true", help="Isolate trained preferences at natural passing sites with identical prospective lane information.")
     p.add_argument("--passing-horizon", action="store_true",help="Compare factual passing-lane context at independent native overtake opportunities.")
     p.add_argument("--seconds", type=int, default=115)

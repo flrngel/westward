@@ -175,10 +175,10 @@ class SensorPolicy:
     decision_input_schema = "road-and-brake-lamps"
 
     def __init__(self, itinerary, *, harness=None, checkpoint=None, decision_input_schema="road-and-brake-lamps"):
-        if decision_input_schema not in ("road", "road-and-brake-lamps", "road-lane-horizon", "road-taper-return"):
+        if decision_input_schema not in ("road", "road-and-brake-lamps", "road-lane-horizon", "road-taper-return", "road-corner-envelope"):
             raise ValueError("Unknown D1 decision input schema")
         self.decision_input_schema = decision_input_schema
-        self.describe_passing_lanes = decision_input_schema == "road-lane-horizon"
+        self.describe_passing_lanes = decision_input_schema in ("road-lane-horizon","road-corner-envelope")
         require_headroom()
         # MLX otherwise sizes its reusable Metal pool against the whole device.
         mx.set_memory_limit(4 * 1024**3)
@@ -186,6 +186,7 @@ class SensorPolicy:
         self.harness = harness if harness is not None else SensorHarness(itinerary)
         self.queue_hold = False
         self.planner = TrajectoryPlanner()
+        self.planner.protect_unresolved_corner = decision_input_schema == "road-corner-envelope"
         self.planner.observe_taper_returns = decision_input_schema == "road-taper-return"
         self.road_users = RoadUserHistory()
         self.intent = DecisionInterval()

@@ -320,6 +320,16 @@ def opening_rear_clearance(actor, path):
     return previous_z < cz - 0.3
 
 
+def unresolved_corner(hazard, actor, speed):
+    """A single clipped face can locate a corner without measuring the direction of the car."""
+    if not hazard or not actor or speed > 2.5 or hazard["clearanceM"] > .12:
+        return False
+    body = actor.get("observedFootprint", actor["footprint"])
+    return (actor["id"] == hazard["id"] and actor["kind"] in ("car", "truck", "bus")
+            and actor["ageS"] <= .21 and len(hazard["views"]) == 1
+            and body["axisDeg"] is None)
+
+
 def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
     if any(a.get("unimpededForecast") for a in actors):
@@ -353,7 +363,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
             forward = np.array([math.sin(heading), math.cos(heading)])
             if angle_deg is None:
                 # Motion still locates the center when the camera cannot resolve heading.
-                diameter = math.hypot(shape["lengthM"], shape["widthM"]) if motion else shape["widthM"]
+                diameter = math.hypot(shape["lengthM"], shape["widthM"]) if motion or a.get("unresolvedNearCorner") else shape["widthM"]
                 rad = 0.5 * diameter + uncertainty
                 overlaps = abs(delta @ right) < 0.99 + side_margin + rad and abs(delta @ forward) < 2.33 + rad
             else:
@@ -453,6 +463,7 @@ class TrajectoryPlanner:
         self.observe_taper_returns = False
         self.short_return_offers = set()
         self.walking_return = False
+        self.protect_unresolved_corner = False
         self.bound_recovery_lane = False
         self.change_from = None
         self.slow_lead_since = None
@@ -614,6 +625,7 @@ class TrajectoryPlanner:
         if hazard or occluded_sides or self.tight_flank or turn_lane or self.change_from is not None:
             self.meeting_offset = 0.
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
+        uncertain_corner = self.protect_unresolved_corner and unresolved_corner(hazard, block, abs(speed))
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
         line = light.get("stopLineM", light["mappedLineM"])
@@ -1148,6 +1160,16 @@ class TrajectoryPlanner:
                         angle = math.atan2(lateral(z + 0.5) - x, 0.5)
                         occupied_path.append((path[-1][0], x, z, angle))
                 collision = forecast_intersection(occupied_path, relevant, rear_approaches=rear_approaches if steady else None)
+                if uncertain_corner and not reverse:
+                    # A stationary visible point can lie farther away than a hidden bumper.
+                    # Sweep the circumscribed body, even when the pavement beside that point
+                    # is clear. Never promote a smoothed heading to a current measurement.
+                    obstacle = {**block, "footprint":{**block["footprint"],"axisDeg":None},
+                                "unresolvedNearCorner":True}
+                    overlap = forecast_intersection(occupied_path, [obstacle])
+                    if overlap:
+                        collision=overlap
+                        flanks.discard(block["id"])
                 if collision:
                     reason = "path occupied"
                 if not reverse and block and block["id"] not in flanks and not reason:
