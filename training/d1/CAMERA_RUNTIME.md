@@ -7,3 +7,5 @@ An independent replay used the camera JPEGs and wheel samples from the seed 2944
 Use the embedded script environment for the recorder. For direct Python training, install the same headless wheel and check `drivers.local_vision.camera_runtime.camera_runtime()` before collecting observations. Older receipts do not identify their loaded extension. Do not infer camera parity from a listed package version alone.
 
 The supervisor verifies its child interpreter before launching Chrome. If an older uv environment contains both wheels, it synchronizes the exact environment and reinstalls the headless wheel once. Inspect the loaded binary with `uv run --exact --python 3.12 scripts/nike-commute/record-model.py --camera-runtime`.
+
+[Accelerated camera passes](CAMERA_ACCELERATION.md) use the same source weights and record the alternate runtime in every receipt.

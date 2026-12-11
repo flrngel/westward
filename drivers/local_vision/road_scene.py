@@ -305,15 +305,16 @@ def recover_inside_curb(grid, texture, strokes):
 class RoadSurface:
     def __init__(self):
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = 2
+        from .camera_runtime import fast_camera
+        self.parallel = fast_camera()
+        opts.intra_op_num_threads = 1 if self.parallel else 2
         opts.inter_op_num_threads = 1
         model = hf_hub_download(SURFACE_MODEL, "onnx/model_quantized.onnx", revision=SURFACE_REVISION)
         self.net = ort.InferenceSession(model, sess_options=opts, providers=["CPUExecutionProvider"])
         self.pixels = {name: ground_pixels(name) for name in NAMES}
 
     def segment(self, cameras):
-        segments = {}
-        for name in self.pixels:
+        def classify(name):
             rgb = cv2.cvtColor(cv2.resize(cameras[name], (320, 180)), cv2.COLOR_BGR2RGB)
             image = cv2.resize(rgb, (320, 192)).astype(np.float32) / 255
             image = (image - np.array([0.485, 0.456, 0.406], np.float32)) / np.array(
@@ -322,8 +323,15 @@ class RoadSurface:
             logits = self.net.run(None, {"pixel_values": image.transpose(2, 0, 1)[None]})[0][0]
             ids = logits.argmax(axis=0)
             prob = 1 / np.exp(logits - logits.max(axis=0)).sum(axis=0)
-            segments[name] = rgb, ids, prob
-        return segments
+            return rgb, ids, prob
+
+        if self.parallel:
+            # One bounded batch. Keep independent input quantization per
+            # view and consume results in camera order before any fusion.
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                return dict(zip(self.pixels, pool.map(classify, self.pixels), strict=True))
+        return {name: classify(name) for name in self.pixels}
 
     def reconstruct(self, cameras, crosswalk_paint, boxes, *, segments=None):
         if segments is None:

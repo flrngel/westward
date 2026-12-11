@@ -103,6 +103,9 @@ def join(parts, output, work, result):
 def recorder_command():
     script = str(Path(__file__).with_name("record-model.py"))
     uv = ["uv","run","--exact","--python","3.12"]
+    import os
+    if os.environ.get("WESTWARD_CAMERA_ENGINE", "opencv") == "mlx-fp32":
+        uv.extend(["--with","onnx==1.23.2"])
     probe = subprocess.run([*uv,script,"--camera-runtime"],capture_output=True,text=True)
     if probe.returncode:
         # An older environment can contain both wheels. Removing the extra wheel

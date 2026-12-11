@@ -97,6 +97,12 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             source = branch or (history[0] if history else None)
             if source:
                 previous_run = json.loads(source.with_suffix(".result.json").read_text())
+                from drivers.local_vision.camera_runtime import camera_runtime
+                runtime = camera_runtime()
+                if previous_run.get("cameraRuntime", {}) != runtime and (
+                    "detector" in runtime or "detector" in (previous_run.get("cameraRuntime") or {})
+                ):
+                    raise ValueError("Cannot change the camera engine during a recording")
                 if seed is not None and seed != previous_run["seed"]:
                     raise ValueError("Cannot change the traffic seed when replaying a recording")
                 seed = previous_run["seed"]
@@ -273,7 +279,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         reason = "Contact with a vehicle or solid obstacle"
                     elif state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
                         reason = "Less than 2 m traveled in 90 seconds"
-                    elif state["simSeconds"] >= episode_limit_seconds:
+                    elif state["frame"] >= 60 * episode_limit_seconds:
                         reason = "episode time limit"
                     if not reason and seconds is not None and first_frame - start_frame >= seconds * 60:
                         reason = "Evaluation window complete"
