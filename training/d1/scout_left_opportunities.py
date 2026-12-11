@@ -4,7 +4,8 @@ from pathlib import Path
 import cv2
 from playwright.sync_api import sync_playwright
 from collect_commitment_returns import drive,observe
-from collect_early_lane_sites import LaneKeeper,SETTINGS
+from collect_early_lane_sites import LaneKeeper
+from pass_scout_sets import seeds
 from collect_fresh_choices import CollectionPolicy
 from drivers.local_vision.inertial_calibration import CalibratedGyro
 from drivers.local_vision.memory_pressure import require_headroom
@@ -12,7 +13,7 @@ from teacher_queue_returns import sha
 
 
 def collect(out,sensor,seed,url):
-    if seed not in SETTINGS["train"]:raise ValueError("Only prespecified training traffic")
+    if seed not in seeds(out):raise ValueError("Only prespecified training traffic")
     folder=out/str(seed);folder.mkdir(parents=True,exist_ok=True);tape=folder/"scout.jsonl.gz"
     if (folder/"receipt.json").exists():
         if json.loads((folder/"receipt.json").read_text())["tape"]!=sha(tape):raise ValueError("Damaged scout trace")

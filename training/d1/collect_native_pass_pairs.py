@@ -28,7 +28,7 @@ def scout_prefix(source, seed, sensor):
 
 
 def collect(source, cams, parent, out, url, scout=None):
-    from collect_early_lane_sites import SETTINGS
+    from pass_scout_sets import seeds
     from drivers.local_vision.inertial_calibration import WEIGHTS
     import cv2
     cv2.setNumThreads(1)
@@ -42,7 +42,7 @@ def collect(source, cams, parent, out, url, scout=None):
             pg.route("**/native-pass-training", lambda req: req.fulfill(content_type="text/html", body="<canvas></canvas>"))
             pg.goto(url.rstrip("/") + "/native-pass-training")
             eligible = 0
-            for seed in (SETTINGS["train"] if scout else splits(True)["train"]):
+            for seed in (seeds(scout) if scout else splits(True)["train"]):
                 folder = out / str(seed)
                 folder.mkdir(exist_ok=True)
                 if scout:

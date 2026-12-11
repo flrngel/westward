@@ -42,8 +42,9 @@ def evaluate(rows,m):
                 gainS=sum(values),downsideS=-sum(min(0.,v) for v in values),worstS=min(values,default=0),native=native)
 
 
-def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None):
+def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,left_pairs=None,scout=None,more_left_pairs=None,more_scout=None):
     if bool(left_pairs)!=bool(scout):raise ValueError("A verified scout and native pair directory are needed together")
+    if bool(more_left_pairs)!=bool(more_scout):raise ValueError("Missing extended traffic source")
     data=out/"data";media=out/"photos";data.mkdir(parents=True,exist_ok=True);media.mkdir(exist_ok=True)
     prior=media/"prior"
     if not prior.exists():prior.symlink_to((previous/"photos").resolve(),target_is_directory=True)
@@ -67,7 +68,7 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
             else:continue
             rows.append(z);used.add(key);traffic.add(key[0])
         if group=="train":
-            for folder,placement in [(pairs,None)]+([(left_pairs,scout)] if scout else []):
+            for folder,placement in [(pairs,None)]+([(left_pairs,scout)] if scout else [])+([(more_left_pairs,more_scout)] if more_scout else []):
                 count=0
                 for z,meta in independent_pairs(folder,baseline,media,scout=placement):
                     i=z["input"];k=(i["seed"],i["section"],i["frame"]);side=meta["passChoice"]
@@ -113,5 +114,6 @@ def run(previous,source,positive,negative,pairs,site_clocks,baseline,cache,out,l
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("previous","source","positive","negative","pairs","site_clocks","baseline","out"):p.add_argument(k,type=Path)
+    p.add_argument("--more-scout",type=Path);p.add_argument("--more-left-pairs",type=Path)
     p.add_argument("--scout",type=Path);p.add_argument("--left-pairs",type=Path)
     p.add_argument("--cache",type=Path,required=True,nargs="+");run(**vars(p.parse_args()))

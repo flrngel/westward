@@ -51,14 +51,15 @@ def independent_pairs(root,parent,media,*,scout=None):
     from PIL import Image
     import hashlib
     from teacher_queue_returns import sha
-    from collect_early_lane_sites import SETTINGS
+    from pass_scout_sets import seeds as scout_seeds
     name = "native-left-pairs" if scout else "native-pairs"
+    if scout and (scout/"traffic.json").is_file():name+="-extended"
     link=media/name
     if not link.exists():
         link.symlink_to(root.resolve(),target_is_directory=True)
     if link.resolve()!=root.resolve():
         raise ValueError("Different native-pair photographs")
-    for seed in (SETTINGS["train"] if scout else splits(True)["train"]):
+    for seed in (scout_seeds(scout) if scout else splits(True)["train"]):
         folder=root/str(seed);r=json.loads((folder/"receipt.json").read_text())
         if r["seed"]!=seed or r["revision"]!=identity(parent):
             raise ValueError("Different paired driver or traffic")
