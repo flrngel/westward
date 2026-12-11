@@ -103,6 +103,7 @@ class SensorPolicy:
         self.bend_geometry = None
         self.queue_model = None
         self.corridor_model = None
+        self.pace_model = None
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
         path = str(checkpoint) if checkpoint is not None and not adapter else snapshot_download(
             MODEL,
@@ -112,7 +113,8 @@ class SensorPolicy:
         self.model = load(path)[0]
         if adapter:
             attach(self.model, Path(checkpoint))
-            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc
+            from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace
+            self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
@@ -145,7 +147,8 @@ class SensorPolicy:
         bend_model=getattr(self,"bend_geometry",None)
         queue_model=getattr(self,"queue_model",None)
         corridor_model=getattr(self,"corridor_model",None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model)) else None
+        pace_model = getattr(self, "pace_model", None)
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model)) else None
         scene = self.planner.plan(
             packet,
             self.harness.route,
@@ -156,6 +159,32 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
+        if pace_model is not None and self.planner.change_from is None and not self.queue_hold:
+            from .rolling_pace import observation, confidence, supported, infer, project
+            reading = observation(packet, scene)
+            if reading is not None:
+                features, bound = reading
+                base = scene["plans"][1]
+                probability = confidence(pace_model, features)
+                if supported(features, probability, pace_model["threshold"][2]):
+                    delta = infer(pace_model, features)
+                    offer = project(speed, base["targetMps"], bound, delta, pace_model["parameters"][2])
+                    if offer > base["targetMps"] + .05:
+                        trial = TrajectoryPlanner()
+                        trial.restore(prior)
+                        trial.arc_model = self.planner.arc_model
+                        trial.checked_upstream_return = self.planner.checked_upstream_return
+                        trial.registered_rear_divider = self.planner.registered_rear_divider
+                        trial.compare_visible_lanes = self.planner.compare_visible_lanes
+                        checked = trial.plan(packet, self.harness.route, grid, crossing, edges,
+                                             self.harness.time, False, self.harness.vectors, through_target=offer)
+                        path = checked["plans"][1]
+                        if (path["name"]=="proceed" and path["allowed"] and not path["conflict"]
+                                and not checked["rule"] and path["path"]==base["path"]
+                                and base["targetMps"]+.04 < path["targetMps"] <= bound):
+                            scene["plans"][1] = {**path, "paceEvidence":dict(
+                                originalTargetMps=base["targetMps"], predictedDeltaMps=delta,
+                                probability=probability, ceilingMps=bound)}
         if corridor_model is not None and self.planner.change_from is None and not self.queue_hold:
             from .corridor_motion import eligible,features,score
             evidence=features(packet,scene) if eligible(packet,scene) else None
@@ -642,6 +671,8 @@ class SensorPolicy:
                 and gap > 2.7 + .65 * speed + speed**2 / (2*4.5)):
             onset = min(-.85, vehicle["longitudinalAccelMps2"] - 1.1)
             acceleration = max(acceleration, onset)
+        if "paceEvidence" in plan:
+            acceleration = min(acceleration, (plan["paceEvidence"]["ceilingMps"] - speed) / .2)
         if "corridorEvidence" in plan:
             bound=plan["corridorEvidence"]["stationaryMaximumMps"]
             acceleration=min(acceleration,(bound-speed)/.2)

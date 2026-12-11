@@ -2,7 +2,7 @@
 import argparse,json
 from pathlib import Path
 
-def grade(reference,candidate,arc=False):
+def grade(reference,candidate,arc=False,pace=False):
     receipts=[json.loads(p.with_suffix('.result.json').read_text())for p in (reference,candidate)]
     a,b=receipts
     for field in ('seed','trafficDensity','routeStartM','routeIndex','controlHz','instrumentHz','decisionInputSchema','cameraRuntime'):
@@ -18,7 +18,7 @@ def grade(reference,candidate,arc=False):
                 if q['observationFrame']!=fr or op['frame']!=fr+12:raise ValueError('Skipped control')
                 if any(op['actualCommand'][k]!=x for k,x in q['command'].items()):raise ValueError('Intervention')
                 clean[j]&=d['authority']in ('model','guard') and op['motion']=='road' and not(op['disabled']or op['collisions']or c['contacts']or c['peopleHit']or any(t['aspect']=='red' for t in op.get('signalCrossings',[])))
-            d=v['decisionInterval'];plan=v['roadScene']['plans'][1];proof=plan.get('corridorEvidence')
+            d=v['decisionInterval'];plan=v['roadScene']['plans'][1];proof=plan.get('paceEvidence' if pace else 'corridorEvidence')
             if arc:
                 projected=[a for a in v['roadScene']['actors'] if a.get('forecastSource')=='measured approach along bend']
                 proof=dict(actors=[a['id']for a in projected]) if projected else None
@@ -42,4 +42,4 @@ def grade(reference,candidate,arc=False):
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__)
     for k in ('reference','candidate','out'):p.add_argument(k,type=Path)
-    p.add_argument('--arc',action='store_true');t=p.parse_args();q=grade(t.reference,t.candidate,t.arc);t.out.write_text(json.dumps(q,indent=2));print(q)
+    p.add_argument('--pace',action='store_true');p.add_argument('--arc',action='store_true');t=p.parse_args();q=grade(t.reference,t.candidate,t.arc,t.pace);t.out.write_text(json.dumps(q,indent=2));print(q)

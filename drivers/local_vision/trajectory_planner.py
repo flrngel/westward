@@ -529,7 +529,7 @@ class TrajectoryPlanner:
         return dict(rightM=round(anchor["rightM"] * scale, 2), views=anchor["views"],
                     travelSincePaintM=round(distance, 2), ageS=round(now - anchor["time"], 2))
 
-    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors):
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, *, through_target=None):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
@@ -919,7 +919,10 @@ class TrajectoryPlanner:
                 if stop_line is not None or returning:
                     target = min(target, safe)
             elif name != "yield" and not reverse:
-                target = min(target, safe)
+                longitudinal = safe
+                if name == "proceed" and through_target is not None and path_stop is None and not queue_hold:
+                    longitudinal = through_target
+                target = min(target, longitudinal)
             if approaching_taper:
                 target = min(target, stop_speed(taper_line, speed))
             walls = {}
@@ -971,17 +974,18 @@ class TrajectoryPlanner:
                    and turn_past_queue(vision, actors, preview, apex_ahead, speed, vehicle["rackDeg"]))
             if arc:
                 target = min(1., cap)
+            pace = through_target is not None and name == "proceed"
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
                 step_target = abs(target)
-                if gap is not None and not reverse and not shifting_lane and not arc and not (approach and step == 1):
+                if gap is not None and not reverse and not shifting_lane and not arc and not ((approach or pace) and step == 1):
                     future_gap = gap + lead_speed * (t - dt) - d
                     step_target = min(step_target, following_target(cap, v, lead_speed, future_gap))
                 if path_stop is not None and not reverse:
                     step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
-                if name == "slow_for_traffic":
+                if name == "slow_for_traffic" or pace:
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
                     accel = pedal_acceleration(v, step_target)
