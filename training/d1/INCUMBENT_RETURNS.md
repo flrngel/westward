@@ -280,3 +280,13 @@ The signal adjustment kept the yield probability unchanged and flipped an option
 Run `fit_meeting_forest.py ROOT PARENT OUT` to estimate offset and heading at closest approach with two absolute-error regressors. At junctions at least one observation must contain multiple cameras. Retain the raw forecast through the immediate approach, the current fitted shape, the longitudinal prediction and the other actors. Check the alternative path every 125 ms with at least 0.35 m extra uncertainty. Only linear forecasts can be revised. D1 still chooses whether to proceed.
 
 On excluded training traffic the mean lateral error fell from 0.566 to 0.494 m and orientation error from 14.66 to 2.48 degrees. Development errors fell from 0.621 to 0.500 m and from 16.84 to 4.19 degrees. Sixty-five changed proposals across both checks had at least 0.636 m recorded separation. The offline replay assumes other traffic follows its recorded trajectory.
+
+### D1 preference between waiting and a checked stop
+
+The completed model had no learned correction for menus containing `slow_for_traffic`. A fixed replay of other vehicles is particularly unreliable for a hypothetical stop. A following vehicle can keep moving even after the counterfactual ego has stopped. Instead, fork the training simulator and let all traffic respond. Use the training referee at fad2046, with a separate driver checkout.
+
+1. Run `exact_motion_sites.py ROOT PREVIOUS --url REFEREE` with the original native development tapes.
+2. Run `collect_checked_roll.py ROOT PREVIOUS EXTRA --url REFEREE` to include close votes for creeping as well as waiting. The comparison reproduces the original applied command before branching. Each arm drives for one observation, then separately verifies a stop over 5.2 s and measures up to 48 s of matched progress. Both orders must repeat.
+3. Run `fit_checked_roll.py PREVIOUS EXTRA ORIGINAL OUT`. Fit the residual on top of D1's log odds. Use first arrival, the last two observed markers and the stopping and continuation checks. The model only adjusts near ties for the offered half-second accelerating approach. The maximum multiplier is 1.4. It cannot introduce new paths, steer, override a stop line or see the referee.
+
+Thirty-eight additional physical pairs yielded 52 qualifying training examples with the earlier archive, plus 11 validation and 13 test examples. Omitting one training seed at a time changed only two decisions, both on the same traffic seed. The original validation and test splits changed six, with zero failed physical checks on the changed pairs and just 0.3 s total gain at the last two markers. These sites informed model design. Their time differences are local comparisons and cannot be added to predict a trip duration.

@@ -52,7 +52,8 @@ class ManeuverAdapter:
         if self.new_lane_opportunities:
             if self.pass_preference is not None:raise ValueError("Two different pass readouts on one policy")
             self.pass_preference=load(path/NEW_FILE,path/WEIGHTS,early=True)
-        from . import pass_margin
+        from . import pass_margin, checked_roll
+        self.checked_roll = checked_roll.load(path)
         self.pass_margin = pass_margin.load(path/pass_margin.FILE, path/WEIGHTS)
         if sum(m is not None for m in (self.pass_margin,self.return_cost,self.pass_preference)) > 1:
             raise ValueError("Multiple pass models")
@@ -74,6 +75,9 @@ class ManeuverAdapter:
 
     def predict(self, names, hidden, state, prior, *, geometry=None):
         p=self.base_probabilities(names,hidden,state,prior)
+        if self.checked_roll is not None and "slow_for_traffic" in names:
+            from .checked_roll import adjust
+            p = adjust(names, state, p, self.checked_roll)
         if self.pass_margin is not None:
             from .pass_margin import predict
             return predict(names,hidden,state,p,self.pass_geometry if geometry is None else geometry,self.pass_margin)
@@ -107,6 +111,8 @@ class ManeuverEngine(SystemOne):
         from .compact_motion import load
 
         self.compact_motion = load(path)
+        if self.compact_motion is not None and self.adapter.checked_roll is not None:
+            raise ValueError("Rolling approach calibration requires full D1 prompts")
 
     def _request(self, state, qs, media, size):
         # Keep the extra input local to this request, even for batched inference.
@@ -158,7 +164,8 @@ class ManeuverEngine(SystemOne):
             # a later learned pass model. Its frozen System One logits are still a valid prior.
             active_cost = (self.adapter.return_cost is not None or self.adapter.pass_margin is not None) and any(n in self.pass_geometry for n in names)
             active_pass = self.adapter.pass_preference is not None and any(n in ("change_left","change_right") for n in names)
-            if names in self.adapter.heads or active_cost or active_pass:
+            rolling = self.adapter.checked_roll is not None and "slow_for_traffic" in names
+            if names in self.adapter.heads or active_cost or active_pass or rolling:
                 (slot,) = slots
                 result = self.adapter.predict(names, np.array(hidden[slot]), self.driving_state, probabilities[i], geometry=self.pass_geometry)
                 probabilities[i] = np.asarray(result).tolist()
