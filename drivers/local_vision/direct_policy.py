@@ -232,6 +232,8 @@ class SensorPolicy:
         self.bend_geometry = None
         self.queue_model = None
         self.corridor_model = None
+        self.optical_departure = None
+        self.departure_history = []
         self.pacing_residual = None
         self.pace_model = None
         self.release_model = None
@@ -259,7 +261,8 @@ class SensorPolicy:
             from . import queue_tracking, reserve_response, trailing_response, oblique_motion, outer_lane, depth_rate, flank_fusion
             self.planner.outer_gain = outer_lane.load(Path(checkpoint)/outer_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.flank_model = flank_fusion.load(Path(checkpoint)/flank_fusion.FILE, Path(checkpoint)/WEIGHTS)
-            from . import lane_curvature, opening_lane, pacing_residual
+            from . import lane_curvature, opening_lane, pacing_residual, optical_departure
+            self.optical_departure = optical_departure.load(Path(checkpoint)/optical_departure.FILE, Path(checkpoint)/WEIGHTS)
             self.pacing_residual = pacing_residual.load(Path(checkpoint)/pacing_residual.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.opening_reserve = opening_lane.load(Path(checkpoint)/opening_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.curvature_gain = lane_curvature.load(Path(checkpoint)/lane_curvature.FILE, Path(checkpoint)/WEIGHTS)
@@ -275,6 +278,8 @@ class SensorPolicy:
             if self.release_model is not None and (self.pace_model is not None or self.corridor_model is not None):
                 raise ValueError("Conflicting forward pace readouts")
             self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
+            if self.optical_departure and self.queue_model is not None:
+                raise ValueError("Conflicting queue departure models")
             if self.queue_model is not None:
                 self.queue_evidence = queue_consensus.Evidence()
             self.bend_geometry = bend_geometry.load(Path(checkpoint)/bend_geometry.FILE,Path(checkpoint)/WEIGHTS)
@@ -285,6 +290,7 @@ class SensorPolicy:
         self.road_users.restore(state.get("roadUserHistory", {}))
         self.intent.active = state.get("activeIntent", {})
         self.clear_since = state.get("clearSince")
+        self.departure_history = state.get("departureHistory", [])
         self.receiver_history = state.get("receiverHistory", [])
         if getattr(self,"queue_model",None) is not None:
             self.queue_evidence.restore(state.get("queueEvidence", {}))
@@ -312,8 +318,9 @@ class SensorPolicy:
         corridor_model=getattr(self,"corridor_model",None)
         pace_model = getattr(self, "pace_model", None)
         release_model = getattr(self, "release_model", None)
+        departure = getattr(self, "optical_departure", None)
         residual = getattr(self, "pacing_residual", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual)) else None
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -332,6 +339,26 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
+        if departure:
+            from .optical_departure import observe as observe_departure, limit
+            self.departure_history, reading = observe_departure(self.harness.time, packet, scene, self.departure_history)
+            ceiling = limit(reading, packet, departure)
+            if (ceiling and self.queue_hold and not self.planner.lane_side
+                    and self.planner.change_from is None and vehicle["gear"] == "D"):
+                from copy import deepcopy
+                trial = deepcopy(self.planner)
+                trial.restore(prior)
+                # Only re-evaluate the standstill latch. Keep the detector's
+                # complete range/velocity packet, stop lines and sweep.
+                cap = min(ceiling, nav["curveSpeedMph"] * MPS_PER_MPH)
+                bounded = {**packet, "routeEstimate": {**nav, "curveSpeedMph": cap/MPS_PER_MPH}}
+                checked = trial.plan(bounded, self.harness.route, grid, crossing, edges,
+                                     self.harness.time, False, self.harness.vectors)
+                p = checked["plans"][1]
+                if (p["name"] == "proceed" and p["allowed"] and not p["conflict"] and not checked["rule"]
+                        and .1 < p["targetMps"] <= cap and "turnApexAheadM" not in p
+                        and p["path"] == scene["plans"][1]["path"]):
+                    scene["plans"][1] = {**p, "opticalDepartureLimitMps": ceiling}
         if (residual is not None and self.planner.change_from is None and not self.queue_hold
                 and not scene["plans"][1].get("reserveGain")):
             from .pacing_residual import features as pacing_features, proposal
@@ -880,6 +907,7 @@ class SensorPolicy:
                           "activeIntent": self.intent.active, "recentContext": self.recent_context,
                           "clearSince": self.clear_since,
                           **({"receiverHistory":self.receiver_history} if getattr(self,"receiver_cut",None) is not None else {}),
+                          **({"departureHistory": self.departure_history} if departure else {}),
                           **({"queueEvidence": self.queue_evidence.state()} if queue_model is not None else {})},
             guard=scene["rule"] if len(allowed) == 1 else None,
             targetMph=target / MPS_PER_MPH,
