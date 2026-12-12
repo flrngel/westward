@@ -11,13 +11,29 @@ from .trajectory_planner import pedal_acceleration
 FILE = "moving-reserve.safetensors"
 SCHEMA = "westward-moving-reserve-v1"
 WIDTH = 152
+FLOW_FILE = "moving-flow.safetensors"
+FLOW_SCHEMA = "westward-moving-flow-v1"
+FLOW_THRESHOLD = 0.85
 
 
 def load(path, parent):
+    flow = (path / FLOW_FILE).exists()
+    if flow and (path / FILE).exists():
+        raise ValueError("Choose one rolling reserve")
+    if flow:
+        return {"flow": camera.load(path / FLOW_FILE, parent, schema=FLOW_SCHEMA, width=WIDTH)}
     return camera.load(path / FILE, parent, schema=SCHEMA, width=WIDTH)
 
 
-def propose(packet, scene):
+def flow_room(v, gap, lead, cap, step):
+    # Restore the moving headway only when the measured stop reserve also
+    # survives simultaneous errors in range and lead velocity.
+    limit = following_speed_after_step(v, gap - 0.6, max(0.0, lead - 0.6), 0.2)
+    headway = 1.2 if cap <= 30 * 0.44704 else 1.4
+    return limit, gap >= 2.7 + headway * v and v + 0.2 * step <= limit
+
+
+def propose(packet, scene, *, flow=False):
     q = packet["vision"]
     bus = packet["vehicle"]
     p = scene["plans"][1]
@@ -66,6 +82,8 @@ def propose(packet, scene):
     step = pedal_acceleration(v, offer)
     if step <= a + 0.15 or step > a + 1.13 or v + 0.2 * step > ceiling + 0.001 or offer <= t:
         return
+    if flow:
+        return a, step, offer, *flow_room(v, g, u, cap, step)
     # Keep steady following untouched. Also check range and speed errors together.
     limit = following_speed_after_step(v, g - 0.5, max(0.0, u - 0.5), 0.2)
     use = (
@@ -120,13 +138,24 @@ def features(packet, scene, base):
 
 
 def recheck(model, planner, prior, packet, scene, harness, jpeg):
-    action = propose(packet, scene)
+    flow = isinstance(model, dict)
+    action = propose(packet, scene, flow=flow)
     if not action or not action[-1]:
         return
     _, _, offer, limit, _ = action
     base = camera.image_features(
         *camera.crop(jpeg), packet["vision"], packet["vehicle"], scene["plans"][1]["path"]
     )
-    score = camera.probability(model, features(packet, scene, base))
-    if score > 0.65:
-        camera.sweep(planner, prior, packet, scene, harness, offer, limit, score, "rolling visual reserve")
+    score = camera.probability(model["flow"] if flow else model, features(packet, scene, base))
+    if score > (FLOW_THRESHOLD if flow else 0.65):
+        camera.sweep(
+            planner,
+            prior,
+            packet,
+            scene,
+            harness,
+            offer,
+            limit,
+            score,
+            "moving flow" if flow else "rolling visual reserve",
+        )

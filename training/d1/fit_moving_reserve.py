@@ -33,11 +33,18 @@ def rows(root, k, n):
         yield np.r_[y["frame"], v, reserve, a, goal, choice, eligible, model.features(packet, scene, x)]
 
 
-def fit(data, keys):
+FLOW_TRAIN = (*TRAIN, "503033n", "509033n", "439031n", "481091n", "363017n")
+
+
+def fit(data, keys, flow=False):
     a = np.vstack([data[k] for k in keys])
     v, limit, base, goal, choice = a[:, 1:6].T
     y = (goal > (base + choice) * 0.5 + 0.1) & (limit >= v + 0.2 * choice)
     weight = np.where(limit < v + 0.2 * choice + 0.05, 4.0, 1.0)
+    if flow:
+        y = (goal > (base + choice) * 0.5 + 0.1) & (limit >= v + 0.2 * choice + 0.02)
+        cost = np.abs(np.abs(goal - base) - np.abs(goal - choice))
+        weight = np.where(limit < v + 0.2 * choice + 0.1, 6.0, 1.0) * (0.15 + cost**2)
     tree = HistGradientBoostingClassifier(
         max_iter=100,
         learning_rate=0.13,
@@ -51,7 +58,7 @@ def fit(data, keys):
     return tree.fit(a[:, 7:], y, sample_weight=weight)
 
 
-def assess(data, keys, tree, restored=None):
+def assess(data, keys, tree, restored=None, *, flow=False):
     a = np.vstack([data[k] for k in keys])
     p = tree.predict_proba(a[:, 7:])[:, 1]
     if restored:
@@ -60,6 +67,10 @@ def assess(data, keys, tree, restored=None):
         )
     v, limit, base, goal, choice, eligible = a[:, 1:7].T
     use = (p > 0.65) & (eligible > 0)
+    if flow:
+        gap, lead, cap = a[:, 8], np.maximum(0.0, a[:, 9]), v + a[:, -11]
+        room = [model.flow_room(*row)[1] for row in zip(v, gap, lead, cap, choice, strict=True)]
+        use = (p > model.FLOW_THRESHOLD) & room
     improvement = np.abs(goal - base) - np.abs(goal - choice)
     return {
         "rows": len(a),
@@ -70,7 +81,8 @@ def assess(data, keys, tree, restored=None):
     }
 
 
-def train(cache, parent, out):
+def train(cache, parent, out, *, flow=False):
+    split = FLOW_TRAIN if flow else TRAIN
     data = {}
     for k, n in [(s, False) for s in TEACHERS] + [(s, True) for s in NATIVE]:
         key = f"{k}{'n' if n else 't'}"
@@ -78,32 +90,36 @@ def train(cache, parent, out):
         if a.shape[1] != model.WIDTH + 7 or not np.isfinite(a).all():
             raise ValueError("Invalid camera features")
         data[key] = a
-    val = [k for k in data if k.endswith("t") and k not in TRAIN]
-    test = [k for k in data if k.endswith("n") and k not in TRAIN]
+    val = [k for k in data if k.endswith("t") and k not in split]
+    test = [k for k in data if k.endswith("n") and k not in split]
     cv = {}
-    for seed in sorted({k[:-1] for k in TRAIN}):
-        omitted = [k for k in TRAIN if k[:-1] == seed]
-        cv[seed] = assess(data, omitted, fit(data, [k for k in TRAIN if k not in omitted]))
-    tree = fit(data, TRAIN)
-    weights = out / model.FILE
+    for seed in sorted({k[:-1] for k in split}):
+        omitted = [k for k in split if k[:-1] == seed]
+        cv[seed] = assess(data, omitted, fit(data, [k for k in split if k not in omitted], flow), flow=flow)
+    tree = fit(data, split, flow)
+    weights = out / (model.FLOW_FILE if flow else model.FILE)
     save_file(
-        parameters(tree), str(weights), metadata={**camera.meta(parent / WEIGHTS), "schema": model.SCHEMA}
+        parameters(tree),
+        str(weights),
+        metadata={**camera.meta(parent / WEIGHTS), "schema": model.FLOW_SCHEMA if flow else model.SCHEMA},
     )
     restored = model.load(out, parent / WEIGHTS)
+    if flow:
+        restored = restored["flow"]
     report = {
-        name: assess(data, keys, tree, restored)
-        for name, keys in [("train", TRAIN), ("development", val), ("native", test)]
+        name: assess(data, keys, tree, restored, flow=flow)
+        for name, keys in [("train", split), ("development", val), ("native", test)]
     }
     ok = (
         all(
             not r["exceedsReserve"] and r["absoluteErrorReductionSum"] >= 0
             for r in [*cv.values(), *report.values()]
         )
-        and sum(r["proposals"] for r in cv.values()) >= 50
+        and sum(r["proposals"] for r in cv.values()) >= (180 if flow else 50)
         and report["native"]["proposals"] >= 25
         and report["native"]["absoluteErrorReductionSum"] > 0
     )
-    report.update(cv=cv, passed=ok, trainTraffic=TRAIN, nativeTraffic=test, developmentTraffic=val)
+    report.update(cv=cv, passed=ok, trainTraffic=split, nativeTraffic=test, developmentTraffic=val)
     (out / "report.json").write_text(json.dumps(report, indent=2))
     print(report, flush=True)
     if ok:
@@ -121,6 +137,7 @@ if __name__ == "__main__":
     p.add_argument("root", type=Path)
     p.add_argument("parent", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument("--flow", action="store_true")
     args = p.parse_args()
     cache = args.out / "examples"
     cache.mkdir(exist_ok=True, parents=True)
@@ -129,4 +146,4 @@ if __name__ == "__main__":
         samples = list(rows(args.root, k, n))
         print(key, len(samples), flush=True)
         np.savez(cache / (key + ".npz"), r=samples)
-    train(cache, args.parent, args.out)
+    train(cache, args.parent, args.out, flow=args.flow)
