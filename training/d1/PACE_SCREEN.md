@@ -22,3 +22,9 @@ Run `python training/d1/audit_route_times.py "$RUN_ROOT" sections.json` only for
 On 35 archived clean, unassisted evaluations of seed 61583, two reached the entrance. The shortest was 2317.23 s. Taking the shortest observed traversal separately for each 2 km section and then the final approach totals 1943.47 s. With 1 km sections the sum is 1777.27 s. These sums combine incompatible trajectories and arrival phases. They do not establish that a particular time is attainable. Only two recordings cover the last 2 km.
 
 The largest 1 km difference is from 9 to 10 km. The fastest completion took about 229 s there. Another drive took 73 s, including 99 fewer seconds below 1 mph. That other drive missed the overall deadline too. A 160 s departure alone does not predict late traffic. The newer D1 signal-margin policy gained 91.72 m in the departure test and still missed Nike with 5147.29 m remaining. No incomplete movie supersedes the previous clean finish.
+
+## Adaptive training screen
+
+Add `--adaptive` to the builder to set the margin independently at each split. Take the difference between the two shortest observed suffix times, round up to whole seconds, add 10 seconds, and cap at 90 seconds. Space checks by at least 27 s so that a sudden drop in uncertainty cannot make deadlines run backwards. Checks at or after the time limit are discarded. The default schedule is unchanged.
+
+Leave-one-traffic-out replays retained the same two near-target trips and rejected the same four slow trips. On eight archived failures (470, 484, 489–492, 494 and 496), the shorter schedule would have avoided 23,605 control ticks and 10,429 model calls compared with the original screen or the actual end, whichever came first. This estimate is retrospective. Two nearby clocks may both be slow, and a novel fast recovery could be missed. Keep this option off for the final evaluation.

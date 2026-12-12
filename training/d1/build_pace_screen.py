@@ -53,14 +53,26 @@ def read(root, seed):
     return {"origin": origin, "end": end[0], "times": times, "digest": digest.hexdigest()}
 
 
-def checks(rows, seconds):
-    return [
-        math.ceil((seconds * 60 - min(r["end"] - r["times"][i] for r in rows) + 90 * 60) / 12) * 12
-        for i in range(len(SPLITS))
-    ]
+def checks(rows, seconds, adaptive=False):
+    if len(rows) < 2:
+        raise ValueError("Need independent suffixes to measure clock spread")
+    schedule = []
+    for i in range(len(SPLITS)):
+        fastest, second = sorted(r["end"] - r["times"][i] for r in rows)[:2]
+        # When two independent drives have nearly the same fastest suffix,
+        # a full extra 90 seconds admits many slow starts. Keep the upper
+        # allowance wherever their travel times disagree. Round outward.
+        slack = min(90, 10 + math.ceil((second - fastest) / 60)) if adaptive else 90
+        frame = math.ceil(((seconds + slack) * 60 - fastest) / 12) * 12
+        if adaptive and schedule:
+            # A narrower margin must not place two checks at the same instant.
+            # Allow at least 27 seconds to cover the next 500 m.
+            frame = max(frame, schedule[-1] + 27 * 60)
+        schedule.append(frame)
+    return schedule
 
 
-def build(root, out):
+def build(root, out, adaptive=False):
     rows = {k: read(root, k) for k in SEEDS}
     seconds = 1800
     origin = rows[SEEDS[0]]["origin"]
@@ -68,13 +80,13 @@ def build(root, out):
     for k, r in rows.items():
         if abs(r["origin"] - origin) > 0.01:
             raise ValueError("Mixed origins")
-        hold = checks([v for s, v in rows.items() if s != k], seconds)
+        hold = checks([v for s, v in rows.items() if s != k], seconds, adaptive)
         misses = [t > c for t, c in zip(r["times"], hold, strict=True)]
         stopped = any(a and b for a, b in itertools.pairwise(misses))
         validation[k] = {"actualSeconds": r["end"] / 60, "wouldStop": stopped}
         if stopped and r["end"] <= 60 * (seconds + 10):
             raise ValueError("Early stop rejected a near-target independent trip")
-    schedule = checks(list(rows.values()), seconds)
+    schedule = checks(list(rows.values()), seconds, adaptive)
     schedule = [f for f in schedule if f < seconds * 60]
     data = {
         "schema": SCHEMA,
@@ -86,6 +98,8 @@ def build(root, out):
         "sources": {str(k): r["digest"] for k, r in rows.items()},
         "heldOut": validation,
     }
+    if adaptive:
+        data["margin"] = "fastest-two-spread-plus-10-max-90"
     out.write_text(json.dumps(data, indent=2) + "\n")
     print(validation)
 
@@ -94,4 +108,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("out", type=Path)
+    p.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="Use the fastest two independent suffix clocks to set slack.",
+    )
     build(**vars(p.parse_args()))
