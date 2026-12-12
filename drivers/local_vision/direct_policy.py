@@ -285,6 +285,10 @@ class SensorPolicy:
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
             from . import short_approach, pedal_preview, parallel_clearance, meeting_history, queue_preview
+            from . import visual_reserve
+            self.visual_reserve = visual_reserve.load(
+                Path(checkpoint)/visual_reserve.FILE, Path(checkpoint)/WEIGHTS
+            )
             self.queue_preview = queue_preview.load(Path(checkpoint)/queue_preview.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.meeting_model = meeting_history.load(
                 Path(checkpoint)/meeting_history.FILE, Path(checkpoint)/WEIGHTS
@@ -348,8 +352,9 @@ class SensorPolicy:
         brake_model = getattr(self, "brake_onset", None)
         arc_lead_model = getattr(self, "arc_lead", None)
         preview = getattr(self, "pedal_preview", None)
+        visual_model = getattr(self, "visual_reserve", None)
         rolling_preview = getattr(self, "queue_preview", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview)) else None
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview,visual_model)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -557,6 +562,10 @@ class SensorPolicy:
                 and not self.planner.lane_side):
             from .queue_preview import apply
             apply(rolling_preview, self.planner, prior, packet, scene, self.harness)
+        if (visual_model is not None and not self.queue_hold and self.planner.change_from is None
+                and not self.planner.lane_side):
+            from .visual_reserve import recheck
+            recheck(visual_model, self.planner, prior, packet, scene, self.harness, jpeg)
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
         # All local tracks remain in the visual scene and collision checks.
