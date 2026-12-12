@@ -50,17 +50,28 @@ def collect(root, seed):
                 "seed": seed,
                 "frame": fr,
                 "speed": v,
+                "measured": row["observation"]["vehicle"]["longitudinalAccelMps2"],
                 "target": p["targetMps"],
                 "desired": max(0.0, min(DRIVE_ACCEL, a)),
             }
 
 
-def fit(rows):
+def fit(rows, inertial=False):
     # Balance traffic seeds and shrink toward the original gain. Near saturation
     # the actual pedal clips, so fit the clipped forward response directly.
     groups = [[r for r in rows if r["seed"] == k] for k in sorted({r["seed"] for r in rows})]
     if len(groups) < 2:
         raise ValueError("Need independent traffic groups")
+
+    if inertial:
+        # Regularize the fitted pedal gain toward the unmodified through
+        # response and the effect of the current acceleration toward zero.
+        delta = np.array([r["target"] - r["speed"] for r in rows])
+        design = delta[:, None] * np.array([[1.0, r["measured"] / 3.55] for r in rows])
+        y = np.array([r["desired"] for r in rows])
+        penalty = np.diag([0.25, 0.5]) * len(rows)
+        weights = np.linalg.solve(design.T @ design + penalty, design.T @ y + penalty @ [2.4, 0.0])
+        return tuple(map(float, weights))
 
     def loss(g):
         return (
@@ -88,7 +99,9 @@ def grade(rows, gain):
     after = []
     for r in rows:
         old = pedal_acceleration(r["speed"], r["target"])
-        new = pedal_acceleration(r["speed"], r["target"], reserve_gain=gain)
+        new = pedal_acceleration(
+            r["speed"], r["target"], reserve_gain=response.response_gain(gain, r["measured"])
+        )
         if not 0 <= new <= old:
             raise ValueError("Positive approach envelope violated")
         before.append(abs(old - r["desired"]))
@@ -98,15 +111,20 @@ def grade(rows, gain):
     return {"gain": gain, "n": len(rows), "before": float(np.mean(before)), "after": float(np.mean(after))}
 
 
-def train(root, parent, out):
+def train(root, parent, out, inertial=False):
     out.mkdir(exist_ok=True, parents=True)
     groups = {seed: list(collect(root, seed)) for seed in TEACHERS}
     (out / "rows.json").write_text(json.dumps(groups))
     train = [r for k in TEACHERS[:4] for r in groups[k]]
-    cv = {s: grade(groups[s], fit([r for r in train if r["seed"] != s])) for s in TEACHERS[:4]}
-    gain = fit(train)
+    cv = {s: grade(groups[s], fit([r for r in train if r["seed"] != s], inertial)) for s in TEACHERS[:4]}
+    gain = fit(train, inertial)
     held = {s: grade(groups[s], gain) for s in TEACHERS[4:]}
     ok = all(q["after"] < q["before"] for q in [*cv.values(), *held.values()])
+    if inertial:
+        for seed, scores in {**cv, **held}.items():
+            original = fit([r for r in train if r["seed"] != seed])
+            scores["constant"] = grade(groups[seed], original)["after"]
+            ok = ok and scores["after"] < scores["constant"]
     if ok:
         export(parent, out, gain, module=response, key="gain")
     report = {"gain": gain, "cv": cv, "held": held, "passed": ok}
@@ -118,4 +136,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "parent", "out"):
         p.add_argument(name, type=Path)
+    p.add_argument("--inertial", action="store_true")
     train(**vars(p.parse_args()))

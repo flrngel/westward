@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
-from .reserve_response import eligible as modulate_reserve
+from .reserve_response import eligible as modulate_reserve, response_gain
 from .lane_motion import predict_tracks
 from .lane_traffic import observed_choices
 from .oncoming import predict_oncoming
@@ -1024,7 +1024,8 @@ class TrajectoryPlanner:
                 target = min(1., cap)
             pace = through_target is not None and name == "proceed"
             # Check the same approach response that the tracker will apply.
-            response = (self.reserve_gain if self.reserve_gain and
+            response = (response_gain(self.reserve_gain, vehicle["longitudinalAccelMps2"])
+                        if self.reserve_gain and
                         modulate_reserve(reserve, speed, round(target, 2), path_stop) else None)
             for step in range(1, 13):
                 dt = 0.25

@@ -19,9 +19,18 @@ def load(path, parent):
         if f.metadata() != meta(parent) or list(f.keys()) != ["gain"]:
             raise ValueError("Incompatible reserve response checkpoint")
         gain = f.get_tensor("gain")
+    if gain.shape == (2,) and 0.8 <= gain[0] <= 2.4 and 0 <= gain[1] <= 1.6:
+        return tuple(map(float, gain))
     if gain.shape != (1,) or not 0.8 <= gain[0] <= 2.4:
         raise ValueError("Invalid reserve gain")
     return float(gain[0])
+
+
+def response_gain(setting, measured):
+    if isinstance(setting, tuple):
+        base, slope = setting
+        return min(2.4, max(0.8, base + slope * measured / 3.55))
+    return setting
 
 
 def eligible(reserve, speed, target, line):

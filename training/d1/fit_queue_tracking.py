@@ -109,7 +109,7 @@ def export(parent, out, gain, *, module=queue_tracking, key="sustain"):
     for src in parent.glob("*.safetensors"):
         if src.name not in (through_interval.FILE, module.FILE):
             shutil.copy2(src, dest / src.name)
-    save_file({key: np.array([gain])}, str(dest / module.FILE), metadata=module.meta(parent / WEIGHTS))
+    save_file({key: np.atleast_1d(gain)}, str(dest / module.FILE), metadata=module.meta(parent / WEIGHTS))
     setting = through_interval.load(parent)
     if setting is not None:
         save_file(
