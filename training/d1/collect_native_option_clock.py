@@ -29,12 +29,12 @@ def select(source,seed):
     keep=[z for rows in groups.values() for z in sorted(rows)[:2]]
     limit=32 if seed==11003 else 14
     return eligible,{fr:n for h,fr,n,hold in sum([sorted([z for z in keep if z[3]==v])[:limit] for v in (False,True)],[])}
-def run(source,out,url):
+def run(source,out,url,*,selector=select):
     rc=json.loads(source.with_suffix(".result.json").read_text());seed=rc["seed"]
     if seed not in SEEDS or rc["routeIndex"]!=2 or rc["trafficDensity"]!="moderate" or rc["startFrame"] or rc["branchedFrom"]:raise ValueError("Not a registered original native traffic recording")
     out=out/str(seed);out.mkdir(parents=True,exist_ok=True);card=out/"complete.json"
     if card.exists():return
-    eligible,chosen=select(source,seed)
+    eligible,chosen=selector(source,seed)
     store=out/"examples.jsonl"
     existing=[json.loads(l) for l in store.open()] if store.exists() else []
     if [v["input"]["frame"] for v in existing]!=sorted(chosen)[:len(existing)]:raise ValueError("Unrecognized interrupted prefix")
