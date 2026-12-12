@@ -104,12 +104,39 @@ class ManeuverEngine(SystemOne):
         base = model.engine
         super().__init__(model, base.processor, base.calibration)
         self.adapter = ManeuverAdapter(path)
+        from .compact_motion import load
+
+        self.compact_motion = load(path)
 
     def _request(self, state, qs, media, size):
         # Keep the extra input local to this request, even for batched inference.
         request = copy.copy(self)
         request.driving_state = state
         request.pass_geometry = self.adapter.pass_geometry.copy()
+        request.short_read = False
+        if (
+            self.compact_motion is not None
+            and len(qs) == 1
+            and isinstance(qs[0], Choice)
+            and not qs[0].multiple
+        ):
+            from .compact_d1 import prompt
+            from .compact_motion import supported
+
+            if (
+                isinstance(state, dict)
+                and "feasiblePaths" in state
+                and tuple(qs[0].criteria) == tuple(state["feasiblePaths"])
+                and supported(state, self.compact_motion["threshold"])
+            ):
+                request.short_read = True
+                answer, tokens = SystemOne._request(request, prompt(state), qs, media, size)
+                if not request.ambiguous:
+                    return answer, tokens
+                # A second full-context D1 answer decides unresolved requests.
+                request.short_read = False
+                answer, more = SystemOne._request(request, state, qs, media, size)
+                return answer, tokens + more
         return SystemOne._request(request, state, qs, media, size)
 
     def _read(self, group, ends, hidden, positions):
@@ -118,6 +145,15 @@ class ManeuverEngine(SystemOne):
             if not isinstance(question, Choice) or question.multiple:
                 continue
             names = tuple(question.criteria)
+            if self.short_read:
+                from .compact_motion import read
+
+                (slot,) = slots
+                result, self.ambiguous = read(
+                    np.array(hidden[slot]), self.driving_state, probabilities[i], self.compact_motion
+                )
+                probabilities[i] = result.tolist()
+                continue
             # A native choice menu can be new to the original residual yet covered by
             # a later learned pass model. Its frozen System One logits are still a valid prior.
             active_cost = (self.adapter.return_cost is not None or self.adapter.pass_margin is not None) and any(n in self.pass_geometry for n in names)
