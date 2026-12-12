@@ -120,7 +120,9 @@ def check(parent, candidate, minimum_gain):
         "minGainM": minimum_gain,
         "clean": not incidents,
         "passed": first is not None and not incidents and gain >= minimum_gain,
-        "archivedParentControlSeconds": sum(runs[0]["controlWallSeconds"].values()),
+        "archivedParentControlSeconds": (
+            sum(runs[0]["controlWallSeconds"].values()) if "controlWallSeconds" in runs[0] else None
+        ),
         "reports": reports,
     }
 
