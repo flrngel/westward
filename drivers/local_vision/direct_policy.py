@@ -83,6 +83,40 @@ def describe_open_lane(inputs, query, visible):
     )
 
 
+def maneuver_query(signal, criteria):
+    if signal["continueOnAmber"]:
+        signal_instruction = (
+            "Green just changed to amber inside the measured braking distance. "
+            "Continue through on a feasible path when it is clear of road users."
+        )
+    elif signal["clearingIntersection"]:
+        signal_instruction = (
+            "Your front bumper entered with a permissive signal. Continue clearing the junction on a feasible "
+            "path. The next stop line is a separate approach. Yield to a road user in your path."
+        )
+    elif signal["mappedLineM"] is not None and (signal["associated"] or signal["mappedLineM"] <= 18):
+        signal_instruction = (
+            "Use the matched approach light. On green, depart when the path is clear. "
+            "For red, amber or unknown, use the offered braking speed toward the line and hold there."
+        )
+    else:
+        signal_instruction = "Continue toward the next junction when your path is clear."
+    query = {
+        "maneuver": {
+            "type": "choice",
+            "instructions": signal_instruction
+            + " Select the available path that safely advances the route. "
+            "Keep lane and pace for traffic alongside or approaching from behind. "
+            "A conflict listed for a different maneuver does not block your selected path. "
+            "A painted crosswalk can be empty. Yield for a person or vehicle entering your swept path. "
+            "Follow a moving lead at the offered gap. Creep for limited visibility or pass a slow queue "
+            "when a verified lane change is offered.",
+            "criteria": criteria,
+        }
+    }
+    return query, signal_instruction
+
+
 class SensorPolicy:
     def __init__(self, itinerary, *, harness=None, checkpoint=None, passing_lane_horizon=False, checked_upstream_return=False, registered_rear_divider=False):
         self.passing_lane_horizon = passing_lane_horizon
@@ -372,36 +406,7 @@ class SensorPolicy:
         texture = self.harness.surface.texture
         view = Image.fromarray(draw_scene(grid, scene, texture=texture))
         media.paste(view.resize((240, 360), Image.Resampling.BILINEAR), (624, 0))
-        if signal["continueOnAmber"]:
-            signal_instruction = (
-                "Green just changed to amber inside the measured braking distance. "
-                "Continue through on a feasible path when it is clear of road users."
-            )
-        elif signal["clearingIntersection"]:
-            signal_instruction = (
-                "Your front bumper entered with a permissive signal. Continue clearing the junction on a feasible "
-                "path. The next stop line is a separate approach. Yield to a road user in your path."
-            )
-        elif signal["mappedLineM"] is not None and (signal["associated"] or signal["mappedLineM"] <= 18):
-            signal_instruction = (
-                "Use the matched approach light. On green, depart when the path is clear. "
-                "For red, amber or unknown, use the offered braking speed toward the line and hold there."
-            )
-        else:
-            signal_instruction = "Continue toward the next junction when your path is clear."
-        query = {
-            "maneuver": {
-                "type": "choice",
-                "instructions": signal_instruction
-                + " Select the available path that safely advances the route. "
-                "Keep lane and pace for traffic alongside or approaching from behind. "
-                "A conflict listed for a different maneuver does not block your selected path. "
-                "A painted crosswalk can be empty. Yield for a person or vehicle entering your swept path. "
-                "Follow a moving lead at the offered gap. Creep for limited visibility or pass a slow queue "
-                "when a verified lane change is offered.",
-                "criteria": criteria,
-            }
-        }
+        query, signal_instruction = maneuver_query(signal, criteria)
         if "brakeReserveAfterS" in allowed.get("slow_for_traffic", {}):
             candidate = inputs["feasiblePaths"]["slow_for_traffic"]
             candidate["brakeReserveAfterS"] = allowed["slow_for_traffic"]["brakeReserveAfterS"]
