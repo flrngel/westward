@@ -469,6 +469,7 @@ class TrajectoryPlanner:
     def __init__(self):
         self.arc_model = None
         self.oblique_gain = None
+        self.depth_gain = None
         self.outer_gain = None
         self.reserve_gain = None
         self.trailing_gain = None
@@ -626,6 +627,9 @@ class TrajectoryPlanner:
                 and self.change_from is None and apex_ahead is None and not hazard):
             from .approaching_arc import update
             update(self.arc_model, actors, travel_lane, speed)
+        if self.depth_gain and speed >= .5 and not junction_zone and not hazard:
+            from .depth_rate import update
+            update(self.depth_gain, actors, travel_lane, vision["frontGapM"])
         if self.oblique_gain and speed > 2 and not junction_zone and not hazard:
             from .oblique_motion import update
             update(self.oblique_gain, actors, travel_lane)

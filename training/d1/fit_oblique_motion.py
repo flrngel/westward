@@ -13,13 +13,24 @@ from fit_queue_tracking import export
 from label_body_motion import overlap, paths, transform
 from measure_corridor import SECTIONS, TEACHERS, camera_source, load_truth
 
+from drivers.local_vision import depth_rate
 from drivers.local_vision import oblique_motion as motion
 
+DEPTH_SECTIONS = {
+    481093: "round416/small/reference",
+    **{k: f"round443/starts/{k}/reference" for k in (503011, 503033, 503047, 507013)},
+    **{k: f"round447/starts/{k}/reference" for k in (509017, 509033)},
+}
 
-def collect(root, seed, native, *, drift=False):
-    if seed == 61583 or seed not in ((11003, *SECTIONS) if native else TEACHERS):
+
+def collect(root, seed, native, *, drift=False, depth=False):
+    if seed == 61583 or seed not in ((11003, *SECTIONS, *DEPTH_SECTIONS) if native else TEACHERS):
         raise ValueError("Expected an independent traffic tape")
-    src, truth = camera_source(root, seed, native)
+    if native and seed in DEPTH_SECTIONS:
+        src = (root / DEPTH_SECTIONS[seed]).with_suffix(".jsonl")
+        truth = root / "round524/truth"
+    else:
+        src, truth = camera_source(root, seed, native)
     check = json.loads((truth / f"{seed}.json").read_text())
     if native:
         with src.open("rb") as stream:
@@ -41,7 +52,7 @@ def collect(root, seed, native, *, drift=False):
             speed = obs["vehicle"]["wheelSpeedMps"]
             j = scene["junction"]
             if (
-                speed <= 2
+                (speed < 0.5 if depth else speed <= 2)
                 or scene["crosswalk"]
                 or (j and abs(j["distanceM"]) < 23)
                 or obs["surround"]["cornerHazard"]
@@ -57,6 +68,8 @@ def collect(root, seed, native, *, drift=False):
                 values = motion.features(raw)
                 if drift:
                     values = motion.receding_drift(raw, scene["lane"]) if values is None else None
+                if depth:
+                    values = depth_rate.features(raw, scene["lane"], obs["vision"]["frontGapM"])
                 if values is None:
                     continue
                 world, local = frames[frame]
@@ -83,7 +96,7 @@ def collect(root, seed, native, *, drift=False):
                     overlap(
                         np.tile(point, (len(cars), 1)),
                         np.stack([transform(car, world) for car in cars.values()]),
-                        0.12,
+                        0.18 if depth else 0.12,
                     )
                     for point, cars in zip(sweeps[0], future, strict=True)
                     if cars
@@ -95,6 +108,7 @@ def collect(root, seed, native, *, drift=False):
                     "match": match,
                     "values": values,
                     "age": actor["ageS"],
+                    "margin": actor.get("poseAllowanceM", 0.0) if depth else 0.0,
                     "sweep": sweeps,
                     "shape": b,
                     "selected": selected,
@@ -120,9 +134,9 @@ def fit(rows):
     return float(np.clip((a @ b) / (a @ a), 0, 1))
 
 
-def boxes(row, t, weight):
+def boxes(row, t, weight, model):
     b = row["shape"]
-    points = np.array([motion.displacement(row["values"], weight, u) for u in t])
+    points = np.array([model.displacement(row["values"], weight, u) for u in t])
     return np.column_stack(
         [
             points + b["center"],
@@ -131,24 +145,25 @@ def boxes(row, t, weight):
     )
 
 
-def grade(rows, gain):
+def grade(rows, gain, model=motion):
+    index = 10 if model is depth_rate else 5
     s = Counter()
     for row in rows:
         b = row["shape"]
         t = np.arange(1, 16) * 0.2
 
-        old, new = boxes(row, t, 0), boxes(row, t, gain)
-        margin = 0.09 * t + 0.3 * row["age"]
+        old, new = boxes(row, t, 0, model), boxes(row, t, gain, model)
+        margin = 0.09 * t + 0.3 * row["age"] + row["margin"]
         y = row["match"]
         s["eligible"] += 1
         if y is not None:
-            truth = y[5, :2] - y[0, :2] + b["center"]
+            truth = y[index, :2] - y[0, :2] + b["center"]
             s["matched"] += 1
-            s["before"] += float(np.linalg.norm(old[4, :2] - truth))
-            s["after"] += float(np.linalg.norm(new[4, :2] - truth))
+            s["before"] += float(np.linalg.norm(old[index - 1, :2] - truth))
+            s["after"] += float(np.linalg.norm(new[index - 1, :2] - truth))
         for i, path in enumerate(row["sweep"]):
             was = overlap(path, old, margin)
-            now = overlap(path, new, margin + motion.EXTRA_MARGIN)
+            now = overlap(path, new, margin + model.EXTRA_MARGIN)
             if y is not None:
                 actual = overlap(path, y[1:], 0.12)
                 s["miss"] += int(actual and was and not now)
