@@ -1,6 +1,7 @@
 """Response of a checked D1 through trajectory when tracking traffic in front."""
 
 import hashlib
+import math
 
 from safetensors import safe_open
 
@@ -19,6 +20,17 @@ def load(path, parent):
         if f.metadata() != meta(parent) or list(f.keys()) != ["gain"]:
             raise ValueError("Incompatible trailing response checkpoint")
         gain = f.get_tensor("gain")
+    if gain.shape == (5,):
+        if (
+            not all(math.isfinite(k) for k in gain)
+            or not 0.8 <= gain[0] <= 1.6
+            or not 0 <= gain[1] <= 1.6
+            or abs(gain[2]) > 0.65
+            or abs(gain[3]) > 0.35
+            or abs(gain[4]) > 0.65
+        ):
+            raise ValueError("Invalid smooth response")
+        return tuple(map(float, gain))
     if gain.shape not in ((1,), (2,)) or not 0.8 <= gain[0] <= 2.4:
         raise ValueError("Invalid trailing response gain")
     if gain.shape == (1,):
@@ -28,7 +40,32 @@ def load(path, parent):
     return tuple(map(float, gain))
 
 
-def eligible(packet, target, line, occupied):
+def smooth_gain(coefficients, measured, speed, target):
+    """Interpolate from low speed tracking and meet maximum acceleration continuously."""
+    from .reserve_response import SATURATION_ERROR
+
+    if target < 5 or target <= speed or target - speed >= SATURATION_ERROR:
+        return None
+    base, inertia, wheel, demand, lag = coefficients
+    fraction = measured / 3.55
+    raw = (
+        base
+        + inertia * fraction
+        + wheel * (speed - 7) / 7
+        + demand * (max(6.0, target) - speed - 2) / 2
+        + lag * min(1.0, max(0.0, 1.0 - fraction)) ** 2
+    )
+    # Interpolate acceleration, since blending gains can *lower* the pedal
+    # command as a target leaves the low-speed tracking regime.
+    floor = max(0.0, 1.2 * (5.0 - speed))
+    demand_at_speed = max(floor, (max(6.0, target) - speed) * min(2.4, max(0.8, raw)))
+    if target < 6.0:
+        start = max(5.0, speed)
+        demand_at_speed = floor + (target - start) / (6.0 - start) * (demand_at_speed - floor)
+    return min(2.4, demand_at_speed / (target - speed))
+
+
+def eligible(packet, target, line, occupied, *, smooth=False):
     speed = packet["vehicle"]["wheelSpeedMps"]
     # Never reduce braking, change the speed limit or delay acceleration on
     # open road. Leave turns and controlled approaches on their original law.
@@ -38,5 +75,9 @@ def eligible(packet, target, line, occupied):
         and packet["vision"]["frontGapM"] is not None
         and target >= 5
         and 0 <= speed < target
-        and min(3.55, 2.4 * (target - speed)) - 1.2 * (target - speed) > 0.08
+        and (
+            target - speed < 3.55 / 0.8
+            if smooth
+            else min(3.55, 2.4 * (target - speed)) - 1.2 * (target - speed) > 0.08
+        )
     )

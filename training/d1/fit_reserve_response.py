@@ -16,7 +16,7 @@ from drivers.local_vision import trailing_response
 from drivers.local_vision.trajectory_planner import DRIVE_ACCEL, pedal_acceleration
 
 
-def collect(root, seed, trailing=False, continuous=False):
+def collect(root, seed, trailing=False, continuous=False, *, smooth=False):
     if seed not in TEACHERS or seed == 61583:
         raise ValueError("Expected an independent instructor")
     src, labels = camera_source(root, seed, False)
@@ -48,7 +48,7 @@ def collect(root, seed, trailing=False, continuous=False):
                     or s.get("inboundReserve")
                     or row["observation"]["surround"]["cornerHazard"]
                 )
-                if not trailing_response.eligible(row["observation"], p["targetMps"], line, occupied):
+                if not trailing_response.eligible(row["observation"], p["targetMps"], line, occupied, smooth=smooth):
                     continue
             elif not response.eligible(
                 p.get("brakeReserveAfterS"), v, p["targetMps"], line, continuous=continuous
