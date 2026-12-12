@@ -255,7 +255,8 @@ class SensorPolicy:
             self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
-            from . import queue_tracking, reserve_response, trailing_response
+            from . import queue_tracking, reserve_response, trailing_response, oblique_motion
+            self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
@@ -342,6 +343,7 @@ class SensorPolicy:
                     trial = TrajectoryPlanner()
                     trial.restore(prior)
                     trial.arc_model = self.planner.arc_model
+                    trial.oblique_gain = self.planner.oblique_gain
                     trial.checked_upstream_return = self.planner.checked_upstream_return
                     trial.registered_rear_divider = self.planner.registered_rear_divider
                     trial.compare_visible_lanes = self.planner.compare_visible_lanes
@@ -372,6 +374,7 @@ class SensorPolicy:
                     trial=TrajectoryPlanner()
                     trial.restore(prior)
                     trial.arc_model=self.planner.arc_model
+                    trial.oblique_gain = self.planner.oblique_gain
                     trial.checked_upstream_return=self.planner.checked_upstream_return
                     trial.registered_rear_divider=self.planner.registered_rear_divider
                     trial.compare_visible_lanes=self.planner.compare_visible_lanes
@@ -393,6 +396,7 @@ class SensorPolicy:
                 if cap>.1:
                     trial=TrajectoryPlanner();trial.restore(prior)
                     trial.arc_model=self.planner.arc_model
+                    trial.oblique_gain = self.planner.oblique_gain
                     trial.checked_upstream_return=self.planner.checked_upstream_return
                     trial.registered_rear_divider=self.planner.registered_rear_divider
                     trial.compare_visible_lanes=self.planner.compare_visible_lanes
@@ -408,6 +412,7 @@ class SensorPolicy:
             if entry is not None:
                 trial=TrajectoryPlanner();trial.restore(prior)
                 trial.arc_model=self.planner.arc_model
+                trial.oblique_gain = self.planner.oblique_gain
                 trial.checked_upstream_return=self.planner.checked_upstream_return
                 trial.registered_rear_divider=self.planner.registered_rear_divider
                 trial.compare_visible_lanes=self.planner.compare_visible_lanes

@@ -468,6 +468,7 @@ def turn_past_queue(vision, actors, preview, apex, speed, rack):
 class TrajectoryPlanner:
     def __init__(self):
         self.arc_model = None
+        self.oblique_gain = None
         self.reserve_gain = None
         self.trailing_gain = None
         self.lane_side = 0
@@ -617,6 +618,9 @@ class TrajectoryPlanner:
                 and self.change_from is None and apex_ahead is None and not hazard):
             from .approaching_arc import update
             update(self.arc_model, actors, travel_lane, speed)
+        if self.oblique_gain and speed > 2 and not junction_zone and not hazard:
+            from .oblique_motion import update
+            update(self.oblique_gain, actors)
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
 
