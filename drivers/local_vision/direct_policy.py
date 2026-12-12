@@ -362,7 +362,7 @@ class SensorPolicy:
         if (residual is not None and self.planner.change_from is None and not self.queue_hold
                 and not scene["plans"][1].get("reserveGain")):
             from .pacing_residual import features as pacing_features, proposal
-            evidence = pacing_features(packet, scene)
+            evidence = pacing_features(packet, scene, balanced=len(residual)==46)
             offer = proposal(evidence, residual) if evidence is not None else None
             if offer is not None:
                 # Retain the actual actors, lane, stop constraints and gap.
