@@ -22,6 +22,10 @@ def load(path, parent):
             data["projection"].shape != (len(data["mean"]), 2) or
             not all(np.isfinite(v).all() for v in data.values())):
         raise ValueError("Invalid selective pass parameters")
+    if "signalCost" in data:
+        cost = data["signalCost"]
+        if cost.shape != (1,) or not -1.8 <= cost[0] <= 0:
+            raise ValueError("Invalid signal pass cost")
     if "flow" in data:
         w = data["flow"]
         if "advance" in data or w.shape != (4,) or np.any(w[1:] < 0):
@@ -102,7 +106,10 @@ def predict(names, hidden, state, p, geometry, model):
         return p
     x, a, b, z = inputs(names, p, state, n, geometry[n], np.asarray(hidden, dtype=float), model)
     beta = model["beta"]
-    adjusted = z + np.clip(x[:len(beta)] @ beta, -1.8, 1.8)
+    cost = x[:len(beta)] @ beta
+    if "signalCost" in model and n == "change_right" and geometry[n]["endsNearSignal"]:
+        cost += model["signalCost"][0]
+    adjusted = z + np.clip(cost, -1.8, 1.8)
     if adjusted > -model["cutoff"][0]:
         return p
     out = np.array(p, dtype=float)
