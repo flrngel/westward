@@ -28,12 +28,14 @@ def load(path):
         set(m) != {"visual", "beta", "threshold"}
         or m["visual"].ndim != 1
         or m["beta"].shape != (15,)
-        or m["threshold"].shape not in ((1,), (3,))
+        or m["threshold"].shape not in ((1,), (3,), (4,))
         or not 0 <= m["threshold"][0] <= 1
         or not all(np.isfinite(a).all() for a in m.values())
     ):
         raise ValueError("Invalid compact D1 weights")
-    if len(m["threshold"]) == 3 and tuple(m["threshold"][1:]) not in WINDOWS:
+    if len(m["threshold"]) == 4 and m["threshold"][3] != 1:
+        raise ValueError("Invalid through-only mode")
+    if len(m["threshold"]) >= 3 and tuple(m["threshold"][1:3]) not in WINDOWS:
         raise ValueError("Unsupported moving-traffic calibration")
     return m
 
@@ -48,7 +50,9 @@ def supported(state, setting):
         return False
     if len(setting) == 1:
         return True
-    _, low, margin = setting
+    if len(setting) == 4 and name == "slow_for_traffic":
+        return False
+    _, low, margin = setting[:3]
     v = state["vehicle"]["wheelSpeedMps"]
     history = state["temporal"]
     gap = history["frontGapM"]

@@ -23,7 +23,90 @@ from drivers.local_vision.memory_pressure import (
 )
 
 
-def inputs(native, paired):
+def one_step(target):
+    """Exact 200 ms command reward, with no positive time credit from missing continuations."""
+    from fit_coasting import arm_valid
+
+    if target.get("excluded"):
+        return
+    if (
+        target.get("holdTicks") != 1
+        or not target.get("repeated")
+        or target.get("terminalTicks") != 26
+        or target.get("selected") not in ("move", "hold")
+    ):
+        raise ValueError("Expected a repeated one-step decision")
+    hold, move = target["hold"], target["move"]
+    valid = [arm_valid(a) for a in (hold, move)]
+    if not all(valid):
+        return 0.0, valid
+    dt = [
+        (48.2 if h is None else h) - (48.2 if m is None else m)
+        for h, m in zip(hold["times"], move["times"], strict=True)
+        if h is not None or m is not None
+    ]
+    return (float(np.mean(dt[-2:])) if dt else 0.0), valid
+
+
+def add_exact(data, root):
+    from exact_motion_sites import SPLIT
+
+    cases = {(q["seed"], q["frame"]): (split, d, q, y) for split, d, q, y in data}
+    if len(cases) != len(data):
+        raise ValueError("Duplicate native site")
+    seeds = {q["seed"]: split for split, _, q, _ in data}
+    pictures = {q["pixels"]: split for split, _, q, _ in data}
+    # Preserve the original compact readout's split, even when the separate
+    # braking study had used a different development set. Never move a held
+    # seed into training. Skip the conflicting auxiliary batch entirely.
+    for role, group in SPLIT.items():
+        for seed in group:
+            split = seeds.setdefault(seed, role)
+            if seed == 363017 and role == "validation" and split == "train":
+                continue
+            if seed == 61583 or (role == "train") != (split == "train"):
+                raise ValueError("Non-independent exact source")
+            folder = root / str(seed)
+            rc = json.loads((folder / "complete.json").read_text())
+            seen = set()
+            with (folder / "examples.jsonl").open() as f:
+                for line in f:
+                    row = json.loads(line)
+                    q = row["input"]
+                    t = row["target"]
+                    s = q["state"]
+                    fr = q["frame"]
+                    if (
+                        seed != q["seed"]
+                        or fr in seen
+                        or pictures.setdefault(q["pixels"], split) != split
+                        or q["name"] != action(s)
+                        or unpack(json.loads(prompt(s))) != s
+                        or q["choice"] != max(q["prior"], key=q["prior"].get)
+                        or set(q["prior"]) != set(s["feasiblePaths"])
+                    ):
+                        raise ValueError("Broken exact camera evidence")
+                    seen.add(fr)
+                    new = one_step(t)
+                    if new is None:
+                        continue
+                    if t["frame"] != fr or (q["choice"] == "yield") != (t["selected"] == "hold"):
+                        raise ValueError("Wrong first control")
+                    site = seed, fr
+                    if site in cases:
+                        _, _, old, y = cases[site]
+                        if key(q) != key(old) or q["prior"] != old["prior"]:
+                            raise ValueError("Different D1 input")
+                        if y is not None:
+                            valid = [a and b for a, b in zip(y[1], new[1], strict=True)]
+                            new = (new[0] if all(valid) else 0.0), valid
+                    cases[site] = split, folder, q, new
+            if not rc["complete"] or rc["seed"] != seed or len(seen) != rc["selected"]:
+                raise ValueError("Truncated site list")
+    return list(cases.values())
+
+
+def inputs(native, paired, exact=None):
     used = {}
     pictures = {}
     result = []
@@ -77,7 +160,7 @@ def inputs(native, paired):
                     raise ValueError("Broken D1 evidence")
                 pictures[q["pixels"]] = split
                 result.append((split, d, q, truth))
-    return result
+    return add_exact(result, exact) if exact else result
 
 
 def key(q):
@@ -87,8 +170,8 @@ def key(q):
     return hashlib.sha256(serialized.encode()).hexdigest()
 
 
-def generate(native, paired, out):
-    data = inputs(native, paired)
+def generate(native, paired, out, exact=None):
+    data = inputs(native, paired, exact)
     out.mkdir(exist_ok=True, parents=True)
     model = None
     totals = []
@@ -137,4 +220,5 @@ if __name__ == "__main__":
     for name in ("native", "out"):
         p.add_argument(name, type=Path)
     p.add_argument("--paired", type=Path, nargs="*", default=[])
+    p.add_argument("--exact", type=Path)
     generate(**vars(p.parse_args()))

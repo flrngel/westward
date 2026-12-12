@@ -27,9 +27,9 @@ from drivers.local_vision.through_interval import identity
 from drivers.local_vision.through_interval import load as interval
 
 
-def examples(native, paired, cache):
+def examples(native, paired, cache, exact=None):
     groups = defaultdict(list)
-    for split, _, q, y in inputs(native, paired):
+    for split, _, q, y in inputs(native, paired, exact):
         with np.load(cache / (key(q) + ".npz")) as record:
             hidden, p = record["h"], record["p"]
             timing = [float(record[k]) for k in ("n", "t", "full_n", "full_t")]
@@ -79,7 +79,11 @@ def fit(rows, reg, physical):
             delta, valid = r["outcome"]
             target = expit(np.clip(delta, -4.0, 4.0) * 2.0)
             mix = physical * min(1.0, abs(delta) / 0.8)
-            if not all(valid):
+            if not any(valid):
+                # Neither branch passed. Retain the original D1 vote, and any
+                # changed action here must still fail the held-out safety gate.
+                mix = 0.0
+            elif not all(valid):
                 mix = 1.0
                 target = float(valid[1])
             v = (1 - mix) * v + mix * target
@@ -138,10 +142,11 @@ def grade(records, cut, window=()):
         if new == old:
             continue
         delta = None
+        if r["outcome"] and new in (r["i"], r["j"]):
+            unsafe += int(not r["outcome"][1][int(new == r["i"])])
         if r["outcome"] and {new, old} == {r["i"], r["j"]}:
             dt, valid = r["outcome"]
             delta = dt if new == r["i"] else -dt
-            unsafe += int(not valid[int(new == r["i"])])
             if not all(valid):
                 # A proof rejection is a safety label, not a measured arrival.
                 delta = 0.0
@@ -176,10 +181,16 @@ def acceptable(q):
     )
 
 
-def report(cache, native, paired, parent, out, moving=False):
+def report(cache, native, paired, parent, out, moving=False, exact=None, through_only=False):
     out.mkdir(exist_ok=True, parents=True)
-    groups = examples(native, paired, cache)
+    groups = examples(native, paired, cache, exact)
     train = groups["train"]
+    windows = WINDOWS if moving else [()]
+    if through_only:
+        if not moving or exact is None:
+            raise ValueError("Through-only calibration requires moving windows and measured tick outcomes")
+        windows = [(*w, 1.0) for w in WINDOWS]
+        train = [r for r in train if list(r["state"]["feasiblePaths"])[r["i"]] != "slow_for_traffic"]
     speed = [r["timing"] for rs in groups.values() for r in rs if r["timing"][2]]
     times = np.median(speed, axis=0)
     t = dict(
@@ -201,7 +212,7 @@ def report(cache, native, paired, parent, out, moving=False):
                 m = fit([r for r in train if r["seed"] != seed], reg, mix)
                 preds.extend(scores([r for r in train if r["seed"] == seed], m))
             for cutoff in (0.04, 0.08, 0.12, 0.16, 0.20, 0.25, 0.30):
-                for window in WINDOWS if moving else [()]:
+                for window in windows:
                     cv = grade(preds, cutoff, window)
                     trials.append({"reg": reg, "mix": mix, "cut": cutoff, "cv": cv, "window": window})
 
@@ -264,4 +275,6 @@ if __name__ == "__main__":
         p.add_argument(k, type=Path)
     p.add_argument("--paired", nargs="+", required=True, type=Path)
     p.add_argument("--moving", action="store_true")
+    p.add_argument("--exact", type=Path)
+    p.add_argument("--through-only", action="store_true")
     report(**vars(p.parse_args()))
