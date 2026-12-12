@@ -131,3 +131,30 @@ The 11003 development drive contains 547 through decisions prompted solely by a 
 Run `fit_through_interval.py ROOT PARENT OUT --menu` on a calibrated stop-line parent. The trainer searches 54 combinations of speed, headway, menu and elapsed time. It counts both omitted and newly introduced calls and rejects a schedule if the retained maneuver disagrees with a recorded choice. The new extension applies only to an existing D1 through decision, with a new legal path and a new control command computed on every exposure. Lane changes, hazards, signal changes, new conflicts and loss of the through path still trigger reevaluation.
 
 On the original development recordings the selected schedule saved 708 calls over countdown reuse. It saved 144 more calls across five held-out recordings relative to their 1,223 countdown calls. Neither group had a recorded choice mismatch. This playback substitutes logged actions at newly scheduled queries and cannot prove the next D1 choice or the elapsed time in closed loop. Measure those separately on the live model.
+
+### Maintaining signal visibility in the outer lane
+
+A dark upright can project onto the traffic light in the last metres before
+the bar. An unmodified instructor tape on development seed 11003 reproduced
+this at frames 16320, 16332 and 16344. The view became unknown at 3.42 m
+and stayed unknown through entry. A 30 cm steering target toward the
+obstruction lost three observations even earlier.
+
+The active view experiment uses a single matched overhead light with a
+narrow vertical silhouette spanning its full height. Two consecutive
+front-camera exposures can move the steering target inward up to 30 cm,
+retaining at least 1.25 m to the estimated edge. The normal swept path,
+braking checks and light association still apply. A hidden light provides
+no permission to go. This only operates with outer-lane calibration, leaves
+the observed boundaries intact and drops on a blind flank or a nearby
+vulnerable road user on that side.
+
+For the focused physical check, replay the independent instructor from the
+bridge through frame 16116. Keep the pedals and use pure pursuit on the
+straight approach from the wheel-estimated starting lateral position with
+the mast detector and slew limit active. The first two detections were at
+16176 and 16188. Actual normalized steering peaked at 0.028. The original
+light reader reported a visible green from 16128 through 16344 including all
+three missing exposures. There were no contacts, collisions or red entries.
+This checks optics and steering in one instructor branch. A complete D1
+commute still requires separate assessment.

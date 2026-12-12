@@ -491,6 +491,7 @@ class TrajectoryPlanner:
         self.last_retreat_station = None
         self.last_rear_corner = -1000.0
         self.tight_flank = {}
+        self.sightline = None
         self.meeting_offset = 0.
         self.passing_limit = None
         self.passage_since = None
@@ -514,6 +515,7 @@ class TrajectoryPlanner:
             lastRetreatStation=self.last_retreat_station,
             lastRearCorner=self.last_rear_corner,
             tightFlank=dict(self.tight_flank),
+            **({"sightline": self.sightline} if self.sightline else {}),
             meetingOffsetM=self.meeting_offset,
             passingLimit=self.passing_limit,
             passageSince=self.passage_since,
@@ -537,6 +539,7 @@ class TrajectoryPlanner:
         self.last_retreat_station = data.get("lastRetreatStation")
         self.last_rear_corner = data.get("lastRearCorner", -1000.0)
         self.tight_flank = data.get("tightFlank", {})
+        self.sightline = data.get("sightline")
         self.meeting_offset = data.get("meetingOffsetM", 0.)
         self.passing_limit = data.get("passingLimit")
         self.left_yield = data.get("leftYield")
@@ -656,6 +659,13 @@ class TrajectoryPlanner:
         block = next((a for a in actors if hazard and a["id"] == hazard["id"]), None)
         intersection = junction if junction and junction["kind"] == "intersection" else None
         light = vision["signal"]
+        from .signal_sightline import sightline, in_lane
+        clear_sight = (self.outer_gain and bias and self.change_from is None and speed >= 0
+                       and not (hazard or occluded_sides or self.tight_flank or turn_lane)
+                       and not any(a["kind"] in ("bicycle", "motorcycle", "pedestrian")
+                                   and 0 < -math.copysign(1, bias)*a["at"][0] < 3.5
+                                   and -5 < a["at"][1] < 12 for a in actors))
+        self.sightline = sightline(self.sightline, light, bias, clear_sight, now)
         line = light.get("stopLineM", light["mappedLineM"])
         controlled = line is not None and line <= 65 and not light["committed"]
         stop_required = controlled and light["aspect"] != "green" and not light.get("continueOnAmber")
@@ -992,6 +1002,10 @@ class TrajectoryPlanner:
                     limit = 1.15
                 target = math.copysign(min(abs(target), limit, 3.0), target)
 
+            view_shift = bool(self.sightline and self.sightline["offset"] and not
+                              (offset or reverse or shifting_lane or straight_creep or change)
+                              and name not in ("clear_rear", "yield") and abs(path_axes(travel_lane, 0)[0]) <= .8)
+
             def lateral(z):
                 if name == "clear_rear" or straight_creep:
                     return 0.0
@@ -1010,6 +1024,8 @@ class TrajectoryPlanner:
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
                     return approach_x(travel_lane, z, offset + merge_adjustment, 3.4 if rolling else speed, lateral_limit=2.1 if rolling else 3.)
                 center, left, right = path_axes(travel_lane, z)
+                if view_shift:
+                    center = in_lane(center, left, right, self.sightline["offset"])
                 if not offset and self.meeting_offset and not reverse:
                     center += min(self.meeting_offset, max(0., right - 1.18 - center))
                 return xy(center, offset, z)[0]
@@ -1119,7 +1135,7 @@ class TrajectoryPlanner:
                                for w in (-0.88, 0, 0.88)]
                 if walls and nose >= 2.8 and any(cell not in GROUND for cell in samples):
                     reason = reason or "pavement beside wall unverified"
-                if name == "keep_right":
+                if name == "keep_right" or view_shift:
                     # Both bumpers must stay in this lane throughout the move.
                     for axle in (-2.33, 2.33):
                         cx = x + axle * math.sin(heading)
@@ -1128,7 +1144,7 @@ class TrajectoryPlanner:
                         if cx - 1.04 < edge_l or cx + 1.04 > edge_r:
                             reason = reason or "in-lane meeting clearance unavailable"
                     if 2.8 <= nose <= 14 and any(cell not in GROUND for cell in samples):
-                        reason = reason or "right wheel tracks unverified"
+                        reason = reason or ("in-lane tracks unverified" if view_shift else "right wheel tracks unverified")
                 if straight_creep:
                     _, nose_left, nose_right = path_axes(travel_lane, nose)
                     _, tail_left, tail_right = path_axes(travel_lane, z - 2.33)
@@ -1388,6 +1404,7 @@ class TrajectoryPlanner:
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
             **({"outerLaneAnchors": anchored} if anchored else {}),
+            **({"sightline": self.sightline} if self.sightline else {}),
             meetingOffsetM=self.meeting_offset,
             junction=junction,
             crosswalk=crossing,

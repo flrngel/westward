@@ -391,6 +391,14 @@ class SignalReconstruction:
                 if head:
                     heads.append(head)
                     matching.append(head)
+        if 7 <= distance <= 23 and len(matching) == 1:
+            head = matching[0]
+            box = head["boxes"].get("front-main")
+            if box and head["aspect"] != "unknown" and not (head.get("partial") or head.get("clipped")):
+                from .signal_sightline import mast_side
+                side = mast_side(cameras["front-main"], box)
+                if side:
+                    scene["mastSide"] = side
         previous_green = self.last_aspect == "green" and now - self.seen_at <= 0.45
         colors = {h["aspect"] for h in matching}
         tracked = matching and all(h.get("tracked") for h in matching)
