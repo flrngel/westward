@@ -23,7 +23,7 @@ DEPTH_SECTIONS = {
 }
 
 
-def collect(root, seed, native, *, drift=False, depth=False):
+def paired_tape(root, seed, native):
     if seed == 61583 or seed not in ((11003, *SECTIONS, *DEPTH_SECTIONS) if native else TEACHERS):
         raise ValueError("Expected an independent traffic tape")
     if native and seed in DEPTH_SECTIONS:
@@ -43,7 +43,11 @@ def collect(root, seed, native, *, drift=False, depth=False):
                 raise ValueError("Changed camera tape")
     if check["source"] != digest or not check["complete"] or check["seed"] != seed:
         raise ValueError("Unpaired physical observations")
-    frames = load_truth(truth / f"{seed}.jsonl.gz")
+    return src, load_truth(truth / f"{seed}.jsonl.gz")
+
+
+def collect(root, seed, native, *, drift=False, depth=False):
+    src, frames = paired_tape(root, seed, native)
     with src.open() if native else gzip.open(src) as stream:
         for r in map(json.loads, stream):
             scene = r["roadScene" if native else "scene"]

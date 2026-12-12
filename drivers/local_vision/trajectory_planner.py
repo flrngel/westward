@@ -328,6 +328,10 @@ def inferred_width(shape, motion):
 
 def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
+    if any(a.get("sideCameraFootprint") for a in actors):
+        # Retain the original side-camera sweep as well as the joint pose.
+        actors = [*actors, *({**a, "footprint": a["sideCameraFootprint"]}
+                             for a in actors if a.get("sideCameraFootprint"))]
     if any(a.get("unimpededForecast") for a in actors):
         actors = [*actors, *({**a, "forecast": a["unimpededForecast"], "motionQuarterSeconds": None}
                               for a in actors if a.get("unimpededForecast"))]
@@ -470,6 +474,7 @@ class TrajectoryPlanner:
         self.arc_model = None
         self.oblique_gain = None
         self.depth_gain = None
+        self.flank_model = None
         self.outer_gain = None
         self.reserve_gain = None
         self.trailing_gain = None
@@ -635,6 +640,11 @@ class TrajectoryPlanner:
             update(self.oblique_gain, actors, travel_lane)
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
+
+        if (self.flank_model is not None and not (hazard or turn_lane or self.lane_side)
+                and self.change_from is None):
+            from .flank_fusion import update
+            update(self.flank_model, actors, surround["tracks"], speed, vision["frontGapM"])
 
         # Centre tracking leaves little space to meet an approaching truck
         # on a two-way road. Settle slightly right inside a verified lane.
