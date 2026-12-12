@@ -324,9 +324,23 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
     if any(a.get("unimpededForecast") for a in actors):
         actors = [*actors, *({**a, "forecast": a["unimpededForecast"], "motionQuarterSeconds": None}
                               for a in actors if a.get("unimpededForecast"))]
+    # An oriented body fits inside the sum of its half-extents. Inflating
+    # both ego half-extents by uncertainty covers the allowance on every
+    # separating axis. For an unknown heading the original check expands
+    # each ego axis by half the actor width. Cull only outside those bounds.
+    candidates = []
+    for actor in actors:
+        shape = actor["footprint"]
+        width = shape["widthM"]
+        reach = width if shape["axisDeg"] is None else .5 * (width + shape["lengthM"])
+        vx = vz = 0.
+        if actor["forecast"]:
+            px, pz = actor["forecast"][0]
+            vx, vz = px - actor["at"][0], pz - actor["at"][1]
+        candidates.append((actor, 2.33 + .99 + side_margin + reach, vx, vz))
     previous_t, previous_x, previous_z = 0.0, 0.0, 0.0
     for t, x, z, heading in path:
-        for a in actors:
+        for a, reach, vx, vz in candidates:
             if rear_approaches is not None and a["id"] in rear_approaches:
                 continue
             shape = a["footprint"]
@@ -342,11 +356,12 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
                 az += dz
                 angle_deg += turn
             elif a["forecast"]:
-                vx, vz = np.subtract(a["forecast"][0], a["at"])
                 ax += vx * t
                 az += vz * t
-            delta = np.array([ax - x, az - z])
             uncertainty = min(0.48, 0.09 * t + 0.3 * a["ageS"]) + a.get("poseAllowanceM", 0.)
+            if max(abs(ax - x), abs(az - z)) > reach + 2 * uncertainty + 1.e-6:
+                continue
+            delta = np.array([ax - x, az - z])
             right = np.array([math.cos(heading), -math.sin(heading)])
             forward = np.array([math.sin(heading), math.cos(heading)])
             if angle_deg is None:
