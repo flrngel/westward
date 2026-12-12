@@ -138,6 +138,8 @@ def track_control(choice, plan, packet, scene):
         steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
     uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
     acceleration = pedal_acceleration(abs(speed), abs(target))
+    if choice == "proceed" and "queueTracking" in plan and not shifting:
+        acceleration += plan["queueTracking"]["additionalMps2"]
     if choice == "yield":
         ttc = vision["timeToContactS"]
         imminent = (ttc is not None and 0 <= ttc < 1.25) or any(
@@ -230,6 +232,7 @@ class SensorPolicy:
         self.corridor_model = None
         self.pace_model = None
         self.release_model = None
+        self.queue_tracking = None
         self.receiver_cut = None
         self.receiver_history = []
         adapter = checkpoint is not None and (Path(checkpoint) / WEIGHTS).is_file()
@@ -250,6 +253,8 @@ class SensorPolicy:
             self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
+            from . import queue_tracking
+            self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
             self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)
             if self.release_model is not None and (self.pace_model is not None or self.corridor_model is not None):
                 raise ValueError("Conflicting forward pace readouts")
@@ -760,6 +765,11 @@ class SensorPolicy:
         plan = allowed[choice]
         self.planner.accept(choice, self.harness.time, nav["stationM"])
         target = plan["targetMps"]
+        if choice == "proceed" and getattr(self, "queue_tracking", None) is not None:
+            from .queue_tracking import room
+            headroom = room(packet, scene, plan)
+            if headroom:
+                plan["queueTracking"] = {"headroomMps2": headroom, "additionalMps2": self.queue_tracking * headroom}
         command = track_control(choice, plan, packet, scene)
         label = choice.replace("_", " ").title()
         summary = scene["rule"] or ("Follow " + nav["street"])

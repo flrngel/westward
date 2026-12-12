@@ -1,0 +1,82 @@
+"""A measured pedal response for D1's already selected low-speed through path."""
+
+import hashlib
+import math
+
+from safetensors import safe_open
+
+from .cruise import following_speed_after_step
+from .trajectory_planner import pedal_acceleration
+
+FILE = "queue-tracking.safetensors"
+SCHEMA = "westward-queue-tracking-v1"
+
+
+def meta(parent):
+    return {"schema": SCHEMA, "base": hashlib.sha256(parent.read_bytes()).hexdigest()}
+
+
+def load(path, parent):
+    if not path.exists():
+        return
+    with safe_open(path, framework="numpy") as f:
+        if f.metadata() != meta(parent) or list(f.keys()) != ["sustain"]:
+            raise ValueError("Incompatible queue tracking checkpoint")
+        gain = f.get_tensor("sustain")
+    if gain.shape != (1,) or not 0 < gain[0] <= 1:
+        raise ValueError("Invalid queue tracking gain")
+    return float(gain[0])
+
+
+def room(packet, scene, plan):
+    """Return acceleration headroom only when *both* windshields see an opening queue."""
+    bus, vis = packet["vehicle"], packet["vision"]
+    v, target = bus["wheelSpeedMps"], plan["targetMps"]
+    gap, closing = vis["frontGapM"], vis["closingMps"]
+    if (
+        plan["name"] != "proceed"
+        or not plan["allowed"]
+        or plan["conflict"]
+        or plan["indicator"] != "off"
+        or "stopBeforeM" in plan
+        or plan.get("targetLaneSide")
+        or plan.get("turnApexAheadM") is not None
+        or plan.get("brakeReserveAfterS")
+        or any(
+            k in plan for k in ("releaseEvidence", "paceEvidence", "corridorEvidence", "receivingLimitMps")
+        )
+        or scene["stopPositionM"] is not None
+        or scene["occludedSides"]
+        or scene["rule"]
+        or scene["crosswalk"]
+        or scene["signal"]["aspect"] in ("red", "amber")
+        or packet["surround"]["cornerHazard"]
+        or bus["gear"] != "D"
+        or v < 0
+        or not v + 0.08 < target < 5
+        or gap is None
+        or closing is None
+        or closing >= 0
+        or not vis["rangeObserved"]
+        or vis["provisionalRange"]
+        or vis["rangeAcquired"]
+        or vis["rearBrakeFaces"]
+        or vis["trackedRearPanel"]
+        or any(not a or abs(a["gapM"] - gap) >= 0.8 for a in (vis["mainLead"], vis["wideLead"]))
+        or any(
+            a["kind"] not in ("car", "bus", "truck") and abs(a["at"][0]) < 4 and -2 < a["at"][1] < gap + 5
+            for a in scene["actors"]
+        )
+    ):
+        return 0.0
+    # Keep the next wheel speed within the first swept interval, both
+    # with a stopped lead and with the original slow maneuver target.
+    dt, _, forward = plan["timed"][0]
+    if dt != 0.25 or not math.isfinite(forward):
+        return 0.0
+    preview = 2 * (forward - 0.005 - v * dt) / dt**2
+    stationary = following_speed_after_step(v, gap, 0.0, 0.2)
+    current = pedal_acceleration(v, target)
+    ceiling = min(bus["longitudinalAccelMps2"], 2.4 * (target - v), 3.55, preview, (stationary - v) / 0.2)
+    headroom = min(1.0, ceiling - current)
+    return headroom if headroom > 0.12 else 0.0
