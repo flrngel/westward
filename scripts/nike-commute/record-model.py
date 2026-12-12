@@ -192,6 +192,10 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                 has_video = False
                 model_calls = control_ticks = 0
                 segment_start = first_frame
+                # Only wall time spent on committed controls. Exclude startup,
+                # checkpoint restoration, terminal cards and video finalization.
+                timing = dict(camera=0., policyWithD1=0., policyWithoutD1=0.,
+                              applyAndFilm=0., archiveAndMemory=0.)
 
                 def evaluate(expression, *args):
                     try:
@@ -205,6 +209,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         return None
 
                 while True:
+                    start_wall = time.perf_counter()
                     observation = evaluate("window.rec.observe()")
                     if observation is None:
                         host_stop = reason = "Browser closed before the next camera exposure"
@@ -216,7 +221,9 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         if original_samples != observation["samples"]:
                             raise ValueError("Replayed instruments differ at the intervention")
                         archived_exposure = None
+                    ready = time.perf_counter()
                     command, label, summary, inference = policy.decide(jpeg, observation["samples"])
+                    decided = time.perf_counter()
                     decision = dict(
                         command=command,
                         label=label,
@@ -238,6 +245,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         # session supervisor resumes at the last applied receipt.
                         host_stop = reason = "Browser closed before the next applied control receipt"
                         break
+                    applied = time.perf_counter()
                     state = shot["info"]
                     control_ticks += 1
                     model_calls += inference["decisionInterval"]["modelCalled"]
@@ -268,6 +276,11 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                     first_frame = state["frame"]
                     remember(recent, state)
                     host_stop = memory_stop()
+                    timing["camera"] += ready - start_wall
+                    phase = "policyWithD1" if inference["decisionInterval"]["modelCalled"] else "policyWithoutD1"
+                    timing[phase] += decided - ready
+                    timing["applyAndFilm"] += applied - decided
+                    timing["archiveAndMemory"] += time.perf_counter() - applied
                     reason = host_stop
                     if state["atGoal"]:
                         reason = "Nike entrance reached"
@@ -328,6 +341,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             decisionHz=5,  # Upper bound for backward-compatible consumers.
                             modelCadence="event-triggered",
                             controlTicks=control_ticks,
+                            controlWallSeconds=timing,
                             modelCalls=model_calls,
                             effectiveModelHz=60*model_calls/max(1, state["frame"]-segment_start),
                             initialAlternative=initial_alternative,
