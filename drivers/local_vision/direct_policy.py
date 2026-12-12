@@ -117,6 +117,8 @@ class SensorPolicy:
         if adapter:
             attach(self.model, Path(checkpoint))
             from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace, receiver_evidence, rolling_release
+            from .through_interval import load as load_interval
+            self.intent.extension = load_interval(Path(checkpoint))
             self.receiver_cut = receiver_evidence.load(Path(checkpoint)/receiver_evidence.FILE, Path(checkpoint)/WEIGHTS)
             if self.receiver_cut is not None and not registered_rear_divider:
                 raise ValueError("A rolling return needs the rear-divider camera checks")

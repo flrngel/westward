@@ -4,6 +4,7 @@
 class DecisionInterval:
     def __init__(self):
         self.active = {}
+        self.extension = None
 
     def event(self, now, state, hazards, gap, ttc):
         prior = self.active
@@ -62,6 +63,16 @@ class DecisionInterval:
                     reason = "recheck transient maneuver"
                 elif now - prior["start"] >= (3.0 if stopped and prior["stopped"] else 0.8) - 1e-6:
                     reason = "intent timeout"
+        if (self.extension and prior and prior["choice"] == "proceed" and not sole
+                and reason in (None, "target speed changed", "intent timeout")
+                and (reason or prior.get("deferred"))):
+            from .through_interval import eligible
+            if (now - prior["start"] < self.extension[2] / 5 - 1e-6
+                    and eligible(self.extension, state, context, gap, ttc)):
+                prior["deferred"] = True
+                reason = None
+            elif not reason:
+                reason = "recheck extended intent"
         return sole, context, reason
 
     def commit(self, now, choice, reason, context, forced, state):
