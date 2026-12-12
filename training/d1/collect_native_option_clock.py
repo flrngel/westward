@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from build import view
-SEEDS=(11003,152009,439031,481091,367021)
+SEEDS=(11003,152009,439031,481091,367021,135031,17389,503011,503033,503047,363017,507013,509017,509033)
 STEP="""async items=>{
  const same=(a,b)=>typeof a==='number'&&typeof b==='number'?Math.abs(a-b)<1e-5:a===b||!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>same(a[k],b[k]));
  const targets=[];
@@ -29,7 +29,7 @@ def select(source,seed):
     keep=[z for rows in groups.values() for z in sorted(rows)[:2]]
     limit=32 if seed==11003 else 14
     return eligible,{fr:n for h,fr,n,hold in sum([sorted([z for z in keep if z[3]==v])[:limit] for v in (False,True)],[])}
-def run(source,out,url,*,selector=select,terminal_ticks=16):
+def run(source,out,url,*,selector=select,terminal_ticks=16,exact=False):
     rc=json.loads(source.with_suffix(".result.json").read_text());seed=rc["seed"]
     if seed not in SEEDS or rc["routeIndex"]!=2 or rc["trafficDensity"]!="moderate" or rc["startFrame"] or rc["branchedFrom"]:raise ValueError("Not a registered original native traffic recording")
     out=out/str(seed);out.mkdir(parents=True,exist_ok=True);card=out/"complete.json"
@@ -53,6 +53,14 @@ def run(source,out,url,*,selector=select,terminal_ticks=16):
                         if fr in chosen:
                             n=chosen[fr];p=next(q for q in s["plans"]if q["name"]==n and q["allowed"]);im=out/f"{fr:07d}.png";im.write_bytes(view(r,pics.read(f"{fr:07d}.jpg")))
                             job=dict(seed=seed,frame=fr,terminalTicks=terminal_ticks,station=na["stationM"],preview=p["path"],target=p["targetMps"],stop=p.get("stopBeforeM",s["stopPositionM"]))
+                            if exact:
+                                from drivers.local_vision.direct_policy import track_control
+                                if q:=next((q for q in s["plans"] if q["name"]=="yield" and q["allowed"]),None):
+                                    job["commands"]={"move":track_control(n,p,r["observation"],s),"hold":track_control("yield",q,r["observation"],s)}
+                                sel=r["decisionInterval"]["maneuver"]
+                                if sel not in (n,"yield") or r["command"]!=job["commands"]["hold" if sel=="yield" else "move"]:
+                                    raise ValueError(f"Unreproduced controller {seed}/{fr}")
+                                job.update(selected="hold" if sel=="yield" else "move",afterOdo=op["odometerM"])
                             holds.append(dict(seed=seed,frame=fr,station=na["stationM"],name=n,choice=r["decisionInterval"]["maneuver"],prior=r["answers"]["maneuver"]["probabilities"],pixels=r["modelViewSHA256"],image=im.name,state=r["modelInput"],query=r["modelQuery"],photo=r["inputSHA256"]))
                         items.append(dict(frame=fr,end=op["frame"],bus=r["samples"],command=r["command"],odo=op["odometerM"],rem=op["remainingM"],collisions=op["collisions"],contacts=op["contacts"]["contacts"],actors=ref["actors"]if ref else None,job=job))
                     for entry in items:
