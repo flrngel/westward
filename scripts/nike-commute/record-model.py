@@ -31,7 +31,13 @@ def evidence_scalar(value):
 
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
            episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None,
-           decision_input_schema="road", complete_episode=False):
+           decision_input_schema="road", complete_episode=False, pace_screen=None):
+    screen = None
+    if pace_screen:
+        from pace_screen import PaceScreen, REASON
+        if complete_episode or branch or initial_alternative or route_start_m or start_frame or seconds is not None:
+            raise ValueError("Use pace screening only for whole-route training attempts")
+        screen = PaceScreen(pace_screen, episode_limit_seconds)
     if (branch and history) or (start_frame and not branch) or (seconds is not None and seconds <= 0):
         raise ValueError("Invalid evaluation range")
     if initial_alternative and history:
@@ -114,6 +120,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                     first = json.loads(next(previous))
                     # Recordings predating explicit density all used the city preset.
                     traffic_density = first["operator"].get("trafficDensity", "city")
+            if screen and route_start_m:
+                raise ValueError("Cannot screen a resumed section")
             if seed is None:
                 seed = 8421
             if not 0 <= seed <= 0xffffffff:
@@ -294,7 +302,9 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                         reason = "Contact with a pedestrian or cyclist"
                     elif state["collisions"]:
                         reason = "Contact with a vehicle or solid obstacle"
-                    elif not complete_episode and state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
+                    elif screen and screen.observe(state):
+                        reason = REASON
+                    elif not complete_episode and not screen and state["simSeconds"] - recent[0][0] >= 90 and state["odometerM"] - recent[0][1] < 2:
                         reason = "Less than 2 m traveled in 90 seconds"
                     elif state["frame"] >= 60 * episode_limit_seconds:
                         reason = "episode time limit"
@@ -337,7 +347,8 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
                             policyRevision=policy_revision,
                             decisionInputSchema=decision_input_schema,
                             cameraRuntime=runtime,
-                            stopOnStall=not complete_episode,
+                            stopOnStall=not complete_episode and not screen,
+                            **({"paceScreen": screen.summary(), "screenedOut": bool(screen.missed)} if screen else {}),
                             detector=DETECTOR,
                             detectorRevision=DETECTOR_REVISION,
                             roadSurfaceModel=SURFACE_MODEL,
@@ -381,6 +392,7 @@ if __name__ == "__main__":
     parser.add_argument("--route-start-m", type=float, help="Start a fresh section on the original route")
     parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon","road-checked-return","road-registered-return"), default="road")
     parser.add_argument("--complete-episode", action="store_true", help="Measure the full time window through stationary traffic.")
+    parser.add_argument("--pace-screen", type=Path, help="Stop unlikely training attempts using independent split clocks")
     args = parser.parse_args()
     record(
         args.output,
@@ -397,4 +409,5 @@ if __name__ == "__main__":
         args.route_start_m,
         args.decision_input_schema,
         args.complete_episode,
+        args.pace_screen,
     )

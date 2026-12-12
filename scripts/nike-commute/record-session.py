@@ -99,7 +99,7 @@ def join(parts, output, work, result):
 
 
 def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None,
-           decision_input_schema="road", complete_episode=False, worker_python=None):
+           decision_input_schema="road", complete_episode=False, worker_python=None, pace_screen=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -113,6 +113,10 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
     work = output.with_suffix(".parts")
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
     session.update(decisionInputSchema=decision_input_schema, completeEpisode=complete_episode, workerPython=worker_python)
+    if pace_screen:
+        if complete_episode or route_start_m or not episode_limit_seconds:
+            raise ValueError("A training pace screen requires a route origin and an explicit deadline")
+        session["paceScreenSHA256"] = hashlib.sha256(pace_screen.read_bytes()).hexdigest()
     if checkpoint:
         session["checkpoint"] = str(checkpoint.resolve())
     if seed is not None:
@@ -168,6 +172,10 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         cmd.extend(["--decision-input-schema", decision_input_schema])
         if complete_episode:
             cmd.append("--complete-episode")
+        if pace_screen:
+            if hashlib.sha256(pace_screen.read_bytes()).hexdigest() != session["paceScreenSHA256"]:
+                raise ValueError("Changed pace screen during recording")
+            cmd.extend(["--pace-screen", str(pace_screen.resolve())])
         if episode_limit_seconds is not None:
             cmd.extend(["--episode-limit-seconds", str(episode_limit_seconds)])
         if seed is not None:
@@ -209,7 +217,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
             print("Checkpoint saved; inference and browser released", flush=True)
             time.sleep(15)
     result.update(
-        episodeComplete=True,
+        episodeComplete=not result.get("screenedOut", False),
         resumedFromFrame=previous["final"]["frame"] if source else 0,
         segments=checkpoints,
         peakWorkerFootprintBytes=peak or None,
@@ -230,6 +238,7 @@ if __name__ == "__main__":
     parser.add_argument("--decision-input-schema", choices=("road","road-lane-horizon","road-checked-return","road-registered-return"), default="road")
     parser.add_argument("--complete-episode", action="store_true")
     parser.add_argument("--worker-python", help="Use the same tested camera environment as the paired checks.")
+    parser.add_argument("--pace-screen", type=Path, help="Use a resumable training screen instead of a full evaluation")
     args = parser.parse_args()
     record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds,
-           args.decision_input_schema,args.complete_episode,args.worker_python)
+           args.decision_input_schema,args.complete_episode,args.worker_python,args.pace_screen)
