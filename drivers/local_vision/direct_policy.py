@@ -232,6 +232,7 @@ class SensorPolicy:
         self.bend_geometry = None
         self.queue_model = None
         self.corridor_model = None
+        self.pacing_residual = None
         self.pace_model = None
         self.release_model = None
         self.queue_tracking = None
@@ -258,7 +259,8 @@ class SensorPolicy:
             from . import queue_tracking, reserve_response, trailing_response, oblique_motion, outer_lane, depth_rate, flank_fusion
             self.planner.outer_gain = outer_lane.load(Path(checkpoint)/outer_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.flank_model = flank_fusion.load(Path(checkpoint)/flank_fusion.FILE, Path(checkpoint)/WEIGHTS)
-            from . import lane_curvature, opening_lane
+            from . import lane_curvature, opening_lane, pacing_residual
+            self.pacing_residual = pacing_residual.load(Path(checkpoint)/pacing_residual.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.opening_reserve = opening_lane.load(Path(checkpoint)/opening_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.curvature_gain = lane_curvature.load(Path(checkpoint)/lane_curvature.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
@@ -267,6 +269,9 @@ class SensorPolicy:
             self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
             self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)
+            if self.pacing_residual is not None and any(m is not None for m in
+                    (self.pace_model, self.corridor_model, self.release_model)):
+                raise ValueError("Conflicting pacing residuals")
             if self.release_model is not None and (self.pace_model is not None or self.corridor_model is not None):
                 raise ValueError("Conflicting forward pace readouts")
             self.queue_model = queue_consensus.load(Path(checkpoint)/queue_consensus.FILE, Path(checkpoint)/WEIGHTS)
@@ -307,7 +312,8 @@ class SensorPolicy:
         corridor_model=getattr(self,"corridor_model",None)
         pace_model = getattr(self, "pace_model", None)
         release_model = getattr(self, "release_model", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model)) else None
+        residual = getattr(self, "pacing_residual", None)
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -326,6 +332,25 @@ class SensorPolicy:
             self.queue_hold,
             self.harness.vectors,
         )
+        if (residual is not None and self.planner.change_from is None and not self.queue_hold
+                and not scene["plans"][1].get("reserveGain")):
+            from .pacing_residual import features as pacing_features, proposal
+            evidence = pacing_features(packet, scene)
+            offer = proposal(evidence, residual) if evidence is not None else None
+            if offer is not None:
+                # Retain the actual actors, lane, stop constraints and gap.
+                # Only the first pedal target changes in this second sweep.
+                from copy import deepcopy
+                trial = deepcopy(self.planner)
+                trial.restore(prior)
+                checked = trial.plan(packet, self.harness.route, grid, crossing, edges,
+                                     self.harness.time, False, self.harness.vectors, through_target=offer)
+                p, base = checked["plans"][1], scene["plans"][1]
+                if (p["name"] == "proceed" and p["allowed"] and not p["conflict"] and not checked["rule"]
+                        and p["targetMps"] == offer and p["path"] == base["path"]):
+                    scene["plans"][1] = {**p, "paceEvidence": {
+                        "originalTargetMps": base["targetMps"], "ceilingMps": evidence[-1],
+                        "source": "paired camera pacing residual"}}
         if ((pace_model is not None or release_model is not None)
                 and self.planner.change_from is None and not self.queue_hold):
             from .rolling_pace import observation, confidence, supported, infer, project
