@@ -469,6 +469,7 @@ class TrajectoryPlanner:
     def __init__(self):
         self.arc_model = None
         self.oblique_gain = None
+        self.outer_gain = None
         self.reserve_gain = None
         self.trailing_gain = None
         self.lane_side = 0
@@ -579,6 +580,10 @@ class TrajectoryPlanner:
         if abs(route_center + bias) < 0.55:
             self.change_from = None
         travel_lane = lane_corridor(grid, route, speed, vectors["boundaries"], bias) if bias else lane
+        anchored = []
+        if self.outer_gain and bias and self.change_from is None:
+            from .outer_lane import center_lane
+            anchored = center_lane(travel_lane, vectors["boundaries"], bias, self.outer_gain)
         apex_ahead = next((start - route.station for start, _, end in route.sharp_turns
                            if start - 18 <= route.station <= end + 6), None)
         turn_lane = None
@@ -1378,6 +1383,7 @@ class TrajectoryPlanner:
             lane=travel_lane,
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
+            **({"outerLaneAnchors": anchored} if anchored else {}),
             meetingOffsetM=self.meeting_offset,
             junction=junction,
             crosswalk=crossing,
