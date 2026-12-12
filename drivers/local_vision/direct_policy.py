@@ -191,8 +191,13 @@ def track_control(choice, plan, packet, scene):
         wide = vision["wideLead"]
         confirmed = (main and wide and abs(main["gapM"]-gap)<1 and abs(wide["gapM"]-gap)<1)
         if confirmed and not choice.startswith("change_"):
-            reserve = following_speed_after_step(speed, gap, max(0., speed-closing), .2)
+            lead = max(0., speed-closing)
+            if choice == "proceed" and "arcLead" in plan:
+                gap, lead = plan["arcLead"]["staticArcGapM"], 0.
+            reserve = following_speed_after_step(speed, gap, lead, .2)
             acceleration = min(acceleration, max(-8.5, (reserve-speed)/.2))
+    if choice == "proceed" and "arcLead" in plan:
+        acceleration = min(acceleration, -.85, (plan["arcLead"]["ceilingMps"] - speed) / .2)
     if wanted == "D" and speed > 0 and scene.get("inboundReserve"):
         acceleration = min(acceleration, -scene["inboundReserve"]["decelMps2"])
     force = acceleration + uphill + 0.92 + 0.0024 * speed**2
@@ -234,6 +239,7 @@ class SensorPolicy:
         self.corridor_model = None
         self.optical_departure = None
         self.departure_history = []
+        self.arc_lead = None
         self.pacing_residual = None
         self.pace_model = None
         self.release_model = None
@@ -252,6 +258,8 @@ class SensorPolicy:
             from . import bend_geometry, queue_consensus, corridor_motion, approaching_arc, rolling_pace, receiver_evidence, rolling_release
             from .through_interval import load as load_interval
             self.intent.extension = load_interval(Path(checkpoint))
+            from . import arc_lead
+            self.arc_lead = arc_lead.load(Path(checkpoint)/arc_lead.FILE, Path(checkpoint)/WEIGHTS)
             self.receiver_cut = receiver_evidence.load(Path(checkpoint)/receiver_evidence.FILE, Path(checkpoint)/WEIGHTS)
             if self.receiver_cut is not None and not registered_rear_divider:
                 raise ValueError("A rolling return needs the rear-divider camera checks")
@@ -322,7 +330,8 @@ class SensorPolicy:
         release_model = getattr(self, "release_model", None)
         departure = getattr(self, "optical_departure", None)
         residual = getattr(self, "pacing_residual", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure)) else None
+        arc_lead_model = getattr(self, "arc_lead", None)
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -509,6 +518,10 @@ class SensorPolicy:
                         if original["name"]=="proceed" and original["allowed"] and forward["targetMps"]>=original["targetMps"]+.44:
                             scene["plans"][i]={**forward,"originalBendMps":original["targetMps"]}
                             break
+        if (arc_lead_model is not None and not self.queue_hold and self.planner.change_from is None
+                and not self.planner.lane_side):
+            from .arc_lead import recheck
+            recheck(arc_lead_model, self.planner, prior, packet, scene, self.harness)
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
         # All local tracks remain in the visual scene and collision checks.

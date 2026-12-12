@@ -18,7 +18,7 @@ from drivers.local_vision.trajectory_planner import pedal_acceleration
 EXTRA_EVALUATION = {363017: "round347/small/363017/reference", 135031: "round122/origin/drive"}
 
 
-def samples(root, seed, native, *, balanced=False):
+def paired_sweeps(root, seed, native, *, balanced=False):
     extra = EXTRA_EVALUATION if balanced else {}
     if seed == 61583 or seed not in ((11003, *SECTIONS, *DEPTH_SECTIONS, *extra) if native else TEACHERS):
         raise ValueError("Unregistered traffic")
@@ -67,21 +67,26 @@ def samples(root, seed, native, *, balanced=False):
             if fr not in truth:
                 continue
             obs = y["observation"]
-            data = model.features(obs, y["roadScene" if native else "scene"], balanced=balanced)
-            if data is None:
-                continue
             t = truth[fr]
-            _x, v, _old, _acc, _, _ = data
-            if t["raw"] != obs["vision"]["frontGapM"] or v != t["speed"]:
+            if t["raw"] != obs["vision"]["frontGapM"] or obs["vehicle"]["wheelSpeedMps"] != t["speed"]:
                 raise ValueError("Wrong exposure")
-            # Minimum measured rate over a second, including a cut-in
-            # becoming the first body on the original ego swept arc.
-            d = t["meters"]
-            u = max(0.0, min((z - d) / dt for z, dt in zip(t["future"], (0.2, 0.4, 0.6, 1.0), strict=True)))
-            safe = following_speed_after_step(v, d, u, 0.2)
-            goal = following_target(t["cap"], v, u, d)
-            desired = max(-3.2, min(pedal_acceleration(v, goal), (safe - v) / 0.2))
-            yield data, desired, safe, fr
+            yield obs, y["roadScene" if native else "scene"], t
+
+
+def samples(root, seed, native, *, balanced=False):
+    for obs, scene, t in paired_sweeps(root, seed, native, balanced=balanced):
+        data = model.features(obs, scene, balanced=balanced)
+        if data is None:
+            continue
+        v, fr = t["speed"], t["frame"]
+        # Minimum measured rate over a second, including a cut-in
+        # becoming the first body on the original ego swept arc.
+        d = t["meters"]
+        u = max(0.0, min((z - d) / dt for z, dt in zip(t["future"], (0.2, 0.4, 0.6, 1.0), strict=True)))
+        safe = following_speed_after_step(v, d, u, 0.2)
+        goal = following_target(t["cap"], v, u, d)
+        desired = max(-3.2, min(pedal_acceleration(v, goal), (safe - v) / 0.2))
+        yield data, desired, safe, fr
 
 
 def fit(rows, *, balanced=False):

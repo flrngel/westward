@@ -158,3 +158,11 @@ light reader reported a visible green from 16128 through 16344 including all
 three missing exposures. There were no contacts, collisions or red entries.
 This checks optics and steering in one instructor branch. A complete D1
 commute still requires separate assessment.
+
+### Camera range on a bend
+
+A car overlapping the forward bumper's straight projection may be one lane away along the checked wheel path. The new optional arc-lead weights fit the difference between that projection and the nearest measured obstacle across the next second on four separate instructor drives. The target includes new occupants. It ends at 30 m. A second visible body in the curved lane limits the estimate.
+
+Use `fit_arc_lead.py ROOT PARENT OUT`. The original plan must already be feasible. A second sweep keeps the same lane, actual camera tracks and forecasts. The learned distance is treated as a stationary obstacle, and the pedal request must continue to decelerate. D1 can still refuse the plan.
+
+Training excluded all evaluation traffic. With each training seed removed in turn, the change qualified on 24 recorded frames, including 21 on a separate native run sharing one of those seeds. Two independent recordings each had one additional qualifying frame. No corrected distance exceeded measured clearance on those proposals. None required more stopping room than the physical reference afforded. The sample is small and these are single-exposure checks. They cannot establish a route time improvement.
