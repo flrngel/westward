@@ -16,7 +16,7 @@ from measure_corridor import SECTIONS, TEACHERS, camera_source, load_truth
 from drivers.local_vision import oblique_motion as motion
 
 
-def collect(root, seed, native):
+def collect(root, seed, native, *, drift=False):
     if seed == 61583 or seed not in ((11003, *SECTIONS) if native else TEACHERS):
         raise ValueError("Expected an independent traffic tape")
     src, truth = camera_source(root, seed, native)
@@ -53,7 +53,10 @@ def collect(root, seed, native):
                 # History smooths the rendering after the planner has used
                 # the raw observation. Fit in that same pre-smoothing space.
                 b = actor.get("observedFootprint", actor["footprint"])
-                values = motion.features({**actor, "footprint": b})
+                raw = {**actor, "footprint": b}
+                values = motion.features(raw)
+                if drift:
+                    values = motion.receding_drift(raw, scene["lane"]) if values is None else None
                 if values is None:
                     continue
                 world, local = frames[frame]
@@ -106,8 +109,13 @@ def fit(rows):
     for row in rows:
         y = row["match"]
         if y is not None:
-            vx, _, correction = row["values"]
-            pairs.append((correction, y[5, 0] - y[0, 0] - vx))
+            vx, _, correction = row["values"][:3]
+            if len(row["values"]) == 3:
+                pairs.append((correction, y[5, 0] - y[0, 0] - vx))
+            else:
+                for j in (4, 5, 7, 9):
+                    t = j / 5
+                    pairs.append(((t - row["values"][3]) * correction, y[j, 0] - y[0, 0] - vx * t))
     a, b = np.asarray(pairs).T
     return float(np.clip((a @ b) / (a @ a), 0, 1))
 
@@ -155,14 +163,14 @@ def grade(rows, gain):
     return dict(s)
 
 
-def train(root, parent, out):
+def train(root, parent, out, drift=False):
     out.mkdir(exist_ok=True, parents=True)
-    train = {k: list(collect(root, k, False)) for k in TEACHERS[:4]}
+    train = {k: list(collect(root, k, False, drift=drift)) for k in TEACHERS[:4]}
     all_rows = [row for group in train.values() for row in group]
     gain = fit(all_rows)
     folds = {k: grade(rows, fit([r for r in all_rows if r["seed"] != k])) for k, rows in train.items()}
-    validation = {k: grade(collect(root, k, False), gain) for k in TEACHERS[4:]}
-    replay = {k: grade(collect(root, k, True), gain) for k in (11003, *SECTIONS)}
+    validation = {k: grade(collect(root, k, False, drift=drift), gain) for k in TEACHERS[4:]}
+    replay = {k: grade(collect(root, k, True, drift=drift), gain) for k in (11003, *SECTIONS)}
     passed = (
         0 < gain <= 1
         and all(
@@ -175,6 +183,13 @@ def train(root, parent, out):
         and sum(s.get("released", 0) for s in replay.values()) > 0
     )
     if passed:
+        if drift:
+            from drivers.local_vision.maneuver_features import WEIGHTS
+
+            original = motion.load(parent / motion.FILE, parent / WEIGHTS)
+            if not isinstance(original, float):
+                raise ValueError("Expected original oblique fit")
+            gain = (original, gain)
         export(parent, out, gain, module=motion, key="gain")
     report = {"gain": gain, "folds": folds, "validation": validation, "replay": replay, "passed": passed}
     (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -185,4 +200,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "parent", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--drift", action="store_true")
     train(**vars(parser.parse_args()))

@@ -628,7 +628,7 @@ class TrajectoryPlanner:
             update(self.arc_model, actors, travel_lane, speed)
         if self.oblique_gain and speed > 2 and not junction_zone and not hazard:
             from .oblique_motion import update
-            update(self.oblique_gain, actors)
+            update(self.oblique_gain, actors, travel_lane)
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
 
