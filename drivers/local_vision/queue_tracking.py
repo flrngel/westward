@@ -23,22 +23,36 @@ def load(path, parent):
         if f.metadata() != meta(parent) or list(f.keys()) != ["sustain"]:
             raise ValueError("Incompatible queue tracking checkpoint")
         gain = f.get_tensor("sustain")
-    if gain.shape not in ((1,), (2,)) or not 0 < gain[0] <= 1:
+    if gain.shape not in ((1,), (2,), (3,)) or not 0 < gain[0] <= 1:
         raise ValueError("Invalid queue tracking gain")
-    if len(gain) == 2:
-        if gain[1] != 4.0:
+    if len(gain) >= 2:
+        if gain[1] != 4.0 or (len(gain) == 3 and not 0 < gain[2] <= 1):
             raise ValueError("Invalid opening queue range")
         return tuple(map(float, gain))
     return float(gain[0])
 
 
-def room(packet, scene, plan, *, opening=False):
+def room(packet, scene, plan, *, opening=False, approach=False):
     """Return the unused acceleration inside a checked low speed path."""
     bus, vis = packet["vehicle"], packet["vision"]
     v, target = bus["wheelSpeedMps"], plan["targetMps"]
     gap, closing = vis["frontGapM"], vis["closingMps"]
+    if approach:
+        # A distant mapped light still requires a checked stop. Only sustain
+        # existing motion when the vehicle ahead is already pulling away.
+        line = scene["stopPositionM"]
+        if (
+            not opening
+            or line is None
+            or line <= 18
+            or scene["signal"]["aspect"] != "unknown"
+            or scene["signal"]["clearingIntersection"]
+            or "laneEndAheadM" in scene
+            or any(a.get("cycleAmbiguous") for a in scene["actors"])
+        ):
+            return 0.0
     if (
-        plan["name"] != "proceed"
+        plan["name"] != ("approach_stop" if approach else "proceed")
         or not plan["allowed"]
         or plan["conflict"]
         or plan["indicator"] != "off"
@@ -49,7 +63,7 @@ def room(packet, scene, plan, *, opening=False):
         or any(
             k in plan for k in ("releaseEvidence", "paceEvidence", "corridorEvidence", "receivingLimitMps")
         )
-        or scene["stopPositionM"] is not None
+        or (not approach and scene["stopPositionM"] is not None)
         or scene["occludedSides"]
         or scene.get("inboundReserve")
         or scene["rule"]
@@ -69,7 +83,7 @@ def room(packet, scene, plan, *, opening=False):
         or vis["trackedRearPanel"]
         or (opening and (gap < 4.0 or target <= 1.25))
         or (
-            not opening
+            (not opening or (approach and v >= 2.0))
             and any(not a or abs(a["gapM"] - gap) >= 0.8 for a in (vis["mainLead"], vis["wideLead"]))
         )
         or any(

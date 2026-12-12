@@ -18,7 +18,7 @@ from drivers.local_vision.queue_tracking import room
 from drivers.local_vision.trajectory_planner import pedal_acceleration
 
 
-def collect(root, seed, native, *, opening=False):
+def collect(root, seed, native, *, opening=False, approach=False):
     if seed not in (set(SECTIONS) | {11003} if native else TEACHERS):
         raise ValueError("Unregistered demonstration")
     src, _ = camera_source(root, seed, native)
@@ -42,13 +42,15 @@ def collect(root, seed, native, *, opening=False):
         truth = {q["frame"]: q for q in map(json.loads, f)}
     with src.open() if native else gzip.open(src) as f:
         for row in map(json.loads, f):
-            if native and row["decisionInterval"]["maneuver"] != "proceed":
+            if native and row["decisionInterval"]["maneuver"] != (
+                "approach_stop" if approach else "proceed"
+            ):
                 continue
             frame = row["observationFrame" if native else "frame"]
             s = row["roadScene" if native else "scene"]
             packet = row["observation"]
             plan = s["plans"][1]
-            x = room(packet, s, plan, opening=opening)
+            x = room(packet, s, plan, opening=opening, approach=approach)
             if not x:
                 continue
             if frame not in truth:
@@ -79,12 +81,18 @@ def collect(root, seed, native, *, opening=False):
             }
 
 
-def fit(rows):
+def fit(rows, *, balance=False):
     # One bounded coefficient, shrunk toward the original pedal law.
     if not rows or any(r["residual"] is None for r in rows):
         raise ValueError("Only demonstrated responses may be fitted")
     x = np.array([r["headroom"] for r in rows])
     y = np.array([r["residual"] for r in rows])
+    if balance:
+        # Several adjacent exposures of the same restart carry correlated
+        # wheel errors. Give each independent drive one vote in the fit.
+        seeds = np.asarray([r["seed"] for r in rows])
+        weights = np.asarray([1 / np.count_nonzero(seeds == k) for k in seeds])
+        x, y = x * np.sqrt(weights), y * np.sqrt(weights)
     return float(np.clip((x @ y) / (0.5 + x @ x), 0.0, 1.0))
 
 
@@ -123,34 +131,50 @@ def export(parent, out, gain, *, module=queue_tracking, key="sustain"):
         raise ValueError("Gain changed on reload")
 
 
-def train(root, parent, out, *, opening=False):
+def train(root, parent, out, *, opening=False, approach=False):
     out.mkdir(parents=True, exist_ok=True)
-    teachers = {s: list(collect(root, s, False, opening=opening)) for s in TEACHERS}
-    native = {s: list(collect(root, s, True, opening=opening)) for s in (11003, *SECTIONS)}
+    if approach:
+        opening = True
+        parent_setting = queue_tracking.load(parent / queue_tracking.FILE, parent / WEIGHTS)
+        if not isinstance(parent_setting, tuple) or len(parent_setting) != 2:
+            raise ValueError("Fit an opening queue model before the stop-line extension")
+    teachers = {s: list(collect(root, s, False, opening=opening, approach=approach)) for s in TEACHERS}
+    native = {
+        s: list(collect(root, s, True, opening=opening, approach=approach)) for s in (11003, *SECTIONS)
+    }
     (out / "rows.json").write_text(json.dumps({"teachers": teachers, "native": native}, indent=2))
     train = [r for s in TEACHERS[:4] for r in teachers[s]]
     cv = {
-        s: grade(teachers[s], fit([r for r in train if r["seed"] != s]))
+        s: grade(teachers[s], fit([r for r in train if r["seed"] != s], balance=approach))
         for s in TEACHERS[:4]
         if teachers[s]
     }
-    gain = fit(train)
+    gain = fit(train, balance=approach)
     held = {s: grade(teachers[s], gain) for s in TEACHERS[4:]}
     checks = {s: grade(rows, gain) for s, rows in native.items()}
+    if approach:
+        # One reserved seed has no opening queue at an unconfirmed signal.
+        # Retain the empty result in the receipt and require actual examples
+        # from at least one separate drive.
+        assessed = [q for q in held.values() if q["n"]]
+    else:
+        assessed = list(held.values())
     ok = (
-        gain > 0
+        bool(assessed)
+        and gain > 0
         and len(cv) >= 3
         and all(
             q["n"] and q["signedAccelerationErrorReduction"] > 0 and not q["shortfalls"]
-            for q in [*cv.values(), *held.values()]
+            for q in [*cv.values(), *assessed]
         )
         and sum(x["n"] for x in checks.values()) >= 20
         and all(not x["shortfalls"] for x in checks.values())
     )
     if ok:
-        export(parent, out, (gain, 4.0) if opening else gain)
+        export(parent, out, (*parent_setting, gain) if approach else (gain, 4.0) if opening else gain)
     report = {
         "opening": opening,
+        "approach": approach,
         "gain": gain,
         "train": len(train),
         "cv": cv,
@@ -167,4 +191,5 @@ if __name__ == "__main__":
     for name in ("root", "parent", "out"):
         p.add_argument(name, type=Path)
     p.add_argument("--opening", action="store_true")
+    p.add_argument("--approach", action="store_true")
     train(**vars(p.parse_args()))

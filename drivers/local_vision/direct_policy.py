@@ -138,7 +138,7 @@ def track_control(choice, plan, packet, scene):
         steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
     uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
     acceleration = pedal_acceleration(abs(speed), abs(target), reserve_gain=plan.get("reserveGain"))
-    if choice == "proceed" and "queueTracking" in plan and not shifting:
+    if choice in ("proceed", "approach_stop") and "queueTracking" in plan and not shifting:
         acceleration += plan["queueTracking"]["additionalMps2"]
     if choice == "yield":
         ttc = vision["timeToContactS"]
@@ -889,11 +889,15 @@ class SensorPolicy:
         plan = allowed[choice]
         self.planner.accept(choice, self.harness.time, nav["stationM"])
         target = plan["targetMps"]
-        if choice == "proceed" and getattr(self, "queue_tracking", None) is not None:
+        setting = getattr(self, "queue_tracking", None)
+        approach = choice == "approach_stop" and isinstance(setting, tuple) and len(setting) == 3
+        if (choice == "proceed" or approach) and setting is not None:
             from .queue_tracking import room
             opening = isinstance(self.queue_tracking, tuple)
             gain = self.queue_tracking[0] if opening else self.queue_tracking
-            headroom = room(packet, scene, plan, opening=opening)
+            if approach:
+                gain = setting[2]
+            headroom = room(packet, scene, plan, opening=opening, approach=approach)
             if headroom:
                 plan["queueTracking"] = {"headroomMps2": headroom, "additionalMps2": gain * headroom}
         command = track_control(choice, plan, packet, scene)
