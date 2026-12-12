@@ -771,8 +771,10 @@ class SensorPolicy:
                                   timeToContactS=vision["timeToContactS"],
                                   recent=[dict(secondsAgo=round(now-t, 2), **v) for t, v in self.recent_context])
         from .passing_cost import observe
-        geometry = observe(inputs, allowed, self.harness.route)
         adapter = getattr(getattr(self.model, "engine", None),"adapter",None)
+        margin = getattr(adapter,"pass_margin",None)
+        geometry = observe(inputs, allowed, self.harness.route,
+                           retain_taper=bool(margin and "fallback" in margin))
         if adapter is not None:adapter.pass_geometry=geometry
         answers, preference, scores = {}, None, {}
         if forced:

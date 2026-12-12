@@ -30,6 +30,10 @@ def load(path, parent):
         v = data["taper"]
         if v.shape != (3,) or not 0 < v[0] <= v[1] <= 120 or not -1.8 <= v[2] < 0:
             raise ValueError("Invalid taper regret")
+    if "fallback" in data:
+        v = data["fallback"]
+        if v.shape != (3,) or not 0 < v[0] <= v[1] <= 120 or not -1.8 <= v[2] < 0:
+            raise ValueError("Invalid unmarked taper correction")
     return data
 
 
@@ -51,6 +55,24 @@ def inputs(names, p, s, n, g, h, context):
 
 def predict(names, hidden, state, p, geometry, model):
     n = names[int(np.argmax(p))]
+    if geometry.get("change_right", {}).get("unmarkedTaper"):
+        # No extra encouragement of the adjacent lane when the lead is
+        # uncertain. Redistribute only the two relevant D1 probabilities.
+        if (n!="change_right" or "fallback" not in model or "change_left" in names
+                or state["road"].get("merging") or not geometry[n]["endsNearSignal"]
+                or state["road"]["signalForOurApproach"] in ("red","amber")
+                or state["feasiblePaths"][n].get("overtake")):
+            return p
+        candidates=[names.index(k) for k in THROUGH if k in names]
+        low,high,shift=model["fallback"]
+        if not candidates or not low<=geometry[n]["travelSeconds"]<=high:
+            return p
+        a,b=max(candidates,key=lambda i:p[i]),names.index(n)
+        odds=p[b]/max(1e-12,p[a])*math.exp(shift)
+        out=np.array(p,dtype=float)
+        out[a]=(p[a]+p[b])/(1+odds)
+        out[b]=p[a]+p[b]-out[a]
+        return out if np.argmax(out)==a else p
     if ("taper" in model and n == "change_right" and set(names) == {"yield", "creep", n}
             and geometry.get(n, {}).get("endsNearSignal")
             and not state["road"].get("merging") and state["road"]["signalForOurApproach"] not in ("red", "amber")

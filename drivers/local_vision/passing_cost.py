@@ -10,17 +10,24 @@ REGION_SCHEMA="westward-d1-conditional-return-v1"
 THROUGH=("proceed","follow","slow_for_traffic")
 
 
-def observe(state,plans,route):
+def observe(state,plans,route,*,retain_taper=False):
     # This is a numerical input to the decision head. It does not change the original language prompt.
     out={}
     for n,p in plans.items():
         side=p.get("targetLaneSide")
-        if n not in ("change_left","change_right") or side not in (-1,1) or "slowerLeadM" not in p or state["road"].get("merging"):continue
+        if n not in ("change_left","change_right") or side not in (-1,1) or ("slowerLeadM" not in p and not retain_taper) or state["road"].get("merging"):continue
         room=route.lane_end_ahead(side)
         if room is None or not math.isfinite(room) or room<0:continue
         speed=max(1.,state["vehicle"]["wheelSpeedMps"],state["navigation"]["limitMph"]*.44704*.7)
         line=state["road"].get("stopLineAheadM")
         out[n]=dict(availableM=round(min(1200.,room)),travelSeconds=round(min(120.,room/speed),1),endsNearSignal=bool(line is not None and -4<line and -10<=room-line<=40))
+        if "slowerLeadM" not in p:
+            # The leader may disappear from the current range estimate just
+            # as it forces a slowdown. Do not present this as a fresh pass.
+            if n=="change_right" and out[n]["endsNearSignal"]:
+                out[n]["unmarkedTaper"]=True
+            else:
+                del out[n]
     return out
 
 
