@@ -26,6 +26,10 @@ def load(path, parent):
         w = data["advance"]
         if w.shape != (4,) or np.any(w[1:3]<0) or not .25 <= w[3] <= 1.:
             raise ValueError("Invalid advance margin")
+    if "taper" in data:
+        v = data["taper"]
+        if v.shape != (3,) or not 0 < v[0] <= v[1] <= 120 or not -1.8 <= v[2] < 0:
+            raise ValueError("Invalid taper regret")
     return data
 
 
@@ -47,6 +51,18 @@ def inputs(names, p, s, n, g, h, context):
 
 def predict(names, hidden, state, p, geometry, model):
     n = names[int(np.argmax(p))]
+    if ("taper" in model and n == "change_right" and set(names) == {"yield", "creep", n}
+            and geometry.get(n, {}).get("endsNearSignal")
+            and not state["road"].get("merging") and state["road"]["signalForOurApproach"] not in ("red", "amber")
+            and state["feasiblePaths"][n].get("overtake")):
+        lo, hi, correction = model["taper"]
+        if lo <= geometry[n]["travelSeconds"] <= hi:
+            a, b = names.index("creep"), names.index(n)
+            odds = p[b] / max(p[a], 1e-12) * math.exp(correction)
+            out = np.array(p, dtype=float)
+            out[a] = (p[a] + p[b]) / (1 + odds)
+            out[b] = p[a] + p[b] - out[a]
+            return out if np.argmax(out) == a else p
     if "advance" in model and n in THROUGH:
         from .parallel_lane import adjust
         return adjust(names,p,state,geometry,model["advance"])
