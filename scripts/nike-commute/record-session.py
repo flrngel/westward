@@ -122,7 +122,8 @@ def recorder_command():
     return [*uv,script]
 
 
-def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None):
+def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None,
+           complete_episode=False, worker_python=None, pace_screen=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
@@ -135,6 +136,14 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
     output.parent.mkdir(parents=True, exist_ok=True)
     work = output.with_suffix(".parts")
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
+    if complete_episode:
+        session["completeEpisode"] = True
+    if worker_python:
+        session["workerPython"] = worker_python
+    if pace_screen:
+        if complete_episode or route_start_m or not episode_limit_seconds:
+            raise ValueError("A training pace screen requires a route origin and an explicit deadline")
+        session["paceScreenSHA256"] = hashlib.sha256(pace_screen.read_bytes()).hexdigest()
     if checkpoint:
         session["checkpoint"] = str(checkpoint.resolve())
     if seed is not None:
@@ -153,7 +162,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         work.mkdir()
         marker.write_text(json.dumps(session))
     parts = [source] if source else []
-    runner = recorder_command()
+    runner = [worker_python, str(Path(__file__).with_name("record-model.py"))] if worker_python else recorder_command()
     prefix_length = len(parts)
     # Completed segments survive even a supervisor restart.
     for receipt in sorted(work.glob("part-*.result.json")):
@@ -187,6 +196,12 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
             "--pressure-flag",
             str(flag),
         ]
+        if complete_episode:
+            cmd.append("--complete-episode")
+        if pace_screen:
+            if hashlib.sha256(pace_screen.read_bytes()).hexdigest() != session["paceScreenSHA256"]:
+                raise ValueError("Changed pace screen during recording")
+            cmd.extend(["--pace-screen", str(pace_screen.resolve())])
         if episode_limit_seconds is not None:
             cmd.extend(["--episode-limit-seconds", str(episode_limit_seconds)])
         if seed is not None:
@@ -228,7 +243,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
             print("Checkpoint saved; inference and browser released", flush=True)
             time.sleep(15)
     result.update(
-        episodeComplete=True,
+        episodeComplete=not result.get("screenedOut", False),
         resumedFromFrame=previous["final"]["frame"] if source else 0,
         segments=checkpoints,
         peakWorkerFootprintBytes=peak or None,
@@ -246,5 +261,9 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int)
     parser.add_argument("--route-start-m", type=float)
     parser.add_argument("--episode-limit-seconds", type=int, help="Simulation deadline from departure")
+    parser.add_argument("--complete-episode", action="store_true", help="Keep measuring stationary traffic through the deadline")
+    parser.add_argument("--worker-python", help="Use an existing recorder environment")
+    parser.add_argument("--pace-screen", type=Path, help="Use a resumable training screen instead of a full evaluation")
     args = parser.parse_args()
-    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds)
+    record(args.output.resolve(), args.url, args.resume_from, args.checkpoint, args.seed, args.route_start_m, args.episode_limit_seconds,
+           args.complete_episode,args.worker_python,args.pace_screen)
