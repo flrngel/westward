@@ -586,7 +586,7 @@ class TrajectoryPlanner:
         return dict(rightM=round(anchor["rightM"] * scale, 2), views=anchor["views"],
                     travelSincePaintM=round(distance, 2), ageS=round(now - anchor["time"], 2))
 
-    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, *, through_target=None):
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, *, through_target=None, preview_gain=None):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
@@ -1122,6 +1122,8 @@ class TrajectoryPlanner:
                     measured = vehicle["longitudinalAccelMps2"]
                     response = (smooth_gain(self.trailing_gain, measured, speed, round(target, 2), vision)
                                 if smooth else response_gain(self.trailing_gain, measured))
+            if preview_gain is not None and name == forward_name and not (pace or turning or shifting_lane):
+                response = preview_gain
             tempered = None
             if reserve == .5 and approach_reading:
                 from .short_approach import settle
