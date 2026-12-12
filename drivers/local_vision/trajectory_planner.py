@@ -319,6 +319,12 @@ def opening_rear_clearance(actor, path):
     return previous_z < cz - 0.3
 
 
+def inferred_width(shape, motion):
+    # Tracked displacement can outlive the heading estimate. The broad and
+    # narrow tests must enclose the same unknown orientation.
+    return math.hypot(shape["lengthM"], shape["widthM"]) if motion else shape["widthM"]
+
+
 def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0):
     """Test a sequence of oriented ego footprints and time-aligned road-user predictions."""
     if any(a.get("unimpededForecast") for a in actors):
@@ -332,7 +338,8 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
     for actor in actors:
         shape = actor["footprint"]
         width = shape["widthM"]
-        reach = width if shape["axisDeg"] is None else .5 * (width + shape["lengthM"])
+        reach = (inferred_width(shape, actor.get("motionQuarterSeconds"))
+                 if shape["axisDeg"] is None else .5 * (width + shape["lengthM"]))
         vx = vz = 0.
         if actor["forecast"]:
             px, pz = actor["forecast"][0]
@@ -354,7 +361,8 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
                 dx, dz, turn = (p + (q - p) * (pos - index) for p, q in zip(previous, motion[index]))
                 ax += dx
                 az += dz
-                angle_deg += turn
+                if angle_deg is not None:
+                    angle_deg += turn
             elif a["forecast"]:
                 ax += vx * t
                 az += vz * t
@@ -365,7 +373,7 @@ def forecast_intersection(path, actors, *, rear_approaches=None, side_margin=0.0
             right = np.array([math.cos(heading), -math.sin(heading)])
             forward = np.array([math.sin(heading), math.cos(heading)])
             if angle_deg is None:
-                rad = 0.5 * shape["widthM"] + uncertainty
+                rad = 0.5 * inferred_width(shape, motion) + uncertainty
                 overlaps = abs(delta @ right) < 0.99 + side_margin + rad and abs(delta @ forward) < 2.33 + rad
             else:
                 angle = math.radians(angle_deg)
