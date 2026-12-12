@@ -111,11 +111,11 @@ def meta(parent):
     return {"schema": SCHEMA, "base": hashlib.sha256(parent.read_bytes()).hexdigest()}
 
 
-def load(path, parent):
+def load(path, parent, *, schema=SCHEMA, width=137):
     if not path.exists():
         return None
     with safe_open(path, framework="numpy") as f:
-        if f.metadata() != meta(parent) or set(f.keys()) != {"nodes", "bias"}:
+        if f.metadata() != {**meta(parent), "schema": schema} or set(f.keys()) != {"nodes", "bias"}:
             raise ValueError("Wrong visual reserve model")
         w, b = f.get_tensor("nodes"), f.get_tensor("bias")
     if w.shape != (100, 23, 5) or b.shape != (1,) or not np.isfinite(w).all() or not np.isfinite(b).all():
@@ -124,7 +124,7 @@ def load(path, parent):
     for child in (left, right):
         if np.any((ix != -1) & ((child <= np.arange(23)) | (child >= 23) | (child != np.floor(child)))):
             raise ValueError("Invalid visual reserve tree")
-    if np.any((ix < -1) | (ix >= 137) | (ix != np.floor(ix))):
+    if np.any((ix < -1) | (ix >= width) | (ix != np.floor(ix))):
         raise ValueError("Invalid camera input index")
     return w, float(b[0])
 
@@ -222,6 +222,22 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
     if score <= 0.91:
         return
     offer, limit, depth = alt
+    sweep(
+        planner,
+        prior,
+        packet,
+        scene,
+        harness,
+        offer,
+        limit,
+        score,
+        "two front images",
+        stationaryDepthM=depth,
+    )
+
+
+def sweep(planner, prior, packet, scene, harness, offer, limit, score, source, **evidence):
+    base = scene["plans"][1]
     trial = deepcopy(planner)
     trial.restore(prior)
     checked = trial.plan(
@@ -247,10 +263,10 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
         scene["plans"][1] = {
             **p,
             "paceEvidence": {
-                "source": "two front images",
+                "source": source,
                 "originalTargetMps": base["targetMps"],
                 "ceilingMps": limit,
-                "stationaryDepthM": depth,
+                **evidence,
                 "score": score,
             },
         }

@@ -25,7 +25,7 @@ TRAIN = ("8421t", "11003t", "152003t", "152009t", "11003n")
 NATIVE = (11003, *SECTIONS, *DEPTH_SECTIONS, *EXTRA_EVALUATION)
 
 
-def collect(root, seed, native):
+def collect(root, seed, native, *, moving=False):
     if seed == 61583 or seed not in (NATIVE if native else TEACHERS):
         raise ValueError("Unregistered traffic")
     extra = {**DEPTH_SECTIONS, **EXTRA_EVALUATION}
@@ -59,6 +59,9 @@ def collect(root, seed, native):
             x = model.image_features(
                 main, narrow, packet["vision"], packet["vehicle"], scene["plans"][1]["path"]
             )
+            if moving:
+                yield packet, scene, y, x
+                continue
             alt = model.inspect(packet, scene)
             depth = alt[-1] if alt else 0.0
             yield np.r_[f, min(y["meters"], *y["future"]), depth, x]
