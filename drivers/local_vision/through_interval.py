@@ -28,13 +28,13 @@ def load(path):
         if f.metadata() != {"schema": SCHEMA, "base": identity(path)}:
             raise ValueError("Different parent policy for intent calibration")
         choice = tuple(f.get_tensor("setting").tolist())
-    if choice not in CHOICES:
+    if choice not in CHOICES and choice not in STOP_CHOICES:
         raise ValueError("Unsupported intent duration or range")
     return choice
 
 
 def eligible(setting, state, context, gap, ttc):
-    horizon, headway, _ = setting
+    horizon, headway, _ = setting[:3]
     road = state["road"]
     speed = state["vehicle"]["speedMph"] * 0.44704
     line = road["stopLineAheadM"]
@@ -64,6 +64,58 @@ def eligible(setting, state, context, gap, ttc):
     return not any(
         a["kind"] not in ("car", "bus", "truck")
         and abs(a["rightForwardM"][0]) < 4
+        and -2 <= a["rightForwardM"][1] <= 32
+        for a in state["nearbyRoadUsers"]
+    )
+
+
+# The first three entries preserve an existing through calibration. The last
+# entry bounds how close to a bar a textual countdown may be ignored.
+STOP_CHOICES = [(3.5, 1.25, 12, distance) for distance in (6, 10, 15, 20)]
+
+
+def same_stop(prior, state, context, elapsed, minimum, gap, ttc):
+    """The phrase changes by tenths of a meter while the actual intent stays the same."""
+    if not 0 < elapsed < 0.8 - 1e-6 or prior["choice"] != "approach_stop":
+        return False
+    paths = state["feasiblePaths"]
+    old = prior["context"]
+    if (
+        any(old.get(k) != v for k, v in context.items() if k != "constraint")
+        or any(
+            context[k]
+            for k in ("crossing", "clearing", "amber", "hazards", "occluded", "imminent", "close")
+        )
+        or context["signal"] not in ("red", "unknown")
+        or set(paths) - {"yield", "approach_stop", "creep"}
+        or "approach_stop" not in paths
+        or abs(paths["approach_stop"]["targetMph"] - prior["target"]) >= 5
+    ):
+        return False
+    line = state["road"]["plannedStopLineAheadM"]
+    initial = prior.get("stopLine")
+    speed = state["vehicle"]["wheelSpeedMps"]
+    if (
+        line is None
+        or initial is None
+        or line < minimum
+        or speed < 1
+        or not 0 < initial - line <= speed * elapsed + 4 * elapsed**2 + 0.3
+        or abs(initial - line - speed * elapsed) > 4 * elapsed**2 + 0.3
+        or gap is not None
+        and gap < 2.7 + 1.25 * speed
+        or ttc is not None
+        and ttc <= 3
+    ):
+        return False
+    if any(
+        c["constraint"] != f"Stopping position is {max(0.0, d - 3.0):.1f} m ahead"
+        for c, d in ((old, initial), (context, line))
+    ):
+        return False
+    return not any(
+        a["kind"] not in ("car", "truck", "bus")
+        and abs(a["rightForwardM"][0]) < 5
         and -2 <= a["rightForwardM"][1] <= 32
         for a in state["nearbyRoadUsers"]
     )

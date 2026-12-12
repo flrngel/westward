@@ -73,6 +73,12 @@ class DecisionInterval:
                 reason = None
             elif not reason:
                 reason = "recheck extended intent"
+        if self.extension and len(self.extension) == 4 and prior and not sole:
+            from .through_interval import same_stop
+            if reason == "constraint changed" and same_stop(
+                prior, state, context, now-prior["start"], self.extension[-1], gap, ttc
+            ):
+                reason = None
         return sole, context, reason
 
     def commit(self, now, choice, reason, context, forced, state):
@@ -88,6 +94,8 @@ class DecisionInterval:
                 gap=state["temporal"]["frontGapM"],
                 stopped=abs(state["vehicle"]["speedMph"]) < 1,
             )
+            if self.extension and len(self.extension) == 4 and choice == "approach_stop":
+                self.active["stopLine"] = state["road"]["plannedStopLineAheadM"]
         active = self.active
         return dict(
             sequence=active["sequence"],
