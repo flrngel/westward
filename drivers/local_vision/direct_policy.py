@@ -258,6 +258,8 @@ class SensorPolicy:
             from . import queue_tracking, reserve_response, trailing_response, oblique_motion, outer_lane, depth_rate, flank_fusion
             self.planner.outer_gain = outer_lane.load(Path(checkpoint)/outer_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.flank_model = flank_fusion.load(Path(checkpoint)/flank_fusion.FILE, Path(checkpoint)/WEIGHTS)
+            from . import lane_curvature
+            self.planner.curvature_gain = lane_curvature.load(Path(checkpoint)/lane_curvature.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
@@ -353,6 +355,7 @@ class SensorPolicy:
                     trial.arc_model = self.planner.arc_model
                     trial.oblique_gain = self.planner.oblique_gain
                     trial.depth_gain = self.planner.depth_gain
+                    trial.curvature_gain = self.planner.curvature_gain
                     trial.flank_model = self.planner.flank_model
                     trial.outer_gain = self.planner.outer_gain
                     trial.checked_upstream_return = self.planner.checked_upstream_return
@@ -387,6 +390,7 @@ class SensorPolicy:
                     trial.arc_model=self.planner.arc_model
                     trial.oblique_gain = self.planner.oblique_gain
                     trial.depth_gain = self.planner.depth_gain
+                    trial.curvature_gain = self.planner.curvature_gain
                     trial.flank_model = self.planner.flank_model
                     trial.outer_gain = self.planner.outer_gain
                     trial.checked_upstream_return=self.planner.checked_upstream_return
@@ -412,6 +416,7 @@ class SensorPolicy:
                     trial.arc_model=self.planner.arc_model
                     trial.oblique_gain = self.planner.oblique_gain
                     trial.depth_gain = self.planner.depth_gain
+                    trial.curvature_gain = self.planner.curvature_gain
                     trial.flank_model = self.planner.flank_model
                     trial.outer_gain = self.planner.outer_gain
                     trial.checked_upstream_return=self.planner.checked_upstream_return
@@ -431,6 +436,7 @@ class SensorPolicy:
                 trial.arc_model=self.planner.arc_model
                 trial.oblique_gain = self.planner.oblique_gain
                 trial.depth_gain = self.planner.depth_gain
+                trial.curvature_gain = self.planner.curvature_gain
                 trial.flank_model = self.planner.flank_model
                 trial.outer_gain = self.planner.outer_gain
                 trial.checked_upstream_return=self.planner.checked_upstream_return

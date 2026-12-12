@@ -475,6 +475,7 @@ class TrajectoryPlanner:
         self.oblique_gain = None
         self.depth_gain = None
         self.flank_model = None
+        self.curvature_gain = None
         self.outer_gain = None
         self.reserve_gain = None
         self.trailing_gain = None
@@ -942,6 +943,12 @@ class TrajectoryPlanner:
                 choices.append((name, min(entry_cap, cap) if clearing_taper or name in self.staged_offers else merge_speed, 0.0))
         if reverse_reason or reverse_active:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
+        tracking_lane = travel_lane
+        if (self.curvature_gain and 1 < speed < 18 and not (turn_lane or crossing or occluded_sides
+                or self.meeting_offset or hazard or bias or self.tight_flank or self.lane_changes)
+                and self.change_from is None):
+            from .lane_curvature import regularize
+            tracking_lane = regularize(travel_lane, self.curvature_gain)
         proposals = []
         reduced_speed_found = False
         for name, target, offset in choices:
@@ -1037,7 +1044,8 @@ class TrajectoryPlanner:
                     return round(aim_x * min(1., max(0., z / 3.7)), 2)
                 if shifting_lane or abs(path_axes(travel_lane, 0)[0]) > 0.8:
                     return approach_x(travel_lane, z, offset + merge_adjustment, 3.4 if rolling else speed, lateral_limit=2.1 if rolling else 3.)
-                center, left, right = path_axes(travel_lane, z)
+                steering_lane = travel_lane if reverse or offset else tracking_lane
+                center, left, right = path_axes(steering_lane, z)
                 if view_shift:
                     center = in_lane(center, left, right, self.sightline["offset"])
                 if not offset and self.meeting_offset and not reverse:
@@ -1417,6 +1425,7 @@ class TrajectoryPlanner:
             lane=travel_lane,
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
+            **({"steeringCenters": [r[0] for r in tracking_lane]} if tracking_lane != travel_lane else {}),
             **({"outerLaneAnchors": anchored} if anchored else {}),
             **({"sightline": self.sightline} if self.sightline else {}),
             meetingOffsetM=self.meeting_offset,
