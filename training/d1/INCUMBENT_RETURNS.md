@@ -236,3 +236,11 @@ Run `fit_visual_reserve.py ROOT PARENT OUT` with scikit-learn 1.6.1 and the orig
 On 2,946 development instructor rows, area under the ROC curve rose from 0.97634 to 0.99022. On 2,892 separate native D1 examples it rose from 0.97874 to 0.99563. These sets were explored during development. The classifier cannot infer that the lane will stay open. Only ten independent native exposures and no development instructor exposures qualified for a second path check. Among 62 cross-validated training proposals, 61 came from the same traffic seed. None exceeded the measured clearance in those archives.
 
 The optional model revisits an already admitted through path only. It leaves the recorded range, all actors, D1 image, control frequency and original stopping rules intact. A bounded first-interval target requires room to stop behind a stationary obstacle at the revised range and another full trajectory sweep. The next interval needs fresh visual support. The original model still ranks the legal maneuvers. An actual drive is required to measure time and safety.
+
+### Hold a near corner across a range jump
+
+On 507013 the image reserve model reduced brake by 0.2383 on the first matching view and gained 2.274 m over two seconds. At 55 seconds it was 0.394 m behind. In the subsequent frame-zero score attempt no reserve proposal was used before a collision at 1,101.6 s and 3,309.568 m. The candidate failed. The vehicle had been nearly stationary for 352 seconds.
+
+Three consecutive zero-range readings were followed by a sudden 46.11 m windshield range while the front-right corner still showed 0.14 m clearance. The previous plan admitted an easing maneuver. Keep a near bumper measurement for three more 5 Hz intervals if a tight corner remains visible at crawling speed. This does not depend on a track identifier. It suppresses forward choices only and retains all original checks for backing up.
+
+The logged ranges triggered the hold. In a two-second physical branch from the affected frame the camera again measured 0.14 m and the maneuver was unavailable. The car held the brake with no incident. The rerendered camera hash differed, so this is a regression check only. The blocked junction was not resolved by this safety change.

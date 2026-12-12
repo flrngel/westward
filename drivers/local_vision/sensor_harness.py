@@ -258,6 +258,14 @@ def beyond_bend(track, lane, speed):
     return True
 
 
+def corner_pending(ranges, hazard, speed):
+    """A distant new lead is not evidence that a near bumper has cleared."""
+    # Three observations span 0.6 s at the current 5 Hz planning cadence.
+    # Use the side measurement even if the front detection changes identity.
+    return bool(hazard and abs(speed) <= 1.25 and hazard["clearanceM"] < .35
+                and any(g is not None and g < .5 for g in ranges[-4:]))
+
+
 def camera_views(jpeg):
     sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     if sheet is None or sheet.shape[:2] != (540, 1280):
@@ -488,6 +496,9 @@ class SensorHarness:
                 rangeAcquired=acquired,
                 openingTrace=self.gap_trace.opening(trace, gap, raw, speed),
                 provisionalRange=self.provisional_range,
+                **({"pendingCornerClearance": True} if corner_pending(
+                    self.recent_ranges, surround["cornerHazard"], speed
+                ) else {}),
                 rangeSources=sources,
                 rearBrakeFaces=brake_faces,
                 rearLampHousings=rear_panel,

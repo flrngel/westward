@@ -1318,6 +1318,8 @@ class TrajectoryPlanner:
                                 and "repeater" in hazard["views"][0]
                                 and sign * (path[4][1] + 2.33 * math.sin(path[4][3])) > -.04):
                             reason = reason or "clipped flank needs an opening path"
+                if not reverse and vision.get("pendingCornerClearance"):
+                    reason = reason or "waiting for front corner clearance"
                 if not reverse and target < 0.12:
                     reason = reason or rule or "standing queue"
                 if nav["crossTrackM"] > 6 or nav["aheadM"] <= 0.1:
