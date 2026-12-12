@@ -18,7 +18,7 @@ from drivers.local_vision.queue_tracking import room
 from drivers.local_vision.trajectory_planner import pedal_acceleration
 
 
-def collect(root, seed, native):
+def collect(root, seed, native, *, opening=False):
     if seed not in (set(SECTIONS) | {11003} if native else TEACHERS):
         raise ValueError("Unregistered demonstration")
     src, _ = camera_source(root, seed, native)
@@ -48,7 +48,7 @@ def collect(root, seed, native):
             s = row["roadScene" if native else "scene"]
             packet = row["observation"]
             plan = s["plans"][1]
-            x = room(packet, s, plan)
+            x = room(packet, s, plan, opening=opening)
             if not x:
                 continue
             if frame not in truth:
@@ -123,10 +123,10 @@ def export(parent, out, gain, *, module=queue_tracking, key="sustain"):
         raise ValueError("Gain changed on reload")
 
 
-def train(root, parent, out):
+def train(root, parent, out, *, opening=False):
     out.mkdir(parents=True, exist_ok=True)
-    teachers = {s: list(collect(root, s, False)) for s in TEACHERS}
-    native = {s: list(collect(root, s, True)) for s in (11003, *SECTIONS)}
+    teachers = {s: list(collect(root, s, False, opening=opening)) for s in TEACHERS}
+    native = {s: list(collect(root, s, True, opening=opening)) for s in (11003, *SECTIONS)}
     (out / "rows.json").write_text(json.dumps({"teachers": teachers, "native": native}, indent=2))
     train = [r for s in TEACHERS[:4] for r in teachers[s]]
     cv = {
@@ -148,8 +148,16 @@ def train(root, parent, out):
         and all(not x["shortfalls"] for x in checks.values())
     )
     if ok:
-        export(parent, out, gain)
-    report = {"gain": gain, "train": len(train), "cv": cv, "held": held, "native": checks, "passed": ok}
+        export(parent, out, (gain, 4.0) if opening else gain)
+    report = {
+        "opening": opening,
+        "gain": gain,
+        "train": len(train),
+        "cv": cv,
+        "held": held,
+        "native": checks,
+        "passed": ok,
+    }
     (out / "report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report))
 
@@ -158,4 +166,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "parent", "out"):
         p.add_argument(name, type=Path)
+    p.add_argument("--opening", action="store_true")
     train(**vars(p.parse_args()))

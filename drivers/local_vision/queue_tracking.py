@@ -23,13 +23,17 @@ def load(path, parent):
         if f.metadata() != meta(parent) or list(f.keys()) != ["sustain"]:
             raise ValueError("Incompatible queue tracking checkpoint")
         gain = f.get_tensor("sustain")
-    if gain.shape != (1,) or not 0 < gain[0] <= 1:
+    if gain.shape not in ((1,), (2,)) or not 0 < gain[0] <= 1:
         raise ValueError("Invalid queue tracking gain")
+    if len(gain) == 2:
+        if gain[1] != 4.0:
+            raise ValueError("Invalid opening queue range")
+        return tuple(map(float, gain))
     return float(gain[0])
 
 
-def room(packet, scene, plan):
-    """Return acceleration headroom only when *both* windshields see an opening queue."""
+def room(packet, scene, plan, *, opening=False):
+    """Return the unused acceleration inside a checked low speed path."""
     bus, vis = packet["vehicle"], packet["vision"]
     v, target = bus["wheelSpeedMps"], plan["targetMps"]
     gap, closing = vis["frontGapM"], vis["closingMps"]
@@ -63,7 +67,11 @@ def room(packet, scene, plan):
         or vis["rangeAcquired"]
         or vis["rearBrakeFaces"]
         or vis["trackedRearPanel"]
-        or any(not a or abs(a["gapM"] - gap) >= 0.8 for a in (vis["mainLead"], vis["wideLead"]))
+        or (opening and (gap < 4.0 or target <= 1.25))
+        or (
+            not opening
+            and any(not a or abs(a["gapM"] - gap) >= 0.8 for a in (vis["mainLead"], vis["wideLead"]))
+        )
         or any(
             a["kind"] not in ("car", "bus", "truck") and abs(a["at"][0]) < 4 and -2 < a["at"][1] < gap + 5
             for a in scene["actors"]
@@ -80,4 +88,6 @@ def room(packet, scene, plan):
     current = pedal_acceleration(v, target)
     ceiling = min(bus["longitudinalAccelMps2"], 2.4 * (target - v), 3.55, preview, (stationary - v) / 0.2)
     headroom = min(1.0, ceiling - current)
-    return headroom if headroom > 0.12 else 0.0
+    # More gradual releases can be smaller than 0.12. Keep the current
+    # measured acceleration and the stationary-leader envelope as ceilings.
+    return headroom if headroom > (0.03 if opening else 0.12) else 0.0

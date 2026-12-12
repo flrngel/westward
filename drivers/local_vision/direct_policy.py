@@ -781,9 +781,11 @@ class SensorPolicy:
         target = plan["targetMps"]
         if choice == "proceed" and getattr(self, "queue_tracking", None) is not None:
             from .queue_tracking import room
-            headroom = room(packet, scene, plan)
+            opening = isinstance(self.queue_tracking, tuple)
+            gain = self.queue_tracking[0] if opening else self.queue_tracking
+            headroom = room(packet, scene, plan, opening=opening)
             if headroom:
-                plan["queueTracking"] = {"headroomMps2": headroom, "additionalMps2": self.queue_tracking * headroom}
+                plan["queueTracking"] = {"headroomMps2": headroom, "additionalMps2": gain * headroom}
         command = track_control(choice, plan, packet, scene)
         label = choice.replace("_", " ").title()
         summary = scene["rule"] or ("Follow " + nav["street"])
