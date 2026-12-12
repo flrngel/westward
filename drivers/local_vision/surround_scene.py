@@ -472,6 +472,25 @@ def body_image_box(body, name):
     return [*pts.min(0), *pts.max(0)]
 
 
+def supports_merged_views(body, boxes):
+    """Do not merge a detection outside the reconstructed body's field of view.
+
+    The fitter may drop a clipped or low-score view. In that case its
+    worst-view score says nothing about that rectangle. Reproject the
+    fit into every supplied camera before discarding a separate track.
+    """
+    if body["cameraCount"] == len(boxes):
+        return True
+    for name, ((x, y, width, height), _) in boxes.items():
+        projected = body_image_box(body, name)
+        if projected is None:
+            return False
+        left, top, right, bottom = projected
+        if min(right, x + width) <= max(left, x) or min(bottom, y + height) <= max(top, y):
+            return False
+    return True
+
+
 def align_moving_body(body, boxes, velocity, previous, heading):
     """Resolve a clipped vehicle's heading when its measured motion also explains the image."""
     if not body or body.get("wheelViews") or body.get("stereoFaceViews") or min(np.linalg.norm(velocity), np.linalg.norm(previous)) < 2.8:
@@ -765,7 +784,7 @@ class SurroundScene:
                 matches = body and (body["worstViewIoU"] >= 0.67 or similar)
                 if long_side:
                     matches = body and body["lengthM"] >= 8 and body["worstViewIoU"] >= 0.74
-                if matches and body["cameraCount"] >= 2:
+                if matches and body["cameraCount"] >= 2 and supports_merged_views(body, boxes):
                     g.update(kind=kind, p=p, weight=weight, boxes=boxes, views=g["views"] | other["views"], body=body)
                     groups[j] = None
         groups = [g for g in groups if g]
