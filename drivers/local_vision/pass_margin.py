@@ -22,6 +22,10 @@ def load(path, parent):
             data["projection"].shape != (len(data["mean"]), 2) or
             not all(np.isfinite(v).all() for v in data.values())):
         raise ValueError("Invalid selective pass parameters")
+    if "advance" in data:
+        w = data["advance"]
+        if w.shape != (4,) or np.any(w[1:3]<0) or not .25 <= w[3] <= 1.:
+            raise ValueError("Invalid advance margin")
     return data
 
 
@@ -43,6 +47,9 @@ def inputs(names, p, s, n, g, h, context):
 
 def predict(names, hidden, state, p, geometry, model):
     n = names[int(np.argmax(p))]
+    if "advance" in model and n in THROUGH:
+        from .parallel_lane import adjust
+        return adjust(names,p,state,geometry,model["advance"])
     if (n not in geometry or not any(k in names for k in THROUGH)
             or sum(k.startswith("change_") for k in names) != 1
             or state["road"].get("merging") or state["road"]["signalForOurApproach"] in ("red","amber")

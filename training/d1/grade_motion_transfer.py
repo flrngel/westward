@@ -37,8 +37,8 @@ def grade(reference,candidate,arc=False,pace=False,combined=False,release=False)
                 if u['command']!=v['command']:
                     before=u['decisionInterval']
                     vote=bool(combined and before["modelCalled"] and d["modelCalled"]
-                              and before["maneuver"] in u["onboardPassGeometry"]
-                              and d["maneuver"] in ("proceed","slow_for_traffic","follow")
+                              and any(x in u["onboardPassGeometry"] and y in ("proceed","slow_for_traffic","follow")
+                                      for x,y in ((before["maneuver"],d["maneuver"]),(d["maneuver"],before["maneuver"])))
                               and all(u[k]==v[k] for k in ("modelInput","modelViewSHA256","onboardPassGeometry","modelQuery")))
                     if not (proof or vote):raise ValueError('First different command had no evidence')
                     first=dict(frame=fr,sha=v['inputSHA256'],original=u['decisionInterval']['maneuver'],trained=d['maneuver'],before=u['command'],after=v['command'])
