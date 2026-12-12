@@ -14,6 +14,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
+def video_options(cards):
+    """Omit only intermediate two-second training end cards when continuing a drive."""
+    if not cards:
+        return ["-c", "copy"]
+    reject = "+".join(f"between(n\\,{start}\\,{end - 1})" for start, end in cards)
+    return [
+        "-vf", f"select=not({reject}),setpts=N/FRAME_RATE/TB",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-threads", "2",
+    ]
+
+
 def join(parts, output, work, result):
     # Older receipts did not fingerprint the loaded camera extension.
     environments = [json.loads(part.with_suffix(".result.json").read_text()).get("cameraRuntime")
@@ -28,6 +39,8 @@ def join(parts, output, work, result):
     joined = work / "joined.mp4"
     listing = work / "concat.txt"
     videos = []
+    frames = 0
+    cards = []
     expected = model_calls = ticks = 0
     timings = []
     with (
@@ -62,14 +75,24 @@ def join(parts, output, work, result):
                     "-select_streams",
                     "v:0",
                     "-show_entries",
-                    "stream=nb_frames",
+                    "stream=nb_frames,r_frame_rate",
                     "-of",
                     "json",
                     str(part),
                 ],
                 text=True,
             ).strip()
-            if any(int(s.get("nb_frames", 0)) > 0 for s in json.loads(stream)["streams"]):
+            for video in json.loads(stream)["streams"]:
+                count = int(video.get("nb_frames", 0))
+                if not count:
+                    continue
+                frames += count
+                if part != parts[-1] and meta.get("screenedOut") and not meta["paused"]:
+                    # The screen's last still is a summary, not a camera tick.
+                    num, den = map(int, video["r_frame_rate"].split("/"))
+                    if num % den or count < 2 * (num // den):
+                        raise ValueError("Invalid screen video duration")
+                    cards.append((frames - 2 * (num // den), frames))
                 videos.append("file '" + str(part.resolve()).replace("'", "'\\''") + "'")
     result.update(modelCalls=model_calls, controlTicks=ticks, effectiveModelHz=60*model_calls/max(1, expected))
     if all(timings):
@@ -95,8 +118,7 @@ def join(parts, output, work, result):
             str(listing),
             "-map",
             "0:v:0",
-            "-c",
-            "copy",
+            *video_options(cards),
             "-movflags",
             "+faststart",
             str(joined),
