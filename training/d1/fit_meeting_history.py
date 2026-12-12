@@ -38,7 +38,7 @@ def targets(row, lane, boxes):
     return [q[0] - w[0] - side, (math.degrees(q[2] - math.atan(w[1])) + 90) % 180 - 90]
 
 
-def collect(root, seed, native):
+def collect(root, seed, native, *, corner=None):
     src, frames = paired_tape(root, seed, native)
     hist = {}
     with src.open() if native else gzip.open(src) as stream:
@@ -59,8 +59,11 @@ def collect(root, seed, native):
             conflict = p.get("conflict")
             for a in actors:
                 history = hist.get(a["id"], [])
-                u = model.observation(a, v, lane, history, zone)
-                if not u:
+                if corner is None:
+                    u = model.observation(a, v, lane, history, zone)
+                else:
+                    u = corner(v, a, lane, history)
+                if u is None:
                     continue
                 b = a["footprint"]
                 x, z = b["center"]
@@ -82,9 +85,13 @@ def collect(root, seed, native):
                     and (len(pairs) == 1 or pairs[1][0] > pairs[0][0] + 0.85)
                 ):
                     future = [frames[f + j * 12][1].get(pairs[0][1]) for j in range(16)]
-                    lab = targets(
-                        u, lane, [transform(box, obs).tolist() if box else None for box in future]
-                    )
+                    samples = [transform(box, obs).tolist() if box else None for box in future]
+                    if corner is None:
+                        lab = targets(u,lane,samples)
+                    elif all(samples[:6]):
+                        yield f, p["targetMps"], u, lane, samples[:6]
+                if corner is not None:
+                    continue
                 audit = None
                 if (
                     conflict

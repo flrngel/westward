@@ -485,6 +485,7 @@ class TrajectoryPlanner:
         self.reserve_gain = None
         self.short_approach = None
         self.meeting_model = None
+        self.cut_in = None
         self.approaches = {}
         self.parallel_clearance = None
         self.trailing_gain = None
@@ -523,7 +524,7 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
-            **({"meetingHistory": self.approaches} if self.meeting_model else {}),
+            **({"meetingHistory": self.approaches} if self.meeting_model or self.cut_in else {}),
             **({"opticalTraces": self.optical_traces} if self.optical_gain else {}),
             **({"openingStarts": self.opening_starts} if self.opening_starts else {}),
             **({"openingHistory": self.opening_history} if self.opening_history else {}),
@@ -671,7 +672,7 @@ class TrajectoryPlanner:
             from .flank_fusion import update
             update(self.flank_model, actors, surround["tracks"], speed, vision["frontGapM"])
 
-        if self.meeting_model:
+        if self.meeting_model or self.cut_in:
             from . import meeting_history
             self.approaches = meeting_history.history(self.approaches, actors, vehicle, round(now * 60))
 
@@ -775,6 +776,12 @@ class TrajectoryPlanner:
                     break
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
+        closing_corner = None
+        if self.cut_in and not self.lane_side and self.change_from is None:
+            from .cut_in import predict
+            closing_corner = predict(self.cut_in, actors, travel_lane, self.approaches, speed, cap)
+            if closing_corner:
+                cap = min(cap, closing_corner["ceilingMps"])
         safe = following_target(cap, max(0, speed), lead_speed, gap) if gap is not None else cap
         # A first exposure has no range rate. Start slowing while the
         # second view arrives if a complete stop behind a *stationary*
@@ -1561,6 +1568,7 @@ class TrajectoryPlanner:
             **({"steeringCenters": [r[0] for r in tracking_lane]} if tracking_lane != travel_lane else {}),
             **({"outerLaneAnchors": anchored} if anchored else {}),
             **({"sightline": self.sightline} if self.sightline else {}),
+            **({"closingCorner": closing_corner} if closing_corner else {}),
             meetingOffsetM=self.meeting_offset,
             junction=junction,
             crosswalk=crossing,

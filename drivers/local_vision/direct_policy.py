@@ -285,6 +285,8 @@ class SensorPolicy:
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
             from . import short_approach, pedal_preview, parallel_clearance, meeting_history, queue_preview
+            from . import cut_in
+            self.planner.cut_in = cut_in.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import moving_reserve
             self.moving_reserve = moving_reserve.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import visual_reserve
