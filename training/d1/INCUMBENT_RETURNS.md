@@ -123,3 +123,11 @@ R508 uses `fit_compact_motion.py --moving --dual-horizon --exact TICKS`. When bo
 The shortened slow-traffic input also requires enough space for a stationary vehicle after a 1.4 s headway and a 3.4 m/s² stop, plus time to contact beyond the 3 s plan and the 0.8 s decision window. D1 still receives the camera image and the complete packed road data. Ambiguous answers go back through the full prompt.
 
 The fitted readout used 456 training, 67 validation and 114 test slots. All 637 decisions reloaded. Only one training branch explains the entire 12.7 s cross-validation gain. Validation changed one unpaired creep decision and test changed none. No independent time improvement was established by the offline readout. The before and after prompt times of 481 and 268 ms are archived medians for the two D1 formats on sampled inputs. They exclude retries and perception.
+
+## Repeated calls for the same through maneuver
+
+The 11003 development drive contains 547 through decisions prompted solely by a change in target speed. All 547 stayed on the through path. Adding or dropping the optional keep-right path alone caused 418 more calls, of which one changed the maneuver. Do not unconditionally suppress menu events.
+
+Run `fit_through_interval.py ROOT PARENT OUT --menu` on a calibrated stop-line parent. The trainer searches 54 combinations of speed, headway, menu and elapsed time. It counts both omitted and newly introduced calls and rejects a schedule if the retained maneuver disagrees with a recorded choice. The new extension applies only to an existing D1 through decision, with a new legal path and a new control command computed on every exposure. Lane changes, hazards, signal changes, new conflicts and loss of the through path still trigger reevaluation.
+
+On the original development recordings the selected schedule saved 708 calls over countdown reuse. It saved 144 more calls across five held-out recordings relative to their 1,223 countdown calls. Neither group had a recorded choice mismatch. This playback substitutes logged actions at newly scheduled queries and cannot prove the next D1 choice or the elapsed time in closed loop. Measure those separately on the live model.

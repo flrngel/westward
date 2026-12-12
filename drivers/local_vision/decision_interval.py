@@ -11,27 +11,28 @@ class DecisionInterval:
         paths, road = state["feasiblePaths"], state["road"]
         sole = list(paths) == ["yield"]
         stopped = abs(state["vehicle"]["speedMph"]) < 1
-        context = dict(
-            signal=road["signalForOurApproach"],
-            crossing=road["visibleCrosswalk"],
-            clearing=road["clearingIntersection"],
-            amber=road["continueOnAmber"],
-            constraint=road["constraint"],
-            street=state["navigation"]["street"],
-            turn=(state["navigation"]["nextTurn"] or {}).get("direction"),
-            occluded=list(road["occludedSides"]),
-            hazards=sorted(hazards),
-            close=gap is not None and gap < 4,
-            imminent=ttc is not None and 0 < ttc <= 2,
-            paths=list(paths),
-            openLane=bool(road.get("forwardCorridor")),
-        )
+        context = {
+            "signal": road["signalForOurApproach"],
+            "crossing": road["visibleCrosswalk"],
+            "clearing": road["clearingIntersection"],
+            "amber": road["continueOnAmber"],
+            "constraint": road["constraint"],
+            "street": state["navigation"]["street"],
+            "turn": (state["navigation"]["nextTurn"] or {}).get("direction"),
+            "occluded": list(road["occludedSides"]),
+            "hazards": sorted(hazards),
+            "close": gap is not None and gap < 4,
+            "imminent": ttc is not None and 0 < ttc <= 2,
+            "paths": list(paths),
+            "openLane": bool(road.get("forwardCorridor")),
+        }
         bands = road.get("forwardStripSurface")
         if bands:
             support = bands[0]["evidenceWeight"]
             prior_support = prior.get("context", {}).get("nearSurface")
-            context["nearSurface"] = ("weak" if support < 0.20 else
-                                      "observed" if support > 0.55 else prior_support or "partial")
+            context["nearSurface"] = (
+                "weak" if support < 0.20 else "observed" if support > 0.55 else prior_support or "partial"
+            )
         if not prior:
             reason = "initial observation"
         elif sole != prior["forced"]:
@@ -63,48 +64,73 @@ class DecisionInterval:
                     reason = "recheck transient maneuver"
                 elif now - prior["start"] >= (3.0 if stopped and prior["stopped"] else 0.8) - 1e-6:
                     reason = "intent timeout"
-        if (self.extension and prior and prior["choice"] == "proceed" and not sole
-                and reason in (None, "target speed changed", "intent timeout")
-                and (reason or prior.get("deferred"))):
+        if (
+            self.extension
+            and prior
+            and prior["choice"] == "proceed"
+            and not sole
+            and reason in (None, "target speed changed", "intent timeout")
+            and (reason or prior.get("deferred"))
+        ):
             from .through_interval import eligible
-            if (now - prior["start"] < self.extension[2] / 5 - 1e-6
-                    and eligible(self.extension, state, context, gap, ttc)):
+
+            if now - prior["start"] < self.extension[2] / 5 - 1e-6 and eligible(
+                self.extension, state, context, gap, ttc
+            ):
                 prior["deferred"] = True
                 reason = None
             elif not reason:
                 reason = "recheck extended intent"
-        if self.extension and len(self.extension) == 4 and prior and not sole:
+        if self.extension and len(self.extension) >= 4 and prior and not sole:
             from .through_interval import same_stop
+
             if reason == "constraint changed" and same_stop(
-                prior, state, context, now-prior["start"], self.extension[-1], gap, ttc
+                prior, state, context, now - prior["start"], self.extension[3], gap, ttc
             ):
                 reason = None
+        if (
+            self.extension
+            and len(self.extension) == 8
+            and prior
+            and not sole
+            and (
+                reason in ("paths changed", "target speed changed", "intent timeout")
+                or (not reason and prior.get("heldThrough"))
+            )
+        ):
+            from .through_interval import same_through
+
+            if same_through(prior, state, context, now - prior["start"], self.extension[4:], gap, ttc):
+                prior["heldThrough"] = True
+                reason = None
+            elif not reason and not prior.get("deferred"):
+                reason = "recheck through path"
         return sole, context, reason
 
     def commit(self, now, choice, reason, context, forced, state):
         if reason:
-            self.active = dict(
-                sequence=self.active.get("sequence", 0) + 1,
-                start=now,
-                choice=choice,
-                reason=reason,
-                forced=forced,
-                context=context,
-                target=state["feasiblePaths"][choice]["targetMph"],
-                gap=state["temporal"]["frontGapM"],
-                stopped=abs(state["vehicle"]["speedMph"]) < 1,
-            )
-            if self.extension and len(self.extension) == 4 and choice == "approach_stop":
+            self.active = {
+                "sequence": self.active.get("sequence", 0) + 1,
+                "start": now,
+                "choice": choice,
+                "reason": reason,
+                "forced": forced,
+                "context": context,
+                "target": state["feasiblePaths"][choice]["targetMph"],
+                "gap": state["temporal"]["frontGapM"],
+                "stopped": abs(state["vehicle"]["speedMph"]) < 1,
+            }
+            if self.extension and len(self.extension) >= 4 and choice == "approach_stop":
                 self.active["stopLine"] = state["road"]["plannedStopLineAheadM"]
         active = self.active
-        return dict(
-            sequence=active["sequence"],
-            startedAtS=round(active["start"], 4),
-            observedAtS=round(now, 4),
-            elapsedS=round(now - active["start"], 3),
-            trigger=active["reason"],
-            newInterval=bool(reason),
-            modelCalled=bool(reason and not forced),
-            authority="guard" if forced else "model",
-            maneuver=choice,
-        )
+        return {
+            "sequence": active["sequence"],
+            "startedAtS": round(active["start"], 4),
+            "observedAtS": round(now, 4),
+            "elapsedS": round(now - active["start"], 3),
+            "trigger": active["reason"],
+            "newInterval": bool(reason),
+            "modelCalled": bool(reason and not forced),
+            "authority": "guard" if forced else "model",
+            "maneuver": choice,
+        }

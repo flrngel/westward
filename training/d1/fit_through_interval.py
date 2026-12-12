@@ -13,6 +13,7 @@ from drivers.local_vision.decision_interval import DecisionInterval
 from drivers.local_vision.through_interval import (
     CHOICES,
     FILE,
+    MENU_CHOICES,
     SCHEMA,
     STOP_CHOICES,
     identity,
@@ -71,7 +72,66 @@ def replay(root, key, name, choices):
     return scores
 
 
-def run(root, parent, out, countdown=False):
+def calibrate_menu(root, parent):
+    """Compare each fitted schedule to the loaded through and stop-line intervals."""
+    base = load(parent)
+    if base != MENU_CHOICES[0][:4]:
+        raise ValueError("Expected the matching stop-line parent")
+    train = {k: replay(root, k, v, [None, base, *MENU_CHOICES]) for k, v in TRAIN.items()}
+
+    def cost(row):
+        return row["original"] - row["skipped"] + row["extra"]
+
+    def saved(rows, i):
+        return sum(cost(v[1]) - cost(v[i]) for v in rows.values())
+
+    valid = [
+        i
+        for i in range(2, len(MENU_CHOICES) + 2)
+        if all(not r[i]["missed"] for r in train.values()) and saved(train, i) > 0
+    ]
+    report = {"train": train, "passed": False}
+    if valid:
+        i = max(valid, key=lambda j: saved(train, j))
+        setting = MENU_CHOICES[i - 2]
+        val = {k: replay(root, k, v, [None, base, setting]) for k, v in VALIDATION.items()}
+        report.update(
+            setting=setting,
+            validation=val,
+            trainCallsSaved=saved(train, i),
+            validationCallsSaved=saved(val, 2),
+            passed=saved(val, 2) > 0 and not any(r[2]["missed"] for r in val.values()),
+        )
+    return report
+
+
+def run(root, parent, out, countdown=False, menu=False):
+    out.mkdir(exist_ok=True, parents=True)
+    if menu:
+        if countdown:
+            raise ValueError("Fit one extension at a time")
+        report = calibrate_menu(root, parent)
+    else:
+        report = calibrate_original(root, parent, countdown)
+    if report["passed"]:
+        setting = report["setting"]
+        ck = out / "checkpoint"
+        ck.mkdir(exist_ok=False)
+        for f in parent.glob("*.safetensors"):
+            shutil.copy2(f, ck / f.name)
+        save_file(
+            {"setting": np.asarray(setting)},
+            str(ck / FILE),
+            metadata={"schema": SCHEMA, "base": identity(parent)},
+        )
+        if load(ck) != setting:
+            raise ValueError("Reload mismatch")
+    (out / "report.json").write_text(json.dumps(report, indent=2))
+    print(report.get("setting"), report["passed"])
+
+
+def calibrate_original(root, parent, countdown):
+
     options = STOP_CHOICES if countdown else CHOICES
     if (parent / FILE).exists():
         raise ValueError("An unmodified parent is required")
@@ -95,20 +155,7 @@ def run(root, parent, out, countdown=False):
             setting = max(valid, key=savings)
         val = [replay(root, k, v, [None, setting])[-1] for k, v in VALIDATION.items()]
         report.update(setting=setting, validation=val, passed=not any(q["missed"] for q in val))
-        if report["passed"]:
-            ck = out / "checkpoint"
-            ck.mkdir(exist_ok=False)
-            for f in parent.glob("*.safetensors"):
-                shutil.copy2(f, ck / f.name)
-            save_file(
-                {"setting": np.asarray(setting)},
-                str(ck / FILE),
-                metadata={"schema": SCHEMA, "base": identity(parent)},
-            )
-            if load(ck) != setting:
-                raise ValueError("Reload mismatch")
-    (out / "report.json").write_text(json.dumps(report, indent=2))
-    print(report.get("setting"), report["passed"])
+    return report
 
 
 if __name__ == "__main__":
@@ -116,4 +163,5 @@ if __name__ == "__main__":
     for name in ("root", "parent", "out"):
         p.add_argument(name, type=Path)
     p.add_argument("--countdown", action="store_true")
+    p.add_argument("--menu", action="store_true")
     run(**vars(p.parse_args()))

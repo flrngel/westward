@@ -28,7 +28,7 @@ def load(path):
         if f.metadata() != {"schema": SCHEMA, "base": identity(path)}:
             raise ValueError("Different parent policy for intent calibration")
         choice = tuple(f.get_tensor("setting").tolist())
-    if choice not in CHOICES and choice not in STOP_CHOICES:
+    if choice not in CHOICES and choice not in STOP_CHOICES and choice not in MENU_CHOICES:
         raise ValueError("Unsupported intent duration or range")
     return choice
 
@@ -117,5 +117,59 @@ def same_stop(prior, state, context, elapsed, minimum, gap, ttc):
         a["kind"] not in ("car", "truck", "bus")
         and abs(a["rightForwardM"][0]) < 5
         and -2 <= a["rightForwardM"][1] <= 32
+        for a in state["nearbyRoadUsers"]
+    )
+
+
+# The first four values retain the through and stop-line calibration. Search
+# speed, free space and lifetime on optional within-lane alternatives only.
+MENU_CHOICES = [
+    (3.5, 1.25, 12, 6, minimum, headway, ticks, menu)
+    for minimum in (2, 4, 7)
+    for headway in (0.9, 1.3)
+    for ticks in (4, 6, 9)
+    for menu in (0, 1, 2)
+]
+
+
+def same_through(prior, state, context, elapsed, setting, gap, ttc):
+    """Retain an existing through vote only while the freshly checked path is available."""
+    minimum, headway, ticks, menu = setting
+    if prior.get("choice") != "proceed" or not 0 < elapsed < ticks / 5 - 1e-6:
+        return False
+    # A new legal pass, crossing, traffic light or hazard requires a new decision.
+    old = prior["context"]
+    if any(context[k] != old.get(k) for k in context if k != "paths"):
+        return False
+    if any(
+        context[k]
+        for k in ("hazards", "crossing", "clearing", "amber", "imminent", "close", "constraint", "occluded")
+    ) or context["signal"] in ("amber", "red"):
+        return False
+    if context.get("nearSurface") == "weak":
+        return False
+    before, after = set(old["paths"]), set(context["paths"])
+    if not {"yield", "proceed"} <= after or (before | after) - {"yield", "proceed", "keep_right", "creep"}:
+        return False
+    # Mode 0 permits removal only. Mode 1 admits keep_right, mode 2 also creep.
+    if menu == 0 and after - before or menu == 1 and "creep" in after - before:
+        return False
+    road = state["road"]
+    speed = state["vehicle"]["wheelSpeedMps"]
+    target = state["feasiblePaths"]["proceed"]["targetMph"] * 0.44704
+    line = road["stopLineAheadM"]
+    if (
+        speed < minimum
+        or target < minimum
+        or road["plannedStopLineAheadM"] is not None
+        or (line is not None and line < max(18, 3 * speed))
+        or (ttc is not None and ttc <= 2.5)
+        or (gap is not None and gap < 2.7 + headway * speed)
+    ):
+        return False
+    return not any(
+        a["kind"] not in ("car", "truck", "bus")
+        and abs(a["rightForwardM"][0]) < 5
+        and -3 <= a["rightForwardM"][1] <= 35
         for a in state["nearbyRoadUsers"]
     )
