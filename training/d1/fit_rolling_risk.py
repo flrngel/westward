@@ -9,7 +9,7 @@ from drivers.local_vision.rolling_release import release,load,infer,FILE,SCHEMA
 
 
 def fit(x,m,target,seeds):
-    use=np.isin(m[:,0],seeds)
+    use=np.isin(m[:,0],seeds)&np.isfinite(target)
     est=GradientBoostingRegressor(loss="huber",n_estimators=100,learning_rate=.08,
                                    max_depth=3,min_samples_leaf=12,random_state=78)
     # Positive values mean that the next 0.2 s command fits its brake reserve.
@@ -43,12 +43,24 @@ def grade(m,x,p,cut):
 def run(archive,parent,out):
     with np.load(archive) as d:
         x,m=d["x"],d["meta"]
+        certified=d["confirmed"] if "confirmed" in d else None
+        if certified is not None:
+            upper=d["upper"]
+            if upper.shape!=(len(m),) or (upper<m[:,5]).any() or np.isnan(upper).any():
+                raise ValueError("Invalid measured upper bound")
     if not set(m[:,0])<=set(TEACHERS)|set(SECTIONS) or (m[:,0]==61583).any():
         raise ValueError("Unexpected traffic")
     seeds=TEACHERS[:4]
     selected=np.isin(m[:,0],seeds)
     forecast=np.zeros(len(x))
     reserve=m[:,5]-m[:,2]-.2*np.array([pedal_acceleration(v,t)for v,t in m[:,2:4]])
+    if certified is not None:
+        # Fit only confirmed signs and use the closest bound to zero.
+        # For scoring, charge every ambiguous release as unconfirmed.
+        reserve=np.where(reserve>=0,reserve,reserve+upper-m[:,5])
+        reserve[~certified]=np.nan
+        m=m.copy()
+        m[:,5]=upper
     for seed in seeds:
         est=fit(x,m,reserve,[s for s in seeds if s!=seed])
         take=m[:,0]==seed
@@ -65,6 +77,8 @@ def run(archive,parent,out):
                     native=np.isin(m[:,0],list(SECTIONS)))
         result={k:grade(m[s],x[s],est.predict(x[s]),best["cut"])for k,s in groups.items()}
         good=all(v["lessShortfall"]>0 and (v["windows"]>=2 or k=="native") for k,v in result.items())
+        if certified is not None:
+            good=good and all(v["improved"]>=2 for k,v in result.items() if k in ("validation","test"))
         report.update(best=best,groups=result,passed=good)
         if good:
             ck=out/"checkpoint";ck.mkdir(exist_ok=True)
