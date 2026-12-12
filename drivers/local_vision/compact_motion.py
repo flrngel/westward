@@ -33,8 +33,8 @@ def load(path):
         or not all(np.isfinite(a).all() for a in m.values())
     ):
         raise ValueError("Invalid compact D1 weights")
-    if len(m["threshold"]) == 4 and m["threshold"][3] != 1:
-        raise ValueError("Invalid through-only mode")
+    if len(m["threshold"]) == 4 and m["threshold"][3] not in (1, 2):
+        raise ValueError("Invalid road calibration mode")
     if len(m["threshold"]) >= 3 and tuple(m["threshold"][1:3]) not in WINDOWS:
         raise ValueError("Unsupported moving-traffic calibration")
     return m
@@ -50,13 +50,19 @@ def supported(state, setting):
         return False
     if len(setting) == 1:
         return True
-    if len(setting) == 4 and name == "slow_for_traffic":
-        return False
     _, low, margin = setting[:3]
     v = state["vehicle"]["wheelSpeedMps"]
     history = state["temporal"]
     gap = history["frontGapM"]
     ttc = history["timeToContactS"]
+    if len(setting) == 4 and name == "slow_for_traffic":
+        # Mode 1 always reads the full state for traffic conflicts. Mode 2
+        # permits the shorter D1 prompt only beyond both the 3 s sweep plus
+        # one decision interval and the stationary-leader stopping reserve.
+        if setting[3] != 2 or gap is None or gap <= 2.7 + 1.4 * v + v * v / (2 * 3.4):
+            return False
+        if ttc is not None and ttc <= 3.8:
+            return False
     if (
         v < low
         or state["feasiblePaths"][name]["targetMph"] * 0.44704 < low

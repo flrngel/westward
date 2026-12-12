@@ -113,3 +113,13 @@ On an independent passing-lane approach the divider and curb were 4.10 m apart w
 R505 estimates the center from the observed inner divider and half the adjacent lane pitch, projected across the camera section. It blends that estimate with the original center only after the change settles and both paint and outer edge are registered. Each adjusted sample must remain at least 1.25 m inside both boundaries. The collision and traffic-light checks still apply. No street, signal index, timing or scored replay enters the fit.
 
 Use `fit_outer_lane.py ROOT PARENT OUT`. The 2,396 paired training points span 1,077 exposures. The fit weights each exposure equally within each traffic seed. Mean absolute lateral error against the instructor's future motion dropped on every held-out training fold. On 329 and 206 separate validation exposures the mean fell from 38.3 to 23.2 cm and from 70.7 to 44.1 cm respectively. These results measure lateral prediction. They do not demonstrate that a signal remains visible throughout a new drive.
+
+## Disagreements between the next command and the next decision
+
+R507 examined 456 training inputs. Of the 264 with physical labels, 25 had a measurement different from the prior longer branch. Four reversed sign. Two changes that looked favorable over four controls lost 2.2 and 2.0 seconds when only the first command changed. Keeping the full prompt for predicted contacts inside the planner horizon alone still changed actions on two pairs that failed physical verification.
+
+R508 uses `fit_compact_motion.py --moving --dual-horizon --exact TICKS`. When both measurements exist it fits the smaller benefit if signs agree and the original full D1 probability otherwise. A safety rejection at either duration takes precedence. Selection scores both clocks and uses the larger loss and the smaller net benefit. An exposure with one measurement contributes that same observation to each comparison. It does not count as two examples.
+
+The shortened slow-traffic input also requires enough space for a stationary vehicle after a 1.4 s headway and a 3.4 m/s² stop, plus time to contact beyond the 3 s plan and the 0.8 s decision window. D1 still receives the camera image and the complete packed road data. Ambiguous answers go back through the full prompt.
+
+The fitted readout used 456 training, 67 validation and 114 test slots. All 637 decisions reloaded. Only one training branch explains the entire 12.7 s cross-validation gain. Validation changed one unpaired creep decision and test changed none. No independent time improvement was established by the offline readout. The before and after prompt times of 481 and 268 ms are archived medians for the two D1 formats on sampled inputs. They exclude retries and perception.

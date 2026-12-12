@@ -27,7 +27,12 @@ from drivers.local_vision.through_interval import identity
 from drivers.local_vision.through_interval import load as interval
 
 
-def examples(native, paired, cache, exact=None):
+def examples(native, paired, cache, exact=None, dual_horizon=False):
+    sustained = {}
+    if dual_horizon:
+        if exact is None:
+            raise ValueError("Missing one-tick branch clocks")
+        sustained = {(q["seed"], q["frame"]): y for _, _, q, y in inputs(native, paired)}
     groups = defaultdict(list)
     for split, _, q, y in inputs(native, paired, exact):
         with np.load(cache / (key(q) + ".npz")) as record:
@@ -62,6 +67,7 @@ def examples(native, paired, cache, exact=None):
                 "target": old,
                 "old": int(np.argmax(target)),
                 "outcome": y,
+                "sustained": sustained.get((q["seed"], q["frame"])) if dual_horizon else None,
                 "timing": timing,
             }
         )
@@ -77,6 +83,12 @@ def fit(rows, reg, physical):
         w = 1
         if r["outcome"]:
             delta, valid = r["outcome"]
+            # Exact and sustained labels share one verified camera and action
+            # pair. On disagreement, keep the full-road prior. On agreement,
+            # use the smaller advantage. Invalid arms still get safety labels.
+            if r.get("sustained") and all(valid):
+                other = r["sustained"][0]
+                delta = min((delta, other), key=abs) if delta * other > 0 else 0.0
             target = expit(np.clip(delta, -4.0, 4.0) * 2.0)
             mix = physical * min(1.0, abs(delta) / 0.8)
             if not any(valid):
@@ -126,6 +138,26 @@ def scores(rows, m):
 
 
 def grade(records, cut, window=()):
+    if len(window) != 3 or window[2] != 2:
+        return grade_clock(records, cut, window)
+    records = list(records)
+    current = grade_clock(records, cut, window)
+    alternate = grade_clock(
+        (({**q, "outcome": q["sustained"] or q["outcome"]}, i, m) for q, i, m in records), cut, window
+    )
+    # Where only one label exists it contributes once to either estimate.
+    # Keep the worse aggregate gain and the largest individual regression.
+    return {
+        **current,
+        "pairedSeconds": min(current["pairedSeconds"], alternate["pairedSeconds"]),
+        "largestLoss": max(current["largestLoss"], alternate["largestLoss"]),
+        "unsafeChanges": max(current["unsafeChanges"], alternate["unsafeChanges"]),
+        "primarySeconds": current["pairedSeconds"],
+        "alternateSeconds": alternate["pairedSeconds"],
+    }
+
+
+def grade_clock(records, cut, window):
     changes = []
     n = fallback = unsupported = unsafe = original = 0
     loss = 0.0
@@ -181,11 +213,17 @@ def acceptable(q):
     )
 
 
-def report(cache, native, paired, parent, out, moving=False, exact=None, through_only=False):
+def report(
+    cache, native, paired, parent, out, moving=False, exact=None, through_only=False, dual_horizon=False
+):
     out.mkdir(exist_ok=True, parents=True)
-    groups = examples(native, paired, cache, exact)
+    if dual_horizon and (not moving or through_only):
+        raise ValueError("Dual horizon requires moving mode without through-only filtering")
+    groups = examples(native, paired, cache, exact, dual_horizon)
     train = groups["train"]
     windows = WINDOWS if moving else [()]
+    if dual_horizon:
+        windows = [(*w, 2.0) for w in WINDOWS]
     if through_only:
         if not moving or exact is None:
             raise ValueError("Through-only calibration requires moving windows and measured tick outcomes")
@@ -277,4 +315,5 @@ if __name__ == "__main__":
     p.add_argument("--moving", action="store_true")
     p.add_argument("--exact", type=Path)
     p.add_argument("--through-only", action="store_true")
+    p.add_argument("--dual-horizon", action="store_true")
     report(**vars(p.parse_args()))
