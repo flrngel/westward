@@ -77,11 +77,12 @@ def join(parts, output, work, result):
                 if not count:
                     continue
                 frames += count
-                if part != parts[-1] and meta.get("screenedOut") and not meta["paused"]:
-                    # The screen's last still is a summary, not a camera tick.
+                interim = meta.get("screenedOut") or meta.get("reason") == "episode time limit"
+                if part != parts[-1] and interim and not meta["paused"]:
+                    # The last still summarizes the completed prefix.
                     num, den = map(int, video["r_frame_rate"].split("/"))
                     if num % den or count < 2 * (num // den):
-                        raise ValueError("Invalid screen video duration")
+                        raise ValueError("Invalid prefix video duration")
                     cards.append((frames - 2 * (num // den), frames))
                 videos.append("file '" + str(part.resolve()).replace("'", "'\\''") + "'")
     result.update(modelCalls=model_calls, controlTicks=ticks, effectiveModelHz=60*model_calls/max(1, expected))
@@ -120,21 +121,48 @@ def join(parts, output, work, result):
         joined.with_suffix(suffix).replace(output.with_suffix(suffix))
 
 
+def extend_timeout(previous, limit, complete):
+    """A later measurement may extend an intact run. Never replace its deadline result."""
+    if not complete or not limit or previous.get("reason") != "episode time limit":
+        return False
+    last = previous["final"]
+    prior_limit = previous["episodeLimitSeconds"]
+    return (
+        previous["episodeComplete"] and not previous["paused"]
+        and not (previous["startFrame"] or previous.get("routeStartM")
+                 or previous.get("branchedFrom") or previous.get("initialAlternative")
+                 or previous.get("screenedOut") or previous.get("exactCounterfactual"))
+        and 0 < prior_limit < limit and last["frame"] == 60 * prior_limit
+        and last["motion"] == "road"
+        and not (last["disabled"] or last["atGoal"] or last["collisions"]
+                 or last["contacts"]["contacts"] or last["contacts"]["peopleHit"])
+    )
+
+
 def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None,
            decision_input_schema="road", complete_episode=False, worker_python=None, pace_screen=None):
     if output.suffix != ".mp4" or any(
         output.with_suffix(s).exists() for s in (".mp4", ".jsonl", ".inputs.zip", ".result.json")
     ):
         raise ValueError("Choose an unused .mp4 filename")
+    extension = None
     if source:
         source = source.resolve()
         previous = json.loads(source.with_suffix(".result.json").read_text())
-        if not (previous.get("episodeComplete") is False or previous.get("paused")):
-            raise ValueError("Resume requires an interrupted recording")
+        if extend_timeout(previous, episode_limit_seconds, complete_episode):
+            extension = {
+                "deadlineSeconds": previous["episodeLimitSeconds"],
+                "reason": previous["reason"],
+                "receiptSHA256": hashlib.sha256(source.with_suffix(".result.json").read_bytes()).hexdigest(),
+            }
+        elif not (previous.get("episodeComplete") is False or previous.get("paused")):
+            raise ValueError("Resume requires an interruption or a longer complete episode after timeout")
     output.parent.mkdir(parents=True, exist_ok=True)
     work = output.with_suffix(".parts")
     session = {"output": str(output.resolve()), "source": str(source) if source else None}
     session.update(decisionInputSchema=decision_input_schema, completeEpisode=complete_episode, workerPython=worker_python)
+    if extension:
+        session["extendedTimeout"] = extension
     if pace_screen:
         if complete_episode or route_start_m or not episode_limit_seconds:
             raise ValueError("A training pace screen requires a route origin and an explicit deadline")
@@ -244,6 +272,9 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         segments=checkpoints,
         peakWorkerFootprintBytes=peak or None,
     )
+    if extension:
+        result["extendedTimeout"] = extension
+        result["peakWorkerFootprintBytes"] = max(peak, previous.get("peakWorkerFootprintBytes") or 0) or None
     join(parts, output, work, result)
     shutil.rmtree(work)
 

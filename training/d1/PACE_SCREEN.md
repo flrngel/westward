@@ -45,3 +45,7 @@ Leaving each of six independent traffic seeds out in turn retained the 1797.8 s 
 | R593 | 1800 | 640.6 | 5797 |
 
 R17 reached Nike late. Its row counts only whole remaining ticks. These are simulated clocks, not measured wall time savings. No stopped run qualifies as a full evaluation.
+
+## Measure a late arrival separately
+
+To find out whether a timed-out run can still improve the previous finish, give the session recorder a new output, the unchanged checkpoint, `--resume-from` the timed-out movie, `--complete-episode`, and an explicitly larger `--episode-limit-seconds`. This is available for an intact origin departure ending exactly at its time limit. The worker replays and verifies the camera and instrument history, policy revision and applied controls before continuing. The joined movie omits the earlier end card. The new receipt records the earlier deadline and receipt hash. Keep the original timeout and its audit. The 1,800-second target in nike_goal.py stays fixed even when measuring delay after a timeout.
