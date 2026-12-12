@@ -189,7 +189,13 @@ class SensorPolicy:
                 offer = old
                 if release_model is not None:
                     from .rolling_release import release
-                    reserve = infer(release_model, features)
+                    if "step" in release_model:
+                        from .rolling_release import discontinuity
+                        reserve = discontinuity(release_model, features[4], pedal_acceleration(speed, old))
+                        prediction = "stepScore"
+                    else:
+                        reserve = infer(release_model, features)
+                        prediction = "predictedReserveMps"
                     offer = release(features, speed, old, reserve, *release_model["policy"])
                 else:
                     probability = confidence(pace_model, features)
@@ -209,8 +215,8 @@ class SensorPolicy:
                     if (path["name"]=="proceed" and path["allowed"] and not path["conflict"]
                             and not checked["rule"] and path["path"]==base["path"]):
                         if release_model is not None and speed <= path["targetMps"] < old-.04:
-                            scene["plans"][1] = {**path, "releaseEvidence":dict(
-                                originalTargetMps=old, predictedReserveMps=reserve)}
+                            scene["plans"][1] = {**path, "releaseEvidence": {
+                                "originalTargetMps": old, prediction: reserve}}
                         elif pace_model is not None and old+.04 < path["targetMps"] <= bound:
                             scene["plans"][1] = {**path, "paceEvidence":dict(
                                 originalTargetMps=old, predictedDeltaMps=delta,
