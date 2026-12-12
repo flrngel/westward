@@ -11,6 +11,8 @@ from .oncoming import reference
 FILE = "meeting-history.safetensors"
 SCHEMA = "westward-meeting-history-v1"
 SIZE = 32
+FOREST_SCHEMA = "westward-meeting-forest-v1"
+FOREST_WIDTH = SIZE + 8
 
 
 def meta(parent):
@@ -21,6 +23,15 @@ def load(path, parent):
     if not path.exists():
         return
     with safe_open(path, framework="numpy") as f:
+        if f.metadata() == {**meta(parent), "schema": FOREST_SCHEMA}:
+            from .visual_reserve import checked_model
+
+            if set(f.keys()) != {"offset", "offsetBias", "axis", "axisBias"}:
+                raise ValueError("Unknown meeting parameters")
+            return {
+                k: checked_model(f.get_tensor(k), f.get_tensor(k + "Bias"), FOREST_WIDTH)
+                for k in ("offset", "axis")
+            }
         if f.metadata() != meta(parent) or list(f.keys()) != ["beta"]:
             raise ValueError("Incompatible meeting model")
         beta = f.get_tensor("beta")
@@ -196,14 +207,56 @@ def model_path(row, lane, pred):
     return motion
 
 
+def encounter_features(row):
+    _, drift, angle, _, _, vz, z, speed = row[:8]
+    duration, long_rate, short_rate, stereo = row[14], row[18], row[19], row[21]
+    return [
+        *row,
+        z / max(1.0, speed - vz),
+        drift + math.tan(math.radians(angle)) * abs(vz),
+        abs(drift - long_rate),
+        abs(drift - short_rate),
+        stereo * 0.2 / duration,
+        abs(vz),
+        abs(long_rate),
+        abs(short_rate),
+    ]
+
+
+def linear_encounter(row):
+    side, drift, angle, _, _, vz, _, _, junction, cameras = row[:10]
+    rate, spread, stereo, curved = row[15], row[20], row[21], row[25]
+    # A longitudinal approach must be visible in two time windows. At
+    # junctions at least one exposure must also resolve a second view.
+    return (
+        side < -2
+        and cameras > 0
+        and abs(angle) <= 30
+        and -23 < vz < -3
+        and rate < -2
+        and abs(drift) < 5
+        and spread < 2.5
+        and not curved
+        and (not junction or stereo > 0 or cameras >= 2)
+    )
+
+
 def predict(row, weights):
+    if isinstance(weights, dict):
+        from .visual_reserve import raw_score
+
+        features = encounter_features(row)
+        return [raw_score(weights[k], features) for k in ("offset", "axis")]
     mean, std, b = np.split(np.asarray(weights), [SIZE, 2 * SIZE])
     return np.r_[1, np.clip((row - mean) / std, -4, 4)] @ b.reshape(-1, 2)
 
 
 def alternative(actor, speed, lane, hist, zone, weights):
     row = observation(actor, speed, lane, hist, zone)
-    if actor.get("motionQuarterSeconds") or row is None or row[5] < -23 or not supported(row):
+    if actor.get("motionQuarterSeconds") or row is None or row[5] < -23:
+        return
+    support = linear_encounter if isinstance(weights, dict) else supported
+    if not support(row):
         return
     motion = model_path(row, lane, predict(row, weights))
     if not motion:

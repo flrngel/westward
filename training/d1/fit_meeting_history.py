@@ -142,7 +142,8 @@ def check(rows, weights):
     fixed = []
     err = []
     for u, lab, r in rows:
-        if not model.supported(u) or u[5] < -23:
+        support = model.linear_encounter if isinstance(weights, dict) else model.supported
+        if not support(u) or u[5] < -23:
             continue
         if lab:
             pred = model.predict(u, weights)

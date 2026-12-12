@@ -118,6 +118,10 @@ def load(path, parent, *, schema=SCHEMA, width=137):
         if f.metadata() != {**meta(parent), "schema": schema} or set(f.keys()) != {"nodes", "bias"}:
             raise ValueError("Wrong visual reserve model")
         w, b = f.get_tensor("nodes"), f.get_tensor("bias")
+    return checked_model(w, b, width)
+
+
+def checked_model(w, b, width):
     if w.shape != (100, 23, 5) or b.shape != (1,) or not np.isfinite(w).all() or not np.isfinite(b).all():
         raise ValueError("Invalid visual reserve weights")
     ix, _, left, right, _ = w.transpose(2, 0, 1)
@@ -129,7 +133,7 @@ def load(path, parent, *, schema=SCHEMA, width=137):
     return w, float(b[0])
 
 
-def probability(model, x):
+def raw_score(model, x):
     w, total = model
     for tree in w:
         index = 0
@@ -139,7 +143,11 @@ def probability(model, x):
                 total += value
                 break
             index = int(left if x[int(j)] <= limit else right)
-    return 1 / (1 + math.exp(-float(np.clip(total, -60, 60))))
+    return total
+
+
+def probability(model, x):
+    return 1 / (1 + math.exp(-float(np.clip(raw_score(model, x), -60, 60))))
 
 
 def crop(jpeg):

@@ -272,3 +272,11 @@ With each training seed removed in turn, 230 proposed steps improved aggregate a
 On 507013 the new rolling head with the original pass fit gained about 16 m in 30 s but finished 8.22 m behind after taking a short passing lane, trying to return and aborting the return. On 503047 both cars stopped at the same queue within 1 cm.
 
 Run `fit_signal_pass_cost.py SRC PARENT OUT` with the paired native arrivals and a selective pass checkpoint. Fit the log odds of a useful pass when D1 favors overtaking on the right and that lane ends near the light. Use a soft win per traffic seed and symmetric prior counts. The residual cannot change a return, ordinary cruise, yield or mandatory merge. It can shift only the pass and through probabilities within the original correction bound. The five training seeds yielded one additional changed decision worth 23.7 s when omitting its seed from this term. The original head was frozen and had seen these observations. Neither held-out split had any additional action changes, so a live paired test is essential.
+
+### Timing an opposing vehicle on a bend
+
+The signal adjustment kept the yield probability unchanged and flipped an optional right pass to proceed with the same D1 picture and prompt on 507013. The car recovered 8.25 m versus the failed pass. This put it back at the ordinary queue rather than demonstrating a trip gain.
+
+Run `fit_meeting_forest.py ROOT PARENT OUT` to estimate offset and heading at closest approach with two absolute-error regressors. At junctions at least one observation must contain multiple cameras. Retain the raw forecast through the immediate approach, the current fitted shape, the longitudinal prediction and the other actors. Check the alternative path every 125 ms with at least 0.35 m extra uncertainty. Only linear forecasts can be revised. D1 still chooses whether to proceed.
+
+On excluded training traffic the mean lateral error fell from 0.566 to 0.494 m and orientation error from 14.66 to 2.48 degrees. Development errors fell from 0.621 to 0.500 m and from 16.84 to 4.19 degrees. Sixty-five changed proposals across both checks had at least 0.636 m recorded separation. The offline replay assumes other traffic follows its recorded trajectory.
