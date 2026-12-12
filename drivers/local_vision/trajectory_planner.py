@@ -475,6 +475,9 @@ class TrajectoryPlanner:
         self.oblique_gain = None
         self.depth_gain = None
         self.flank_model = None
+        self.opening_reserve = None
+        self.opening_history = []
+        self.opening_starts = {}
         self.curvature_gain = None
         self.outer_gain = None
         self.reserve_gain = None
@@ -514,6 +517,8 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
+            **({"openingStarts": self.opening_starts} if self.opening_starts else {}),
+            **({"openingHistory": self.opening_history} if self.opening_history else {}),
             slowLeadSince=self.slow_lead_since,
             laneChangeTime=self.lane_change_time,
             blockedSince=self.blocked_since,
@@ -538,6 +543,8 @@ class TrajectoryPlanner:
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
+        self.opening_starts = data.get("openingStarts", {})
+        self.opening_history = data.get("openingHistory", [])
         self.slow_lead_since = data.get("slowLeadSince")
         self.lane_change_time = data.get("laneChangeTime", -1000.0)
         self.blocked_since = data["blockedSince"]
@@ -805,6 +812,16 @@ class TrajectoryPlanner:
             and (self.last_retreat_station is None or nav["stationM"] > self.last_retreat_station + 3)
             and not stop_required
         )
+        opening_rates = {}
+        checking_early = set()
+        if self.opening_reserve:
+            from .opening_lane import observe as observe_opening, precheck
+            if 2 < speed <= 16 and not (crossing or bias):
+                self.opening_history, opening_rates = observe_opening(
+                    actors, travel_lane, speed, self.opening_history, now
+                )
+            else:
+                self.opening_history = []
         self.lane_changes.clear()
         self.staged_offers.clear()
         # The same goal (stop at the bar) applies at 50 m and 5 m. Renaming
@@ -934,9 +951,16 @@ class TrajectoryPlanner:
                         continue
                     # Require a genuine longitudinal advantage, including
                     # bodies projecting into the receiving corridor on a bend.
-                    if any(0 < a["at"][1] < min(38., (gap if gap is not None else 32.)+6) and
-                           abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15 for a in actors):
-                        continue
+                    leaders = [
+                        a for a in actors
+                        if 0 < a["at"][1] < min(38., (gap if gap is not None else 32.)+6)
+                        and abs(a["at"][0]-path_axes(lane, a["at"][1])[0]-shift) < 2.15
+                    ]
+                    if leaders:
+                        if not (self.opening_reserve and len(leaders) == 1 and pace_limited and not window
+                                and precheck(leaders[0], opening_rates, self.opening_reserve, lane, shift, speed)):
+                            continue
+                        checking_early.add(name)
                 self.lane_changes[name] = side
                 if staged and side==0:self.staged_offers.add(name)
                 entry_cap = 3.4 if name in self.staged_offers and self.entry_reserve is not None else 1.25
@@ -945,7 +969,7 @@ class TrajectoryPlanner:
             choices.append(("back_off", -min(0.5, 2.0 * reverse_room), 0.0))
         tracking_lane = travel_lane
         if (self.curvature_gain and 1 < speed < 18 and not (turn_lane or crossing or occluded_sides
-                or self.meeting_offset or hazard or bias or self.tight_flank or self.lane_changes)
+                or self.meeting_offset or hazard or bias or self.tight_flank or (self.lane_changes.keys() - checking_early))
                 and self.change_from is None):
             from .lane_curvature import regularize
             tracking_lane = regularize(travel_lane, self.curvature_gain, vehicle)
@@ -1351,6 +1375,30 @@ class TrajectoryPlanner:
                 clear[key] = self.clear_passes.get(key, now)
                 if now - clear[key] < .4 - 1e-6:
                     proposal.update(allowed=False, reason="confirming adjacent gap")
+        # A successful sweep may count toward confirmation. Never expose
+        # the pass to D1 until it also clears the original pace filter.
+        if self.opening_reserve:
+            # Keep the reason we started checking until the first vote.
+            # Re-measure both queues on that frame, including the leader
+            # just as its distance crosses the normal slow-lead threshold.
+            self.opening_starts = {
+                key: (now if key in checking_early else self.opening_starts[key])
+                for key in clear
+                if key in checking_early or now - self.opening_starts.get(key, -10.) <= .6 + 1e-6
+            }
+            for p in proposals:
+                if (not p["allowed"] or p["name"] not in self.opening_starts
+                        or p["name"] in checking_early or not slow_lead or not vision["rangeObserved"]
+                        or vision.get("provisionalRange")):
+                    continue
+                pair = observed_choices(lane, options, actors, speed, pitch).get(p["targetLaneSide"])
+                if pair:
+                    p["laneTraffic"] = pair
+                    p["slowerLeadM"] = round(gap, 1)
+        if checking_early:
+            proposals = [p for p in proposals if p["name"] not in checking_early]
+            for name in checking_early:
+                self.lane_changes.pop(name)
         self.clear_passes = clear
         location = (
             junction["kind"]
@@ -1423,6 +1471,7 @@ class TrajectoryPlanner:
             road=nav["street"],
             location=location,
             lane=travel_lane,
+            **({"openingChecks": sorted(checking_early & clear.keys())} if checking_early & clear.keys() else {}),
             **({"lanePaintAlignment": alignment} if alignment else {}),
             laneOffsetFromItineraryM=round(bias, 2),
             **({"steeringCenters": [r[0] for r in tracking_lane]} if tracking_lane != travel_lane else {}),
