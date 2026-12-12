@@ -8,7 +8,12 @@ import {decisionTrial} from './decision_trial.mjs';
 const allowed=[11003,152009,439031,481091,367021,135031,17389,503011,503033,503047,363017,507013,509017,509033];
 const cache=new WeakMap();
 export function measure(sim,trip,net,j){
- if(!allowed.includes(j.seed)||j.seed!==sim.initialSeed||j.frame!==sim.frame||sim.ego.collisions||sim.disabled||sim.safety.current.counts.contacts)throw Error('Unmatched native option origin');
+ // Off-policy camera panels come from independently replayed instructor drives.
+ // Both learner actions are counterfactual and neither is the logged control.
+ const panel=j.source==='camera-exposure';
+ const permitted=panel?[8421,152003,29443]:allowed;
+ if(panel&&(!j.commands||j.selected!==undefined))throw Error('Invalid camera panel');
+ if(!permitted.includes(j.seed)||j.seed!==sim.initialSeed||j.frame!==sim.frame||sim.ego.collisions||sim.disabled||sim.safety.current.counts.contacts)throw Error('Unmatched native option origin');
  let rr=cache.get(sim);if(!rr||rr.route!==trip.route){rr={route:trip.route,r:road(onboardItinerary(trip.route,trip.start,net),trip.start)};cache.set(sim,rr);}rr=rr.r;
  const op=recorder(sim),base=op.snap(),mods={vehicleProfiles,referenceGeometry,routeSignalCrossings},origin=rr.project(sim.ego.x,sim.ego.z,rr.index(j.station),-28,65);
  if(Math.abs(origin.side)>1.35||Math.abs(origin.s-j.station)>6)return {excluded:'different physical through lane'};
@@ -24,7 +29,7 @@ export function measure(sim,trip,net,j){
      const c=j.commands[name];
      if(!c||![c.throttle,c.brake,c.steer].every(Number.isFinite)||c.gear||c.throttle<0||c.throttle>.95||c.brake<0||c.brake>1||Math.abs(c.steer)>1)throw Error('Invalid pedal control');
    }
-   if(!['move','hold'].includes(j.selected))throw Error('Missing logged maneuver');
+   if(!panel&&!['move','hold'].includes(j.selected))throw Error('Missing logged maneuver');
  }
  const markers=[40,100,160,240];function arm(go){
   const option={...j,holdTicks,initialControl:j.commands?.[go?"move":"hold"]};
@@ -33,7 +38,7 @@ export function measure(sim,trip,net,j){
   try{
    sim.step=function(dt){const v=actual.call(sim,dt);if((sim.frame-j.frame)%12===0){const p=rr.project(sim.ego.x,sim.ego.z,idx,-8,16);idx=p.ix;previous=p.s;for(let i=0;i<markers.length;i++)if(times[i]===null&&p.s-origin.s>=markers[i])times[i]=(sim.frame-j.frame)/60;}return v};
    const prefix=decisionTrial(sim,rr,{...option,terminalTicks:0},go,mods);
-   if(exact && (go===(j.selected==='move')) && !(Math.abs(sim.ego.odometer-j.afterOdo)<1e-5 && sim.frame===j.frame+12))
+   if(exact && !panel && (go===(j.selected==='move')) && !(Math.abs(sim.ego.odometer-j.afterOdo)<1e-5 && sim.frame===j.frame+12))
      throw Error('Logged command did not reproduce the live movement');
    const onward=prefix.frames===frames&&!prefix.off&&!prefix.red&&!prefix.contacts&&!prefix.collisions&&!prefix.disabled?trial(sim,rr,previous,0,mods,48,0,true):null;
    return {proof,prefix,onward,times,progress:previous-origin.s,arrived:sim.arrived};
@@ -41,5 +46,5 @@ export function measure(sim,trip,net,j){
  }
  const hold=arm(false),move=arm(true);
  if(JSON.stringify(move)!==JSON.stringify(arm(true))||JSON.stringify(hold)!==JSON.stringify(arm(false)))throw Error('Different repeated first-arrival clocks');
- return {hold,move,repeated:true,...(exact?{holdTicks,commands:j.commands,selected:j.selected}:{}),markers,frame:j.frame,...(terminalTicks===26?{terminalTicks}:{})};
+ return {hold,move,repeated:true,...(exact?{holdTicks,commands:j.commands,selected:panel?null:j.selected}:{}),markers,frame:j.frame,...(terminalTicks===26?{terminalTicks}:{})};
 }
