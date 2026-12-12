@@ -1056,12 +1056,12 @@ class TrajectoryPlanner:
                                          continuous=continuous_support(self.reserve_gain)) else None)
             if self.trailing_gain and name == "proceed" and not (pace or turning or shifting_lane):
                 from .trailing_response import eligible as following_response, smooth_gain
-                smooth = isinstance(self.trailing_gain, tuple) and len(self.trailing_gain) == 5
+                smooth = isinstance(self.trailing_gain, tuple) and len(self.trailing_gain) in (5, 6)
                 if following_response(raw, round(target, 2), path_stop,
                                       rule or crossing or block or occluded_sides or inbound or turn_lane,
                                       smooth=smooth):
                     measured = vehicle["longitudinalAccelMps2"]
-                    response = (smooth_gain(self.trailing_gain, measured, speed, round(target, 2))
+                    response = (smooth_gain(self.trailing_gain, measured, speed, round(target, 2), vision)
                                 if smooth else response_gain(self.trailing_gain, measured))
             for step in range(1, 13):
                 dt = 0.25

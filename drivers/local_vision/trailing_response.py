@@ -20,7 +20,7 @@ def load(path, parent):
         if f.metadata() != meta(parent) or list(f.keys()) != ["gain"]:
             raise ValueError("Incompatible trailing response checkpoint")
         gain = f.get_tensor("gain")
-    if gain.shape == (5,):
+    if gain.shape in ((5,), (6,)):
         if (
             not all(math.isfinite(k) for k in gain)
             or not 0.8 <= gain[0] <= 1.6
@@ -28,6 +28,7 @@ def load(path, parent):
             or abs(gain[2]) > 0.65
             or abs(gain[3]) > 0.35
             or abs(gain[4]) > 0.65
+            or (len(gain) == 6 and not 0 <= gain[5] <= 1)
         ):
             raise ValueError("Invalid smooth response")
         return tuple(map(float, gain))
@@ -40,13 +41,21 @@ def load(path, parent):
     return tuple(map(float, gain))
 
 
-def smooth_gain(coefficients, measured, speed, target):
+def confirmed(vision):
+    """Require both windshield cameras to agree with the current range."""
+    gap = vision["frontGapM"]
+    return gap is not None and all(
+        lead and abs(lead["gapM"] - gap) < 1 for lead in (vision["mainLead"], vision["wideLead"])
+    )
+
+
+def smooth_gain(coefficients, measured, speed, target, vision=None):
     """Interpolate from low speed tracking and meet maximum acceleration continuously."""
     from .reserve_response import SATURATION_ERROR
 
     if target < 5 or target <= speed or target - speed >= SATURATION_ERROR:
         return None
-    base, inertia, wheel, demand, lag = coefficients
+    base, inertia, wheel, demand, lag = coefficients[:5]
     fraction = measured / 3.55
     raw = (
         base
@@ -62,7 +71,14 @@ def smooth_gain(coefficients, measured, speed, target):
     if target < 6.0:
         start = max(5.0, speed)
         demand_at_speed = floor + (target - start) / (6.0 - start) * (demand_at_speed - floor)
-    return min(2.4, demand_at_speed / (target - speed))
+    gain = min(2.4, demand_at_speed / (target - speed))
+    if len(coefficients) == 6 and vision is not None and measured > 0 and confirmed(vision):
+        # Preserve part of the current acceleration while demand is still
+        # positive. Blend away at the low-speed switch and let the ordinary
+        # pedal clamp bound the result. The planner sweeps the same response.
+        carry = min(2.4, min(3.55, measured) / (target - speed))
+        gain += coefficients[5] * min(1.0, target - 5.0) * max(0.0, carry - gain)
+    return gain
 
 
 def eligible(packet, target, line, occupied, *, smooth=False):
