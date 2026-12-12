@@ -17,9 +17,12 @@ def danger(a):
 def label(z):
     if z.get("excluded"):return
     if not z['repeated']:raise ValueError('Unrepeated physical action')
+    terminal = z.get("terminalTicks",16)
+    if terminal not in (16,26):raise ValueError("Unsupported physical stopping check")
+    expected=(4+terminal)*12
     hs=[]
     for k in ('hold','move'):
-        a=z[k];q=a['proof'];short=a['prefix'];ok=(q['frames']==240 and short['frames']==48 and not danger(q)and not danger(short) and q["minimum"]>=.3 and q["minPerson"]>=.75 and q['endSpeed']<.4)
+        a=z[k];q=a['proof'];short=a['prefix'];ok=(q['frames']==expected and short['frames']==48 and not danger(q)and not danger(short) and q["minimum"]>=.3 and q["minPerson"]>=.75 and q['endSpeed']<.4)
         hs.append(ok)
     if hs==[False,False]:return
     if hs[0]!=hs[1]:return (6. if hs[1]else -6.),hs
