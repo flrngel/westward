@@ -14,3 +14,11 @@ python scripts/nike-commute/record-session.py "$RUN/trial.mp4" --url "$URL" \
 A screened recording has `screenedOut=true`, `episodeComplete=false` and two missed checkpoints in `paceScreen.missed`. Never include it as a full evaluation. To finish a screened trial, use a new output path, replace the pace flag and its argument with `--resume-from "$RUN/trial.mp4" --complete-episode` and keep the same runtime and checkpoint. A clean final promotion still requires a fresh full run.
 
 The initial 30-second buffer incorrectly culled the only on-time instructor trip when held out. The revised schedule kept both 1797.8 s and 1805.1 s drives when each was left out in turn and rejected the four other drives, all over 1900 s. This is a small calibration set. On three previously completed failures the screen would have stopped at 927.8, 968.6 and 968.6 simulated seconds. These are retrospective savings in control ticks, not measured wall-clock speedups.
+
+## What the completed clocks show
+
+Run `python training/d1/audit_route_times.py "$RUN_ROOT" sections.json` only for retrospective analysis. Inputs are independent of the training screen. Do not use these held-out results as features or labels.
+
+On 35 archived clean, unassisted evaluations of seed 61583, two reached the entrance. The shortest was 2317.23 s. Taking the shortest observed traversal separately for each 2 km section and then the final approach totals 1943.47 s. With 1 km sections the sum is 1777.27 s. These sums combine incompatible trajectories and arrival phases. They do not establish that a particular time is attainable. Only two recordings cover the last 2 km.
+
+The largest 1 km difference is from 9 to 10 km. The fastest completion took about 229 s there. Another drive took 73 s, including 99 fewer seconds below 1 mph. That other drive missed the overall deadline too. A 160 s departure alone does not predict late traffic. The newer D1 signal-margin policy gained 91.72 m in the departure test and still missed Nike with 5147.29 m remaining. No incomplete movie supersedes the previous clean finish.
