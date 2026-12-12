@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from .cruise import MPS_PER_MPH, following_target
+from .reserve_response import eligible as modulate_reserve
 from .lane_motion import predict_tracks
 from .lane_traffic import observed_choices
 from .oncoming import predict_oncoming
@@ -51,9 +52,9 @@ DESCRIPTIONS = {
 }
 
 
-def pedal_acceleration(speed, target):
+def pedal_acceleration(speed, target, *, reserve_gain=None):
     """Track available cruising speed promptly, with gentler low-speed control."""
-    gain = 2.4 if target >= 5. and speed < target else 1.2
+    gain = (reserve_gain or 2.4) if target >= 5. and speed < target else 1.2
     return max(-SERVICE_DECEL, min(DRIVE_ACCEL, gain * (target - speed)))
 
 
@@ -467,6 +468,7 @@ def turn_past_queue(vision, actors, preview, apex, speed, rack):
 class TrajectoryPlanner:
     def __init__(self):
         self.arc_model = None
+        self.reserve_gain = None
         self.lane_side = 0
         self.compare_visible_lanes = False
         self.checked_upstream_return = False
@@ -1021,6 +1023,9 @@ class TrajectoryPlanner:
             if arc:
                 target = min(1., cap)
             pace = through_target is not None and name == "proceed"
+            # Check the same approach response that the tracker will apply.
+            response = (self.reserve_gain if self.reserve_gain and
+                        modulate_reserve(reserve, speed, round(target, 2), path_stop) else None)
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
@@ -1034,7 +1039,7 @@ class TrajectoryPlanner:
                 if name == "slow_for_traffic" or pace or rolling:
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
-                    accel = pedal_acceleration(v, step_target)
+                    accel = pedal_acceleration(v, step_target, reserve_gain=response)
                     vnew = v + dt * accel
                     # Check a complete stop from the next observation when
                     # the half-second reserve does not fit. The executed
@@ -1270,6 +1275,7 @@ class TrajectoryPlanner:
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
+                    **({"reserveGain": response} if response else {}),
                     **({"laneTraffic": window[self.lane_changes[name]]} if change and self.lane_changes[name] in window else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
                     timed=[[round(t, 2), round(x, 2), round(z, 2)] for t, x, z, _ in path],

@@ -11,10 +11,10 @@ import numpy as np
 from measure_corridor import SECTIONS, TEACHERS, camera_source
 from safetensors.numpy import save_file
 
-from drivers.local_vision import through_interval
+from drivers.local_vision import queue_tracking, through_interval
 from drivers.local_vision.cruise import following_speed_after_step
 from drivers.local_vision.maneuver_features import WEIGHTS
-from drivers.local_vision.queue_tracking import FILE, load, meta, room
+from drivers.local_vision.queue_tracking import room
 from drivers.local_vision.trajectory_planner import pedal_acceleration
 
 
@@ -103,13 +103,13 @@ def grade(rows, gain):
     }
 
 
-def export(parent, out, gain):
+def export(parent, out, gain, *, module=queue_tracking, key="sustain"):
     dest = out / "checkpoint"
     dest.mkdir()
     for src in parent.glob("*.safetensors"):
-        if src.name not in (through_interval.FILE, FILE):
+        if src.name not in (through_interval.FILE, module.FILE):
             shutil.copy2(src, dest / src.name)
-    save_file({"sustain": np.array([gain])}, str(dest / FILE), metadata=meta(parent / WEIGHTS))
+    save_file({key: np.array([gain])}, str(dest / module.FILE), metadata=module.meta(parent / WEIGHTS))
     setting = through_interval.load(parent)
     if setting is not None:
         save_file(
@@ -119,7 +119,7 @@ def export(parent, out, gain):
         )
         if through_interval.load(dest) != setting:
             raise ValueError("Changed cadence")
-    if load(dest / FILE, dest / WEIGHTS) != gain:
+    if module.load(dest / module.FILE, dest / WEIGHTS) != gain:
         raise ValueError("Gain changed on reload")
 
 

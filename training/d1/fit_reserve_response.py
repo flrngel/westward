@@ -1,0 +1,121 @@
+"""Fit acceleration toward D1's short approach target before a planned braking interval."""
+
+import argparse
+import gzip
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+from fit_queue_tracking import export
+from measure_corridor import TEACHERS, camera_source
+from scipy.optimize import minimize_scalar
+
+from drivers.local_vision import reserve_response as response
+from drivers.local_vision.trajectory_planner import DRIVE_ACCEL, pedal_acceleration
+
+
+def collect(root, seed):
+    if seed not in TEACHERS or seed == 61583:
+        raise ValueError("Expected an independent instructor")
+    src, labels = camera_source(root, seed, False)
+    receipt = json.loads((src.parent / "complete.json").read_text())
+    check = json.loads((labels / f"{seed}.json").read_text())
+    if check["seed"] != seed or not check["complete"] or receipt["source"] != check["source"]:
+        raise ValueError("Unverified instructor")
+    with gzip.open(src, "rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != receipt["cameraArchive"]["sha256"]:
+            raise ValueError("Changed cameras")
+    with gzip.open(src.parent / "teacher-motion.jsonl.gz") as f:
+        tape = {q["frame"]: q for q in map(json.loads, f)}
+    with gzip.open(src) as f:
+        for row in map(json.loads, f):
+            s = row["scene"]
+            v = row["observation"]["vehicle"]["wheelSpeedMps"]
+            p = next((q for q in s["plans"] if q["name"] == "slow_for_traffic" and q["allowed"]), None)
+            if not p or not response.eligible(
+                p.get("brakeReserveAfterS"), v, p["targetMps"], p.get("stopBeforeM", s["stopPositionM"])
+            ):
+                continue
+            fr = row["frame"]
+            tr = tape[fr]
+            if row["seed"] != seed or row["pixels"] != tr["pixels"]:
+                raise ValueError("Unpaired instructor exposure")
+            if len(tr["arc"]) < 3:
+                continue
+            # Only supervise positive acceleration. A demand to brake must
+            # come from another maneuver or an independent safety constraint.
+            a = min((tr["arc"][j][2] - v) / dt for j, dt in ((0, 0.2), (2, 0.6)))
+            yield {
+                "seed": seed,
+                "frame": fr,
+                "speed": v,
+                "target": p["targetMps"],
+                "desired": max(0.0, min(DRIVE_ACCEL, a)),
+            }
+
+
+def fit(rows):
+    # Balance traffic seeds and shrink toward the original gain. Near saturation
+    # the actual pedal clips, so fit the clipped forward response directly.
+    groups = [[r for r in rows if r["seed"] == k] for k in sorted({r["seed"] for r in rows})]
+    if len(groups) < 2:
+        raise ValueError("Need independent traffic groups")
+
+    def loss(g):
+        return (
+            sum(
+                np.mean(
+                    [
+                        (pedal_acceleration(r["speed"], r["target"], reserve_gain=g) - r["desired"]) ** 2
+                        for r in group
+                    ]
+                )
+                for group in groups
+            )
+            / len(groups)
+            + 0.25 * (g - 2.4) ** 2
+        )
+
+    z = minimize_scalar(loss, bounds=(0.8, 2.4), method="bounded")
+    if not z.success or not np.isfinite(z.fun):
+        raise ValueError("Unable to fit approach response")
+    return float(z.x)
+
+
+def grade(rows, gain):
+    before = []
+    after = []
+    for r in rows:
+        old = pedal_acceleration(r["speed"], r["target"])
+        new = pedal_acceleration(r["speed"], r["target"], reserve_gain=gain)
+        if not 0 <= new <= old:
+            raise ValueError("Positive approach envelope violated")
+        before.append(abs(old - r["desired"]))
+        after.append(abs(new - r["desired"]))
+    if not rows:
+        raise ValueError("No instructor support")
+    return {"gain": gain, "n": len(rows), "before": float(np.mean(before)), "after": float(np.mean(after))}
+
+
+def train(root, parent, out):
+    out.mkdir(exist_ok=True, parents=True)
+    groups = {seed: list(collect(root, seed)) for seed in TEACHERS}
+    (out / "rows.json").write_text(json.dumps(groups))
+    train = [r for k in TEACHERS[:4] for r in groups[k]]
+    cv = {s: grade(groups[s], fit([r for r in train if r["seed"] != s])) for s in TEACHERS[:4]}
+    gain = fit(train)
+    held = {s: grade(groups[s], gain) for s in TEACHERS[4:]}
+    ok = all(q["after"] < q["before"] for q in [*cv.values(), *held.values()])
+    if ok:
+        export(parent, out, gain, module=response, key="gain")
+    report = {"gain": gain, "cv": cv, "held": held, "passed": ok}
+    (out / "report.json").write_text(json.dumps(report, indent=2))
+    print(json.dumps(report))
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("root", "parent", "out"):
+        p.add_argument(name, type=Path)
+    train(**vars(p.parse_args()))

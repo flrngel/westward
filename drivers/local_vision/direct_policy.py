@@ -137,7 +137,7 @@ def track_control(choice, plan, packet, scene):
     else:
         steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
     uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
-    acceleration = pedal_acceleration(abs(speed), abs(target))
+    acceleration = pedal_acceleration(abs(speed), abs(target), reserve_gain=plan.get("reserveGain"))
     if choice == "proceed" and "queueTracking" in plan and not shifting:
         acceleration += plan["queueTracking"]["additionalMps2"]
     if choice == "yield":
@@ -255,7 +255,8 @@ class SensorPolicy:
             self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
-            from . import queue_tracking
+            from . import queue_tracking, reserve_response
+            self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
             self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)
             if self.release_model is not None and (self.pace_model is not None or self.corridor_model is not None):
