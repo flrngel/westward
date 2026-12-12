@@ -28,3 +28,20 @@ The largest 1 km difference is from 9 to 10 km. The fastest completion took abou
 Add `--adaptive` to the builder to set the margin independently at each split. Take the difference between the two shortest observed suffix times, round up to whole seconds, add 10 seconds, and cap at 90 seconds. Space checks by at least 27 s so that a sudden drop in uncertainty cannot make deadlines run backwards. Checks at or after the time limit are discarded. The default schedule is unchanged.
 
 Leave-one-traffic-out replays retained the same two near-target trips and rejected the same four slow trips. On eight archived failures (470, 484, 489–492, 494 and 496), the shorter schedule would have avoided 23,605 control ticks and 10,429 model calls compared with the original screen or the actual end, whichever came first. This estimate is retrospective. Two nearby clocks may both be slow, and a novel fast recovery could be missed. Keep this option off for the final evaluation.
+
+## Screening for a possible recovery
+
+Use `--recovery` on the **builder** when the adaptive screen would discard a promising model at the first downtown lights. Supply the resulting JSON to the existing recorder option `--pace-screen`. This runs the same simulation and changes only when the evaluator can end a training attempt. Keep the screen off for a final verification.
+
+For every remaining route, allow one switch between independent instructor recordings. Consider every handoff with at least five recorded intervals on either side. Sum the quickest measured first leg and the quickest measured second leg. Allow ten additional seconds, and retain the original adaptive deadline if it gives more time. A single missed deadline never stops the car. The two legs can come from incompatible traffic phases, so their combined time is an optimistic estimate.
+
+Leaving each of six independent traffic seeds out in turn retained the 1797.8 s and 1805.1 s instructor trips and screened the four trips above 1900 s. The original adaptive deadlines were unchanged. Replay of the operator stream from four audited failures gave the following estimates. These recordings took no part in fitting the deadlines.
+
+| Recording | Recorded duration (s) | First possible stop (s) | Remaining control ticks |
+| --- | ---: | ---: | ---: |
+| R17 | 2317.23 | 916.8 | 7002 |
+| R549 | 1800 | 916.8 | 4416 |
+| R580 | 1626.6 | 957.6 | 3345 |
+| R593 | 1800 | 640.6 | 5797 |
+
+R17 reached Nike late. Its row counts only whole remaining ticks. These are simulated clocks, not measured wall time savings. No stopped run qualifies as a full evaluation.

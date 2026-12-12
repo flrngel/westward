@@ -53,7 +53,8 @@ def read(root, seed):
     return {"origin": origin, "end": end[0], "times": times, "digest": digest.hexdigest()}
 
 
-def checks(rows, seconds, adaptive=False):
+def checks(rows, seconds, adaptive=False, recovery=False):
+    adaptive = adaptive or recovery
     if len(rows) < 2:
         raise ValueError("Need independent suffixes to measure clock spread")
     schedule = []
@@ -64,6 +65,16 @@ def checks(rows, seconds, adaptive=False):
         # allowance wherever their travel times disagree. Round outward.
         slack = min(90, 10 + math.ceil((second - fastest) / 60)) if adaptive else 90
         frame = math.ceil(((seconds + slack) * 60 - fastest) / 12) * 12
+        if recovery:
+            # One long queue can be offset by a later clear segment.
+            # Permit one change of reference trip, with at least five
+            # observed intervals per leg. Keep the original spread if
+            # it gives the candidate longer to recover.
+            for j in range(i + 5, len(SPLITS) - 4):
+                first_leg = min(r["times"][j] - r["times"][i] for r in rows)
+                second_leg = min(r["end"] - r["times"][j] for r in rows)
+                recoverable = (seconds + 10) * 60 - first_leg - second_leg
+                frame = max(frame, math.ceil(recoverable / 12) * 12)
         if adaptive and schedule:
             # A narrower margin must not place two checks at the same instant.
             # Allow at least 27 seconds to cover the next 500 m.
@@ -72,7 +83,7 @@ def checks(rows, seconds, adaptive=False):
     return schedule
 
 
-def build(root, out, adaptive=False):
+def build(root, out, adaptive=False, recovery=False):
     rows = {k: read(root, k) for k in SEEDS}
     seconds = 1800
     origin = rows[SEEDS[0]]["origin"]
@@ -80,13 +91,13 @@ def build(root, out, adaptive=False):
     for k, r in rows.items():
         if abs(r["origin"] - origin) > 0.01:
             raise ValueError("Mixed origins")
-        hold = checks([v for s, v in rows.items() if s != k], seconds, adaptive)
+        hold = checks([v for s, v in rows.items() if s != k], seconds, adaptive, recovery)
         misses = [t > c for t, c in zip(r["times"], hold, strict=True)]
         stopped = any(a and b for a, b in itertools.pairwise(misses))
         validation[k] = {"actualSeconds": r["end"] / 60, "wouldStop": stopped}
         if stopped and r["end"] <= 60 * (seconds + 10):
             raise ValueError("Early stop rejected a near-target independent trip")
-    schedule = checks(list(rows.values()), seconds, adaptive)
+    schedule = checks(list(rows.values()), seconds, adaptive, recovery)
     schedule = [f for f in schedule if f < seconds * 60]
     data = {
         "schema": SCHEMA,
@@ -98,7 +109,9 @@ def build(root, out, adaptive=False):
         "sources": {str(k): r["digest"] for k, r in rows.items()},
         "heldOut": validation,
     }
-    if adaptive:
+    if recovery:
+        data["margin"] = "adaptive-or-two-leg-recovery-plus-10"
+    elif adaptive:
         data["margin"] = "fastest-two-spread-plus-10-max-90"
     out.write_text(json.dumps(data, indent=2) + "\n")
     print(validation)
@@ -112,5 +125,10 @@ if __name__ == "__main__":
         "--adaptive",
         action="store_true",
         help="Use the fastest two independent suffix clocks to set slack.",
+    )
+    p.add_argument(
+        "--recovery",
+        action="store_true",
+        help="Allow an adaptive screen candidate a faster two-leg recovery on independent traffic.",
     )
     build(**vars(p.parse_args()))
