@@ -290,3 +290,11 @@ The completed model had no learned correction for menus containing `slow_for_tra
 3. Run `fit_checked_roll.py PREVIOUS EXTRA ORIGINAL OUT`. Fit the residual on top of D1's log odds. Use first arrival, the last two observed markers and the stopping and continuation checks. The model only adjusts near ties for the offered half-second accelerating approach. The maximum multiplier is 1.4. It cannot introduce new paths, steer, override a stop line or see the referee.
 
 Thirty-eight additional physical pairs yielded 52 qualifying training examples with the earlier archive, plus 11 validation and 13 test examples. Omitting one training seed at a time changed only two decisions, both on the same traffic seed. The original validation and test splits changed six, with zero failed physical checks on the changed pairs and just 0.3 s total gain at the last two markers. These sites informed model design. Their time differences are local comparisons and cannot be added to predict a trip duration.
+
+### The first brake interval after a yield
+
+The rolling preference did not transfer. Replacing creep with the slower checked approach cost 4.98 m over 135 seconds on 509033. The second comparison on 509017 ended 46.50 m behind. Its first differing command had the same image and different track IDs in the prompt, so it cannot isolate the vote. Both arms were incident-free. Keep this preference out of the next checkpoint.
+
+Use `fit_yield_profile.py ROOT PARENT OUT` to estimate the lower tail of physical separation over the first second of a yield. Compare against every body in the training replay, including trailing traffic. The initial 0.2 s uses a deceleration of 1.1 m/s² followed by four service-braking intervals. A longer forced-stop replay would treat following vehicles as if they never responded. The estimator does not predict full-stop safety.
+
+The driver still yields with a zero-speed target and no throttle. Only the first braking interval for a distant predicted motor conflict is adjustable. Exclude tight flanks, substantial curvature, turns, stop lines, imminent hazards and rear conflicts. Require the original stationary stopping distance with one extra observation available, and keep the independent lead reserve. Consecutive braking uses the original controller. No simulator features or position labels enter the model.

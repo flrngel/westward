@@ -161,6 +161,8 @@ def track_control(choice, plan, packet, scene):
                 available = travel - .4 * speed - 2.7
                 if available > 0 and speed**2 / (2*available) < 4.5:
                     acceleration = -max(1.55, min(SERVICE_DECEL, speed**2 / (2*available)))
+        if not imminent and "yieldProfile" in plan:
+            acceleration=max(acceleration,-plan["yieldProfile"]["initialDecelMps2"])
     line = plan.get("stopBeforeM", scene["stopPositionM"])
     # A fluctuating distant range can otherwise turn a throttle command
     # into full service braking on a single exposure. Ease into braking
@@ -244,6 +246,7 @@ class SensorPolicy:
         self.arc_lead = None
         self.brake_onset = None
         self.pacing_residual = None
+        self.yield_profile = None
         self.pace_model = None
         self.release_model = None
         self.queue_tracking = None
@@ -287,7 +290,8 @@ class SensorPolicy:
             from . import short_approach, pedal_preview, parallel_clearance, meeting_history, queue_preview
             from . import cut_in
             self.planner.cut_in = cut_in.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
-            from . import moving_reserve
+            from . import moving_reserve, yield_profile
+            self.yield_profile = yield_profile.load(Path(checkpoint))
             self.moving_reserve = moving_reserve.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import visual_reserve
             self.visual_reserve = visual_reserve.load(
@@ -950,6 +954,11 @@ class SensorPolicy:
             headroom = room(packet, scene, plan, opening=opening, approach=approach)
             if headroom:
                 plan["queueTracking"] = {"headroomMps2": headroom, "additionalMps2": gain * headroom}
+        if choice == "yield" and getattr(self, "yield_profile", None) is not None:
+            from .yield_profile import profile
+            predicted = profile(self.yield_profile, packet, scene)
+            if predicted:
+                plan["yieldProfile"] = predicted
         command = track_control(choice, plan, packet, scene)
         label = choice.replace("_", " ").title()
         summary = scene["rule"] or ("Follow " + nav["street"])

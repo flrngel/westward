@@ -15,16 +15,16 @@ from drivers.local_vision import parallel_clearance as model
 from drivers.local_vision.trajectory_planner import forecast_intersection
 
 
-def margin(p, frames, f):
+def margin(p, frames, f, *, ticks=15):
     # Matched .2 s traffic exposures and interpolated ego path.
-    t = np.arange(1, 16) * 0.2
+    t = np.arange(1, ticks + 1) * 0.2
     ts, x, z = np.array([[0.0, 0.0, 0.0], *p["timed"]]).T
     x, z = np.interp(t, ts, x), np.interp(t, ts, z)
     heading = np.arctan2(np.gradient(x), np.maximum(0.001, np.gradient(z)))
     obs = frames[f][0]
     boxes = []
     idx = []
-    for i in range(15):
+    for i in range(ticks):
         for a in frames[f + 12 * (i + 1)][1].values():
             if (a[2] - obs[0]) ** 2 + (a[3] - obs[1]) ** 2 > (z[i] + 25) ** 2:
                 continue
