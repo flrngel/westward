@@ -19,11 +19,14 @@ def join(parts, output, work, result):
     listing = work / "concat.txt"
     videos = []
     expected = model_calls = ticks = 0
+    timings = []
     with (
         joined.with_suffix(".jsonl").open("w") as log,
         ZipFile(joined.with_suffix(".inputs.zip"), "w") as inputs,
     ):
         for part in parts:
+            meta = json.loads(part.with_suffix(".result.json").read_text())
+            timings.append(meta.get("controlWallSeconds"))
             with (
                 part.with_suffix(".jsonl").open() as source,
                 ZipFile(part.with_suffix(".inputs.zip")) as archive,
@@ -59,6 +62,11 @@ def join(parts, output, work, result):
             if any(int(s.get("nb_frames", 0)) > 0 for s in json.loads(stream)["streams"]):
                 videos.append("file '" + str(part.resolve()).replace("'", "'\\''") + "'")
     result.update(modelCalls=model_calls, controlTicks=ticks, effectiveModelHz=60*model_calls/max(1, expected))
+    if all(timings):
+        result["controlWallSeconds"] = {k: sum(t[k] for t in timings) for k in timings[0]}
+    else:
+        # Older segments have no clocks. A partial total would be misleading.
+        result.pop("controlWallSeconds", None)
     if expected != result["final"]["frame"]:
         raise RuntimeError("Final video and control log have different end frames")
     listing.write_text("\n".join(videos) + "\n")
