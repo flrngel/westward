@@ -469,6 +469,7 @@ class TrajectoryPlanner:
     def __init__(self):
         self.arc_model = None
         self.reserve_gain = None
+        self.trailing_gain = None
         self.lane_side = 0
         self.compare_visible_lanes = False
         self.checked_upstream_return = False
@@ -1027,6 +1028,11 @@ class TrajectoryPlanner:
             response = (response_gain(self.reserve_gain, vehicle["longitudinalAccelMps2"])
                         if self.reserve_gain and
                         modulate_reserve(reserve, speed, round(target, 2), path_stop) else None)
+            if self.trailing_gain and name == "proceed" and not (pace or turning or shifting_lane):
+                from .trailing_response import eligible as following_response
+                if following_response(raw, round(target, 2), path_stop,
+                                      rule or crossing or block or occluded_sides or inbound or turn_lane):
+                    response = response_gain(self.trailing_gain, vehicle["longitudinalAccelMps2"])
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
@@ -1037,7 +1043,7 @@ class TrajectoryPlanner:
                 if path_stop is not None and not reverse:
                     step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
-                if name == "slow_for_traffic" or pace or rolling:
+                if name == "slow_for_traffic" or pace or rolling or response is not None:
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
                     accel = pedal_acceleration(v, step_target, reserve_gain=response)

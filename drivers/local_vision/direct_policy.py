@@ -255,7 +255,8 @@ class SensorPolicy:
             self.pace_model = rolling_pace.load(Path(checkpoint)/rolling_pace.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.arc_model = approaching_arc.load(Path(checkpoint)/approaching_arc.FILE, Path(checkpoint)/WEIGHTS)
             self.corridor_model = corridor_motion.load(Path(checkpoint)/corridor_motion.FILE, Path(checkpoint)/WEIGHTS)
-            from . import queue_tracking, reserve_response
+            from . import queue_tracking, reserve_response, trailing_response
+            self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
             self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)

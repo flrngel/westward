@@ -12,10 +12,11 @@ from measure_corridor import TEACHERS, camera_source
 from scipy.optimize import minimize_scalar
 
 from drivers.local_vision import reserve_response as response
+from drivers.local_vision import trailing_response
 from drivers.local_vision.trajectory_planner import DRIVE_ACCEL, pedal_acceleration
 
 
-def collect(root, seed):
+def collect(root, seed, trailing=False):
     if seed not in TEACHERS or seed == 61583:
         raise ValueError("Expected an independent instructor")
     src, labels = camera_source(root, seed, False)
@@ -32,10 +33,24 @@ def collect(root, seed):
         for row in map(json.loads, f):
             s = row["scene"]
             v = row["observation"]["vehicle"]["wheelSpeedMps"]
-            p = next((q for q in s["plans"] if q["name"] == "slow_for_traffic" and q["allowed"]), None)
-            if not p or not response.eligible(
-                p.get("brakeReserveAfterS"), v, p["targetMps"], p.get("stopBeforeM", s["stopPositionM"])
-            ):
+            name = "proceed" if trailing else "slow_for_traffic"
+            p = next((q for q in s["plans"] if q["name"] == name and q["allowed"]), None)
+            if not p:
+                continue
+            line = p.get("stopBeforeM", s["stopPositionM"])
+            if trailing:
+                occupied = (
+                    p.get("targetLaneSide")
+                    or p.get("turnApexAheadM")
+                    or s["rule"]
+                    or s["occludedSides"]
+                    or s["crosswalk"]
+                    or s.get("inboundReserve")
+                    or row["observation"]["surround"]["cornerHazard"]
+                )
+                if not trailing_response.eligible(row["observation"], p["targetMps"], line, occupied):
+                    continue
+            elif not response.eligible(p.get("brakeReserveAfterS"), v, p["targetMps"], line):
                 continue
             fr = row["frame"]
             tr = tape[fr]
@@ -111,9 +126,9 @@ def grade(rows, gain):
     return {"gain": gain, "n": len(rows), "before": float(np.mean(before)), "after": float(np.mean(after))}
 
 
-def train(root, parent, out, inertial=False):
+def train(root, parent, out, inertial=False, trailing=False):
     out.mkdir(exist_ok=True, parents=True)
-    groups = {seed: list(collect(root, seed)) for seed in TEACHERS}
+    groups = {seed: list(collect(root, seed, trailing)) for seed in TEACHERS}
     (out / "rows.json").write_text(json.dumps(groups))
     train = [r for k in TEACHERS[:4] for r in groups[k]]
     cv = {s: grade(groups[s], fit([r for r in train if r["seed"] != s], inertial)) for s in TEACHERS[:4]}
@@ -126,7 +141,7 @@ def train(root, parent, out, inertial=False):
             scores["constant"] = grade(groups[seed], original)["after"]
             ok = ok and scores["after"] < scores["constant"]
     if ok:
-        export(parent, out, gain, module=response, key="gain")
+        export(parent, out, gain, module=trailing_response if trailing else response, key="gain")
     report = {"gain": gain, "cv": cv, "held": held, "passed": ok}
     (out / "report.json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report))
@@ -137,4 +152,5 @@ if __name__ == "__main__":
     for name in ("root", "parent", "out"):
         p.add_argument(name, type=Path)
     p.add_argument("--inertial", action="store_true")
+    p.add_argument("--trailing", action="store_true")
     train(**vars(p.parse_args()))
