@@ -46,7 +46,10 @@ def paired_tape(root, seed, native):
     return src, load_truth(truth / f"{seed}.jsonl.gz")
 
 
-def collect(root, seed, native, *, drift=False, depth=False):
+def collect(root, seed, native, *, drift=False, depth=False, optical=False):
+    from drivers.local_vision import optical_approach
+
+    traces = {}
     src, frames = paired_tape(root, seed, native)
     with src.open() if native else gzip.open(src) as stream:
         for r in map(json.loads, stream):
@@ -54,11 +57,15 @@ def collect(root, seed, native, *, drift=False, depth=False):
             frame = r["observationFrame" if native else "frame"]
             obs = r["observation"]
             speed = obs["vehicle"]["wheelSpeedMps"]
+            if optical:
+                traces = optical_approach.history(traces, frame / 60, speed, obs["surround"]["tracks"])
+                if speed < 2:
+                    continue
             j = scene["junction"]
             if (
                 (speed < 0.5 if depth else speed <= 2)
                 or scene["crosswalk"]
-                or (j and abs(j["distanceM"]) < 23)
+                or (not optical and j and abs(j["distanceM"]) < 23)
                 or obs["surround"]["cornerHazard"]
                 or frame not in frames
                 or frame + 180 not in frames
@@ -74,6 +81,13 @@ def collect(root, seed, native, *, drift=False, depth=False):
                     values = motion.receding_drift(raw, scene["lane"]) if values is None else None
                 if depth:
                     values = depth_rate.features(raw, scene["lane"], obs["vision"]["frontGapM"])
+                if optical:
+                    values = optical_approach.features(raw, scene["lane"], traces)
+                    # Scale from object size is observable near junctions too.
+                    # Use these for rate estimation only. The planner keeps its
+                    # original crossing forecasts at every junction.
+                    if values and j and abs(j["distanceM"]) < 23:
+                        values = (*values[:3], False)
                 if values is None:
                     continue
                 world, local = frames[frame]
@@ -100,7 +114,7 @@ def collect(root, seed, native, *, drift=False, depth=False):
                     overlap(
                         np.tile(point, (len(cars), 1)),
                         np.stack([transform(car, world) for car in cars.values()]),
-                        0.18 if depth else 0.12,
+                        0.18 if depth or optical else 0.12,
                     )
                     for point, cars in zip(sweeps[0], future, strict=True)
                     if cars
@@ -112,7 +126,7 @@ def collect(root, seed, native, *, drift=False, depth=False):
                     "match": match,
                     "values": values,
                     "age": actor["ageS"],
-                    "margin": actor.get("poseAllowanceM", 0.0) if depth else 0.0,
+                    "margin": actor.get("poseAllowanceM", 0.0) if depth or optical else 0.0,
                     "sweep": sweeps,
                     "shape": b,
                     "selected": selected,

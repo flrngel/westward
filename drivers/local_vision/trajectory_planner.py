@@ -473,6 +473,8 @@ class TrajectoryPlanner:
     def __init__(self):
         self.arc_model = None
         self.oblique_gain = None
+        self.optical_gain = None
+        self.optical_traces = {}
         self.depth_gain = None
         self.flank_model = None
         self.opening_reserve = None
@@ -517,6 +519,7 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
+            **({"opticalTraces": self.optical_traces} if self.optical_gain else {}),
             **({"openingStarts": self.opening_starts} if self.opening_starts else {}),
             **({"openingHistory": self.opening_history} if self.opening_history else {}),
             slowLeadSince=self.slow_lead_since,
@@ -543,6 +546,7 @@ class TrajectoryPlanner:
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
+        self.optical_traces = data.get("opticalTraces", {})
         self.opening_starts = data.get("openingStarts", {})
         self.opening_history = data.get("openingHistory", [])
         self.slow_lead_since = data.get("slowLeadSince")
@@ -646,6 +650,12 @@ class TrajectoryPlanner:
         if self.oblique_gain and speed > 2 and not junction_zone and not hazard:
             from .oblique_motion import update
             update(self.oblique_gain, actors, travel_lane)
+        if self.optical_gain:
+            from . import optical_approach
+            self.optical_traces = optical_approach.history(self.optical_traces, now, speed, surround["tracks"])
+            if not (junction_zone or hazard or self.lane_side or self.change_from is not None
+                    or apex_ahead is not None) and speed >= 2:
+                optical_approach.update(self.optical_gain, actors, travel_lane, self.optical_traces)
         if junction and abs(junction["distanceM"]) < 23:
             forecast_crossing_queues(actors)
 
