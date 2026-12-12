@@ -282,6 +282,8 @@ class SensorPolicy:
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
+            from . import short_approach
+            self.planner.short_approach = short_approach.load(Path(checkpoint)/short_approach.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
             self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)

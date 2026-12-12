@@ -483,6 +483,7 @@ class TrajectoryPlanner:
         self.curvature_gain = None
         self.outer_gain = None
         self.reserve_gain = None
+        self.short_approach = None
         self.trailing_gain = None
         self.lane_side = 0
         self.compare_visible_lanes = False
@@ -985,8 +986,10 @@ class TrajectoryPlanner:
             tracking_lane = regularize(travel_lane, self.curvature_gain, vehicle)
         proposals = []
         reduced_speed_found = False
+        approach_reading = None
         for name, target, offset in choices:
-            reserve = {"brake_reserve": .5, "brake_next": .25}.get(name)
+            short_step = name == "short_approach"
+            reserve = {"brake_reserve": .5, "brake_next": .25, "short_approach": .25}.get(name)
             if reserve:
                 name = "slow_for_traffic"
             if name == "slow_for_traffic" and reduced_speed_found:
@@ -1119,6 +1122,12 @@ class TrajectoryPlanner:
                     measured = vehicle["longitudinalAccelMps2"]
                     response = (smooth_gain(self.trailing_gain, measured, speed, round(target, 2), vision)
                                 if smooth else response_gain(self.trailing_gain, measured))
+            tempered = None
+            if reserve == .5 and approach_reading:
+                from .short_approach import settle
+                tempered = settle(approach_reading, self.short_approach, speed, round(target, 2), response)
+                if tempered is not None:
+                    response = tempered
             for step in range(1, 13):
                 dt = 0.25
                 t = step * dt
@@ -1313,6 +1322,19 @@ class TrajectoryPlanner:
                         for z in np.arange(-2.33, -2.33 - reverse_room - 0.16, -0.15)
                     ):
                         reason = "crosswalk behind car"
+            short_target = None
+            if (self.short_approach and name == "proceed" and collision
+                    and not (path_stop is not None or block or turning or shifting_lane or self.lane_side
+                             or crossing_line is not None or occluded_sides or queue_hold or approaching_taper)
+                    and not any(a["kind"] in ("pedestrian", "bicycle", "motorcycle") and
+                                abs(a["at"][0]) < 6 and -2 < a["at"][1] < 35 for a in actors)):
+                from .short_approach import evidence, proposal
+                actor = next(a for a in actors if a["id"] == collision["actor"])
+                # The public conflict serializes tenths (1.25 becomes 1.2).
+                # Use the corresponding sample of the actual quarter-second sweep.
+                sample = next(t for t, *_ in path if round(t, 1) == collision["timeS"])
+                approach_reading = evidence(vehicle, vision, actor, sample, round(target, 2))
+                short_target = proposal(approach_reading, self.short_approach)
             if (name == forward_name and collision and collision["timeS"] >= 1.25 and target > 1.25
                     and not (block or turning or crossing_line is not None or shifting_lane or occluded_sides or queue_hold)
                     and 0 <= speed <= 16. and not approaching_taper
@@ -1323,9 +1345,13 @@ class TrajectoryPlanner:
                 # Check an accelerating approach before the coasting backup.
                 # Both must reach zero within the same swept horizon.
                 choices.append(("brake_reserve", min(target, speed + 1.8), 0.0))
+                if short_target is not None:
+                    choices.append(("short_approach", short_target, 0.0))
                 choices.append(("brake_reserve", min(max(1.35, speed), target), 0.0))
                 if speed > 2. and collision["timeS"] >= 1.5:
                     choices.append(("brake_next", min(target, speed - .55), 0.0))
+            elif short_target is not None:
+                choices.append(("short_approach", short_target, 0.0))
             if (name == "proceed" and collision and collision["timeS"] > 1 and target > 3.0
                     and not (block or crossing or controlled or shifting_lane or occluded_sides)):
                 # A conflict at cruising speed need not require a full stop.
@@ -1368,6 +1394,8 @@ class TrajectoryPlanner:
                     **({"turnApexAheadM": round(apex_ahead, 2)} if turning else {}),
                     **({"checkedTurnPastQueue": True} if arc else {}),
                     **({"brakeReserveAfterS": reserve} if reserve else {}),
+                    **({"shortApproach": True} if short_step else {}),
+                    **({"temperedApproach": True} if tempered is not None else {}),
                     **({"reserveGain": response} if response else {}),
                     **({"laneTraffic": window[self.lane_changes[name]]} if change and self.lane_changes[name] in window else {}),
                     **({"slowerLeadM": round(gap, 1)} if change and pace_limited and aim else {}),
