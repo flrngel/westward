@@ -47,6 +47,7 @@ def room(packet, scene, plan):
         )
         or scene["stopPositionM"] is not None
         or scene["occludedSides"]
+        or scene.get("inboundReserve")
         or scene["rule"]
         or scene["crosswalk"]
         or scene["signal"]["aspect"] in ("red", "amber")

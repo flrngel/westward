@@ -193,6 +193,8 @@ def track_control(choice, plan, packet, scene):
         if confirmed and not choice.startswith("change_"):
             reserve = following_speed_after_step(speed, gap, max(0., speed-closing), .2)
             acceleration = min(acceleration, max(-8.5, (reserve-speed)/.2))
+    if wanted == "D" and speed > 0 and scene.get("inboundReserve"):
+        acceleration = min(acceleration, -scene["inboundReserve"]["decelMps2"])
     force = acceleration + uphill + 0.92 + 0.0024 * speed**2
     throttle = (
         min(0.95, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))

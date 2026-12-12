@@ -491,6 +491,7 @@ class TrajectoryPlanner:
         self.passage_since = None
         self.last_passage = -1000.0
         self.paint_anchor = None
+        self.inbound = None
         self.left_yield = None
 
     def state(self):
@@ -513,6 +514,7 @@ class TrajectoryPlanner:
             passageSince=self.passage_since,
             lastPassage=self.last_passage,
             **({"paintAnchor": self.paint_anchor} if self.paint_anchor else {}),
+            **({"inbound": self.inbound} if self.inbound else {}),
             **({"leftYield": self.left_yield} if self.left_yield else {}),
         )
 
@@ -533,6 +535,7 @@ class TrajectoryPlanner:
         self.meeting_offset = data.get("meetingOffsetM", 0.)
         self.passing_limit = data.get("passingLimit")
         self.left_yield = data.get("leftYield")
+        self.inbound = data.get("inbound")
         self.passage_since = data.get("passageSince")
         self.last_passage = data.get("lastPassage", -1000.0)
         self.paint_anchor = data.get("paintAnchor")
@@ -682,6 +685,10 @@ class TrajectoryPlanner:
         closing = vision["closingMps"]
         lead_speed = max(0, speed - closing) if closing is not None else 0.0
         cap = max(0, nav["curveSpeedMph"] * MPS_PER_MPH)
+        from .merge_approach import update as merge_update
+        self.inbound, inbound = merge_update(self.inbound, intersection, actors, speed, now, route.station)
+        if inbound:
+            cap = min(cap, max(0., speed - inbound["decelMps2"]/1.2))
         # A faster vehicle drawing level in a neighbouring freeway lane
         # can turn into our stopping distance before its nose appears in
         # the windshield. Give it room early using the side cameras.
@@ -1358,6 +1365,7 @@ class TrajectoryPlanner:
             crosswalk=crossing,
             signal=light,
             stopPositionM=stop_line,
+            **({"inboundReserve": inbound} if inbound else {}),
             **({"yieldForLeftTurn": True} if junction_first and left_first else {}),
             **({"laneEndAheadM": round(lane_end, 1)} if lane_end is not None else {}),
             actors=actors,
