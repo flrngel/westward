@@ -240,6 +240,7 @@ class SensorPolicy:
         self.optical_departure = None
         self.departure_history = []
         self.arc_lead = None
+        self.brake_onset = None
         self.pacing_residual = None
         self.pace_model = None
         self.release_model = None
@@ -271,6 +272,8 @@ class SensorPolicy:
             self.planner.flank_model = flank_fusion.load(Path(checkpoint)/flank_fusion.FILE, Path(checkpoint)/WEIGHTS)
             from . import lane_curvature, opening_lane, pacing_residual, optical_departure
             self.optical_departure = optical_departure.load(Path(checkpoint)/optical_departure.FILE, Path(checkpoint)/WEIGHTS)
+            from . import brake_onset
+            self.brake_onset = brake_onset.load(Path(checkpoint)/brake_onset.FILE, Path(checkpoint)/WEIGHTS)
             self.pacing_residual = pacing_residual.load(Path(checkpoint)/pacing_residual.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.opening_reserve = opening_lane.load(Path(checkpoint)/opening_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.curvature_gain = lane_curvature.load(Path(checkpoint)/lane_curvature.FILE, Path(checkpoint)/WEIGHTS)
@@ -282,7 +285,7 @@ class SensorPolicy:
             self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
             self.queue_tracking = queue_tracking.load(Path(checkpoint)/queue_tracking.FILE, Path(checkpoint)/WEIGHTS)
             self.release_model = rolling_release.load(Path(checkpoint)/rolling_release.FILE, Path(checkpoint)/WEIGHTS)
-            if self.pacing_residual is not None and any(m is not None for m in
+            if (self.pacing_residual is not None or self.brake_onset is not None) and any(m is not None for m in
                     (self.pace_model, self.corridor_model, self.release_model)):
                 raise ValueError("Conflicting pacing residuals")
             if self.release_model is not None and (self.pace_model is not None or self.corridor_model is not None):
@@ -330,8 +333,9 @@ class SensorPolicy:
         release_model = getattr(self, "release_model", None)
         departure = getattr(self, "optical_departure", None)
         residual = getattr(self, "pacing_residual", None)
+        brake_model = getattr(self, "brake_onset", None)
         arc_lead_model = getattr(self, "arc_lead", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model)) else None
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -370,11 +374,20 @@ class SensorPolicy:
                         and .1 < p["targetMps"] <= cap and "turnApexAheadM" not in p
                         and p["path"] == scene["plans"][1]["path"]):
                     scene["plans"][1] = {**p, "opticalDepartureLimitMps": ceiling}
-        if (residual is not None and self.planner.change_from is None and not self.queue_hold
+        if ((residual is not None or brake_model is not None) and self.planner.change_from is None and not self.queue_hold
                 and not scene["plans"][1].get("reserveGain")):
-            from .pacing_residual import features as pacing_features, proposal
-            evidence = pacing_features(packet, scene, balanced=len(residual)==46)
-            offer = proposal(evidence, residual) if evidence is not None else None
+            from . import brake_onset, pacing_residual
+            offer = None
+            source = "paired camera pacing residual"
+            if residual is not None:
+                evidence = pacing_residual.features(packet, scene, balanced=len(residual) == 46)
+                if evidence is not None:
+                    offer = pacing_residual.proposal(evidence, residual)
+            if brake_model is not None and offer is None:
+                evidence = brake_onset.features(packet, scene)
+                if evidence is not None:
+                    offer = brake_onset.proposal(evidence, brake_model)
+                    source = "sustained instructor braking"
             if offer is not None:
                 # Retain the actual actors, lane, stop constraints and gap.
                 # Only the first pedal target changes in this second sweep.
@@ -388,7 +401,7 @@ class SensorPolicy:
                         and p["targetMps"] == offer and p["path"] == base["path"]):
                     scene["plans"][1] = {**p, "paceEvidence": {
                         "originalTargetMps": base["targetMps"], "ceilingMps": evidence[-1],
-                        "source": "paired camera pacing residual"}}
+                        "source": source}}
         if ((pace_model is not None or release_model is not None)
                 and self.planner.change_from is None and not self.queue_hold):
             from .rolling_pace import observation, confidence, supported, infer, project

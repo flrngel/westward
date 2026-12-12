@@ -166,3 +166,11 @@ A car overlapping the forward bumper's straight projection may be one lane away 
 Use `fit_arc_lead.py ROOT PARENT OUT`. The original plan must already be feasible. A second sweep keeps the same lane, actual camera tracks and forecasts. The learned distance is treated as a stationary obstacle, and the pedal request must continue to decelerate. D1 can still refuse the plan.
 
 Training excluded all evaluation traffic. With each training seed removed in turn, the change qualified on 24 recorded frames, including 21 on a separate native run sharing one of those seeds. Two independent recordings each had one additional qualifying frame. No corrected distance exceeded measured clearance on those proposals. None required more stopping room than the physical reference afforded. The sample is small and these are single-exposure checks. They cannot establish a route time improvement.
+
+### A brake pulse on a missing detection
+
+At one independent bridge exposure both windshield ranges disappeared. The car was moving at 4.63 m/s and the coasting estimate treated the lead as stationary. An offline browser replay measured 3.99 m/s of lead motion over the next 0.2 seconds. The original range remains a hard input.
+
+Run `fit_brake_onset.py ROOT PARENT OUT` to learn the smaller instructor acceleration over the next 0.2 and 0.6 seconds. The readout can soften only the onset of a strong brake request. Keep at least 0.85 m/s² of requested deceleration, an extra metre beyond a two-exposure stationary stopping reserve, both windshield limits, and a second sweep. A warning lamp, occupied corner or stop requirement prevents use. All camera tracks and D1's maneuver vote remain active.
+
+Four training traffic folds yielded six proposed changes. Two withheld instructor recordings yielded three more. The original camera policy gave 21 changes on native recordings, nine on independent traffic. Every group reduced total squared error, with zero new measured moving-lead shortfalls and zero stationary stopping shortfalls on the proposed steps. Native error uses an offline clearance reference. Instructor error uses the actual wheel response. Neither score estimates travel time.
