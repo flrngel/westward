@@ -1,6 +1,7 @@
 """Regularize isolated lane-center bends without moving any observed road edge."""
 
 import hashlib
+import math
 
 from safetensors import safe_open
 
@@ -20,7 +21,11 @@ def load(path, parent):
         if f.metadata() != meta(parent) or list(f.keys()) != ["gain"]:
             raise ValueError("Incompatible lane curvature calibration")
         gain = f.get_tensor("gain")
-    if gain.shape != (3,) or not all(0 <= v <= 0.5 for v in gain):
+    if (
+        gain.shape not in ((3,), (5,))
+        or not all(0 <= v <= 0.5 for v in gain)
+        or any(v > 0.35 for v in gain[3:])
+    ):
         raise ValueError("Invalid curvature gains")
     return tuple(map(float, gain))
 
@@ -51,7 +56,33 @@ def sections(lane):
         yield i, kind, y - x
 
 
-def regularize(lane, gain):
+def inertial_sections(lane, vehicle):
+    """Use short, nearly straight sections with agreement between rack and gyro."""
+    from .trajectory_tracking import STEERING_RATIO, WHEELBASE_M
+
+    v = vehicle["wheelSpeedMps"]
+    if not 3 < v < 18 or len(lane) < 6 or abs(lane[0][0]) > 0.55:
+        return
+    yaw = math.radians(vehicle["yawRateDegS"]) / v
+    rack = math.tan(math.radians(vehicle["rackDeg"] / STEERING_RATIO)) / WHEELBASE_M
+    if abs(yaw - rack) > 0.012 or abs(yaw * v * v) > 2.1:
+        return
+    for i in range(1, 5):
+        x, z, left, right, _ls, _rs = lane[i]
+        if (
+            not 2.5 < z <= min(12.0, 1.35 * v + 3.0)
+            or abs(yaw * z) > 0.15
+            or min(x - left, right - x) < 1.27
+        ):
+            continue
+        # Local constant-curvature arc through the measured vehicle centre.
+        lead = yaw * z * z / (1.0 + math.sqrt(1.0 - (yaw * z) ** 2))
+        if abs(lead - x) > 0.65 or min(lead - left, right - lead) < 1.25:
+            continue
+        yield i, int(z > v), lead
+
+
+def regularize(lane, gain, vehicle=None):
     # Read all stencils from the original samples. With each gain bounded
     # by one half the highest frequency cannot have its sign reversed.
     result = lane.copy()
@@ -59,4 +90,10 @@ def regularize(lane, gain):
         x = lane[i][0]
         step = min(LIMIT, max(-LIMIT, gain[kind] * residual))
         result[i] = [round(x + step, 2), *lane[i][1:]]
+    if len(gain) == 5:
+        for i, group, lead in inertial_sections(lane, vehicle):
+            x = lane[i][0]
+            mid = result[i][0]
+            step = mid + gain[group + 3] * (lead - mid) - x
+            result[i] = [round(x + min(LIMIT, max(-LIMIT, step)), 2), *lane[i][1:]]
     return result

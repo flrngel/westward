@@ -948,7 +948,7 @@ class TrajectoryPlanner:
                 or self.meeting_offset or hazard or bias or self.tight_flank or self.lane_changes)
                 and self.change_from is None):
             from .lane_curvature import regularize
-            tracking_lane = regularize(travel_lane, self.curvature_gain)
+            tracking_lane = regularize(travel_lane, self.curvature_gain, vehicle)
         proposals = []
         reduced_speed_found = False
         for name, target, offset in choices:
