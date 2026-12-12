@@ -22,6 +22,10 @@ def load(path, parent):
             data["projection"].shape != (len(data["mean"]), 2) or
             not all(np.isfinite(v).all() for v in data.values())):
         raise ValueError("Invalid selective pass parameters")
+    if "flow" in data:
+        w = data["flow"]
+        if "advance" in data or w.shape != (4,) or np.any(w[1:] < 0):
+            raise ValueError("Invalid moving pass residual")
     if "advance" in data:
         w = data["advance"]
         if w.shape != (4,) or np.any(w[1:3]<0) or not .25 <= w[3] <= 1.:
@@ -85,6 +89,9 @@ def predict(names, hidden, state, p, geometry, model):
             out[a] = (p[a] + p[b]) / (1 + odds)
             out[b] = p[a] + p[b] - out[a]
             return out if np.argmax(out) == a else p
+    if "flow" in model and n in THROUGH:
+        from .pass_flow import adjust
+        return adjust(names, p, state, geometry, model["flow"])
     if "advance" in model and n in THROUGH:
         from .parallel_lane import adjust
         return adjust(names,p,state,geometry,model["advance"])
