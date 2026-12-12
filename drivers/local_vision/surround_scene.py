@@ -1133,6 +1133,7 @@ class SurroundScene:
                 warning["kind"] = riders[warning["id"]]
         rows = [r for r in rows if r["id"] not in merged]
         rows.sort(key=lambda r: clearance((r["rightM"], r["forwardM"])))
+        self.corner_candidates = len(threats)
         hazard = min(threats, key=lambda h: h["clearanceM"], default=None)
         if hazard:
             self.recent_hazard = (time, hazard)

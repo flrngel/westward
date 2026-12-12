@@ -67,8 +67,17 @@ def collect(root, key, native):
                         continue
                     world, cars = frames[fr]
                     label = target(world, cars, sign, boxes)
+                    warning = scene["cornerHazard"]
+                    alert = bool(
+                        warning
+                        and warning["id"] == corner["id"]
+                        and not warning["crossing"]
+                        and warning["kind"] == "car"
+                        and not warning.get("predicted")
+                        and warning["views"] == ["front-wide"]
+                    )
                     active = (
-                        not scene["cornerHazard"]
+                        (not warning or alert)
                         and "turnApexAheadM" not in p
                         and fusion.approve(anchor, v, obs["vision"]["frontGapM"])
                     )
@@ -95,6 +104,8 @@ def collect(root, key, native):
                         "anchor": [x * sign, z],
                         "label": label,
                         "active": active,
+                        "side": anchor,
+                        "alert": alert,
                         "blocked": selected,
                         "risk": risk,
                     }
@@ -116,7 +127,23 @@ def fit(rows):
     return {"mean": mean, "scale": scale, "offset": offset, "weights": weights}
 
 
+def calibrate(rows, model):
+    errors = []
+    for r in rows:
+        target = r["label"]
+        if target is None or target[1] != "car" or target[5] < 0.1 or target[6] < 0.35:
+            continue
+        body = fusion.predict(model, r["values"])
+        if body:
+            actual = fusion.lateral_clearance({**body, "center": target[2:4], "axisDeg": target[4]})
+            errors.append(fusion.lateral_clearance(body) - actual)
+    # Calibrate one-sided overestimation, retaining a fixed floor for
+    # discretization and camera alignment. Never shrink the existing box.
+    return {**model, "uncertainty": np.array([max(0.35, max(errors) + 0.08)])}
+
+
 def evaluate(rows, model):
+    corners = []
     errors = []
     bad = []
     conflicts = []
@@ -127,6 +154,15 @@ def evaluate(rows, model):
         fit = fusion.predict(model, r["values"])
         if not fit:
             continue
+        if r["alert"]:
+            if "uncertainty" not in model or fusion.verified_clearance(model, fit, r["side"]) <= 0.5:
+                continue
+            corners.append(r["frame"])
+            if r["label"] is not None:
+                label = r["label"]
+                clearance = fusion.lateral_clearance({**fit, "center": label[2:4], "axisDeg": label[4]})
+                if clearance <= 0.5 or clearance < fusion.verified_clearance(model, fit, r["side"]):
+                    bad.append(r["frame"])
         if r["blocked"]:
             conflicts.append(r["frame"])
             if r["risk"]:
@@ -143,6 +179,7 @@ def evaluate(rows, model):
         if kind != "car" or error > 1 or yaw > 17 or front < 0.1 or side < 0.35:
             bad.append(r["frame"])
     return {
+        "corners": corners,
         "pairs": len(rows),
         "checked": len(errors),
         "errors": np.mean(errors, axis=0).tolist() if errors else None,
@@ -173,12 +210,17 @@ def export(parent, out, model):
         np.testing.assert_array_equal(w, loaded[name])
 
 
-def train(root, parent, out):
+def train(root, parent, out, corner=False):
     out.mkdir(parents=True, exist_ok=True)
     train = {seed: list(collect(root, seed, False)) for seed in TEACHERS[:4]}
     pool = [r for rows in train.values() for r in rows]
-    model = fit(pool)
-    folds = {k: evaluate(v, fit([r for r in pool if r["seed"] != k])) for k, v in train.items()}
+
+    def trained(rows):
+        model = fit(rows)
+        return calibrate(rows, model) if corner else model
+
+    model = trained(pool)
+    folds = {k: evaluate(v, trained([r for r in pool if r["seed"] != k])) for k, v in train.items()}
     held = {k: evaluate(list(collect(root, k, False)), model) for k in TEACHERS[4:]}
     replay = {k: evaluate(list(collect(root, k, True)), model) for k in (11003, *SECTIONS, *DEPTH_SECTIONS)}
     sets = [*folds.values(), *held.values(), *replay.values()]
@@ -187,6 +229,12 @@ def train(root, parent, out):
         and all(not (s["unsafe"] or s["bad"]) for s in sets)
         and sum(bool(s["blocked"]) for s in replay.values()) >= 2
     )
+    if corner:
+        passed = (
+            passed
+            and all(s["corners"] for s in held.values())
+            and sum(bool(s["corners"]) for s in replay.values()) >= 2
+        )
     report = {
         "metric": ["previous center m", "fitted center m", "fitted yaw deg"],
         "folds": folds,
@@ -204,4 +252,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "parent", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--corner", action="store_true")
     train(**vars(parser.parse_args()))

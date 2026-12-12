@@ -1,6 +1,7 @@
 """Associate a clipped windshield corner with a simultaneous two-camera side view."""
 
 import hashlib
+import math
 
 import numpy as np
 from safetensors import safe_open
@@ -18,12 +19,16 @@ def load(path, parent):
         return
     shapes = {"mean": (18,), "scale": (18,), "weights": (18, 3), "offset": (3,)}
     with safe_open(path, framework="numpy") as f:
-        if f.metadata() != meta(parent) or set(f.keys()) != set(shapes):
+        keys = set(f.keys())
+        if "uncertainty" in keys:
+            shapes["uncertainty"] = (1,)
+        if f.metadata() != meta(parent) or keys != set(shapes):
             raise ValueError("Incompatible flank projection")
         model = {k: f.get_tensor(k) for k in shapes}
     if (
         any(m.shape != shapes[k] or not np.isfinite(m).all() for k, m in model.items())
         or min(model["scale"]) <= 0
+        or ("uncertainty" in model and model["uncertainty"][0] < 0.35)
     ):
         raise ValueError("Invalid flank projection")
     return model
@@ -138,3 +143,63 @@ def update(model, actors, tracks, speed, gap):
         a["associatedCorner"] = loose
         a["poseAllowanceM"] = a.get("poseAllowanceM", 0.0) + 0.18
         actors.remove(current[loose])
+
+
+def lateral_clearance(body):
+    """Minimum lateral separation of the oriented body and the ego vehicle."""
+    yaw = math.radians(body["axisDeg"])
+    half = (abs(math.cos(yaw)) * body["widthM"] + abs(math.sin(yaw)) * body["lengthM"]) / 2
+    return abs(body["center"][0]) - 0.99 - half
+
+
+def verified_clearance(model, body, side):
+    # Use both cameras' original fit and the joint pose. Project any
+    # measured inward motion over the full corner alert horizon.
+    inward = min(0.0, math.copysign(1.0, body["center"][0]) * side["relativeRightMps"])
+    return float(
+        min(lateral_clearance(side["body"]), lateral_clearance(body) - model["uncertainty"][0])
+        + 0.9 * inward
+    )
+
+
+def refine_corner(model, packet, count):
+    surround = packet["surround"]
+    warning = surround["cornerHazard"]
+    if (
+        count != 1
+        or not warning
+        or warning.get("predicted")
+        or warning["crossing"]
+        or warning["views"] != ["front-wide"]
+        or warning["kind"] != "car"
+    ):
+        return
+    tracks = surround["tracks"]
+    candidate = next((t for t in tracks if t["id"] == warning["id"]), None)
+    if not candidate:
+        return
+    v = packet["vehicle"]["wheelSpeedMps"]
+    gap = packet["vision"]["frontGapM"]
+    matches = []
+    for side in tracks:
+        if not approve(side, v, gap):
+            continue
+        values = features(candidate, side)
+        if not values:
+            continue
+        body = predict(model, values)
+        if body:
+            matches.append((side, body))
+    if len(matches) != 1:
+        return
+    side, body = matches[0]
+    clearance = verified_clearance(model, body, side)
+    if clearance > 0.5:
+        # A clipped rectangle's bottom centre is on the near face, not
+        # the car centre. Do not subtract the actor radius a second time.
+        surround["cornerReprojection"] = {
+            "original": warning,
+            "anchor": side["id"],
+            "clearanceM": clearance,
+        }
+        surround["cornerHazard"] = None

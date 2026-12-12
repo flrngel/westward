@@ -284,6 +284,11 @@ class SensorPolicy:
 
     def decide(self, jpeg, samples):
         packet = self.harness.observe(jpeg, samples)
+        if (self.planner.flank_model is not None and "uncertainty" in self.planner.flank_model
+                and not self.planner.lane_side and self.planner.change_from is None
+                and not any(start-18<=self.harness.route.station<=end+6 for start,_,end in self.harness.route.sharp_turns)):
+            from .flank_fusion import refine_corner
+            refine_corner(self.planner.flank_model, packet, self.harness.surround.corner_candidates)
         vehicle, vision, nav = packet["vehicle"], packet["vision"], packet["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
         closing = vision["closingMps"]
