@@ -282,7 +282,10 @@ class SensorPolicy:
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
-            from . import short_approach, pedal_preview
+            from . import short_approach, pedal_preview, parallel_clearance
+            self.planner.parallel_clearance = parallel_clearance.load(
+                Path(checkpoint)/parallel_clearance.FILE, Path(checkpoint)/WEIGHTS
+            )
             self.pedal_preview = pedal_preview.load(Path(checkpoint)/pedal_preview.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.short_approach = short_approach.load(Path(checkpoint)/short_approach.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.reserve_gain = reserve_response.load(Path(checkpoint)/reserve_response.FILE, Path(checkpoint)/WEIGHTS)
@@ -673,6 +676,12 @@ class SensorPolicy:
             query["maneuver"]["instructions"] += (
                 " Your rear cameras show room for the offered short reverse maneuver. Decide whether backing "
                 "away gives the vehicle across your front enough room to move. Stop if the rear becomes occupied."
+            )
+        if "parallelMarginM" in allowed.get("proceed", {}):
+            inputs["feasiblePaths"]["proceed"]["estimatedSideMarginM"] = allowed["proceed"]["parallelMarginM"]
+            query["maneuver"]["instructions"] += (
+                " The vehicle at the left corner appears to be moving in parallel. Both raw and tracked "
+                "motion estimates leave extra side clearance on the through path. Yield if anyone enters it."
             )
         if meeting is not None:
             inputs["feasiblePaths"]["slow_for_traffic"]["extraSideMarginM"] = meeting

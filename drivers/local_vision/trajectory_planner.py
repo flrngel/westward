@@ -484,6 +484,7 @@ class TrajectoryPlanner:
         self.outer_gain = None
         self.reserve_gain = None
         self.short_approach = None
+        self.parallel_clearance = None
         self.trailing_gain = None
         self.lane_side = 0
         self.compare_visible_lanes = False
@@ -997,6 +998,7 @@ class TrajectoryPlanner:
             reason = None
             collision = None
             meeting = False
+            parallel_margin = None
             flanks = set()
             rear_approaches = set()
             reverse = name == "back_off"
@@ -1267,6 +1269,13 @@ class TrajectoryPlanner:
                         name in ("keep_right", "slow_for_traffic", forward_name)
                         and not hazard["crossing"] and meeting_clearance(block, path)
                     )
+                    if (not meeting and self.parallel_clearance and name == "proceed"
+                            and not (junction_zone or shifting_lane or self.lane_side or turning
+                                     or occluded_sides or approaching_taper or path_stop is not None
+                                     or queue_hold or self.tight_flank or inbound)):
+                        from .parallel_clearance import confirm
+                        parallel_margin = confirm(self.parallel_clearance, block, raw, path, forecast_intersection)
+                        meeting = parallel_margin is not None
                     if not meeting and (target > 1.25 or enters_nose or block["relation"] == "crossing path"):
                         reason = "front corner occupied"
                 if not reverse and self.tight_flank and speed <= 2.5:
@@ -1389,6 +1398,7 @@ class TrajectoryPlanner:
                     conflict=collision,
                     verifiedFlanks=sorted(flanks),
                     approachingFromRear=sorted(rear_approaches),
+                    **({"parallelMarginM": parallel_margin} if parallel_margin is not None else {}),
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
                     targetMps=round(target, 2),
                     **({"stopBeforeM": round(path_stop, 2)} if approaching_taper else {}),
@@ -1464,6 +1474,8 @@ class TrajectoryPlanner:
             if a in blockers or any(p["conflict"] and p["conflict"]["actor"] == a["id"] for p in proposals)
         ]
         forward = next(p for p in proposals if p["name"] == forward_name)
+        if forward["allowed"] and "parallelMarginM" in forward:
+            rule = "parallel traffic beside left front corner"
         if not rule and forward["conflict"]:
             blocking_id = forward["conflict"]["actor"]
             road_user = next(a["kind"] for a in actors if a["id"] == blocking_id)
