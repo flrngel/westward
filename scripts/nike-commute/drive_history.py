@@ -6,6 +6,15 @@ from collections import deque
 from zipfile import ZipFile
 
 
+def evidence_scalar(value):
+    """Serialize NumPy perception flags without weakening the JSON schema."""
+    import numpy as np
+
+    if isinstance(value, (np.bool_, np.integer, np.floating)):
+        return value.item()
+    raise TypeError(f"Unsupported receipt value: {type(value).__qualname__}")
+
+
 def remember(recent, state):
     recent.append((state["simSeconds"], state["odometerM"]))
     while len(recent) > 1 and recent[1][0] <= state["simSeconds"] - 90:
@@ -36,7 +45,7 @@ def restore(page, harness, parts, check_memory, policy_revision, stop=None):
                 planner_state = row.get("plannerState")
                 # Geometry tuples are JSON arrays in the journal. Compare the
                 # wire representation while preserving every coordinate and track.
-                if json.loads(json.dumps(packet, allow_nan=False)) != {k: recorded[k] for k in packet}:
+                if json.loads(json.dumps(packet, allow_nan=False, default=evidence_scalar)) != {k: recorded[k] for k in packet}:
                     raise ValueError(f"Checkpoint perception mismatch at {frame}")
                 speed = max(0.0, packet["vehicle"]["wheelSpeedMps"])
                 vision = packet["vision"]

@@ -23,14 +23,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from drivers.local_vision.memory_pressure import FOOTPRINT_LIMIT, footprint, pressure_reason
 
 
-def evidence_scalar(value):
-    """Serialize NumPy perception flags without weakening the JSON schema."""
-    import numpy as np
-    if isinstance(value, (np.bool_, np.integer, np.floating)):
-        return value.item()
-    raise TypeError(f"Unsupported receipt value: {type(value).__qualname__}")
-
-
 def record(output, url, history=(), pressure_flag=None, branch=None, start_frame=0, seconds=None,
            episode_limit_seconds=4200, checkpoint=None, initial_alternative=None, seed=None, route_start_m=None, complete_episode=False, pace_screen=None):
     screen = None
@@ -84,7 +76,7 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
     from drivers.local_vision.direct_policy import SensorPolicy, MODEL, REVISION
     from drivers.local_vision.sensor_harness import SensorHarness
     from drivers.local_vision.road_scene import SURFACE_MODEL, SURFACE_REVISION
-    from drive_history import branch_from, initial_exposure, remember, restore
+    from drive_history import branch_from, evidence_scalar, initial_exposure, remember, restore
 
     cv2.setNumThreads(3)
     with sync_playwright() as pw:
