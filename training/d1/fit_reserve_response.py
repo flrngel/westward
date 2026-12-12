@@ -9,14 +9,14 @@ from pathlib import Path
 import numpy as np
 from fit_queue_tracking import export
 from measure_corridor import TEACHERS, camera_source
-from scipy.optimize import minimize_scalar
+from scipy.optimize import minimize, minimize_scalar
 
 from drivers.local_vision import reserve_response as response
 from drivers.local_vision import trailing_response
 from drivers.local_vision.trajectory_planner import DRIVE_ACCEL, pedal_acceleration
 
 
-def collect(root, seed, trailing=False):
+def collect(root, seed, trailing=False, continuous=False):
     if seed not in TEACHERS or seed == 61583:
         raise ValueError("Expected an independent instructor")
     src, labels = camera_source(root, seed, False)
@@ -50,7 +50,9 @@ def collect(root, seed, trailing=False):
                 )
                 if not trailing_response.eligible(row["observation"], p["targetMps"], line, occupied):
                     continue
-            elif not response.eligible(p.get("brakeReserveAfterS"), v, p["targetMps"], line):
+            elif not response.eligible(
+                p.get("brakeReserveAfterS"), v, p["targetMps"], line, continuous=continuous
+            ):
                 continue
             fr = row["frame"]
             tr = tape[fr]
@@ -71,12 +73,37 @@ def collect(root, seed, trailing=False):
             }
 
 
-def fit(rows, inertial=False):
+def fit(rows, inertial=False, continuous=False):
     # Balance traffic seeds and shrink toward the original gain. Near saturation
     # the actual pedal clips, so fit the clipped forward response directly.
     groups = [[r for r in rows if r["seed"] == k] for k in sorted({r["seed"] for r in rows})]
     if len(groups) < 2:
         raise ValueError("Need independent traffic groups")
+
+    if continuous:
+        error = np.array([r["target"] - r["speed"] for r in rows])
+        desired = np.array([r["desired"] for r in rows])
+        imu = np.array([r["measured"] for r in rows]) / DRIVE_ACCEL
+        seeds, ids, counts = np.unique([r["seed"] for r in rows], return_inverse=True, return_counts=True)
+        weights = 1 / (len(seeds) * counts[ids])
+
+        def clipped_loss(params):
+            gain, slope = params
+            acceleration = np.minimum(DRIVE_ACCEL, error * np.clip(gain + slope * imu, 0.8, 2.4))
+            return (
+                np.dot(weights, (acceleration - desired) ** 2) + 0.25 * (gain - 2.4) ** 2 + 0.5 * slope**2
+            )
+
+        result = minimize(
+            clipped_loss,
+            (1.0, 0.45),
+            bounds=((0.8, 2.4), (0.0, 1.6)),
+            method="Powell",
+            options={"xtol": 1e-8},
+        )
+        if not result.success or not np.isfinite(result.fun):
+            raise ValueError("Unable to fit clipped approach response")
+        return (*map(float, result.x), response.SATURATION_ERROR)
 
     if inertial:
         # Regularize the fitted pedal gain toward the unmodified through
@@ -126,13 +153,18 @@ def grade(rows, gain):
     return {"gain": gain, "n": len(rows), "before": float(np.mean(before)), "after": float(np.mean(after))}
 
 
-def train(root, parent, out, inertial=False, trailing=False):
+def train(root, parent, out, inertial=False, trailing=False, continuous=False):
+    if continuous and (trailing or not inertial):
+        raise ValueError("Continuous fit requires an inertial braking reserve")
     out.mkdir(exist_ok=True, parents=True)
-    groups = {seed: list(collect(root, seed, trailing)) for seed in TEACHERS}
+    groups = {seed: list(collect(root, seed, trailing, continuous)) for seed in TEACHERS}
     (out / "rows.json").write_text(json.dumps(groups))
     train = [r for k in TEACHERS[:4] for r in groups[k]]
-    cv = {s: grade(groups[s], fit([r for r in train if r["seed"] != s], inertial)) for s in TEACHERS[:4]}
-    gain = fit(train, inertial)
+    cv = {
+        s: grade(groups[s], fit([r for r in train if r["seed"] != s], inertial, continuous))
+        for s in TEACHERS[:4]
+    }
+    gain = fit(train, inertial, continuous)
     held = {s: grade(groups[s], gain) for s in TEACHERS[4:]}
     ok = all(q["after"] < q["before"] for q in [*cv.values(), *held.values()])
     if inertial:
@@ -153,4 +185,5 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     p.add_argument("--inertial", action="store_true")
     p.add_argument("--trailing", action="store_true")
+    p.add_argument("--continuous", action="store_true")
     train(**vars(p.parse_args()))
