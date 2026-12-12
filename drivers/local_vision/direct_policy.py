@@ -282,7 +282,10 @@ class SensorPolicy:
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
-            from . import short_approach, pedal_preview, parallel_clearance
+            from . import short_approach, pedal_preview, parallel_clearance, meeting_history
+            self.planner.meeting_model = meeting_history.load(
+                Path(checkpoint)/meeting_history.FILE, Path(checkpoint)/WEIGHTS
+            )
             self.planner.parallel_clearance = parallel_clearance.load(
                 Path(checkpoint)/parallel_clearance.FILE, Path(checkpoint)/WEIGHTS
             )
@@ -676,6 +679,12 @@ class SensorPolicy:
             query["maneuver"]["instructions"] += (
                 " Your rear cameras show room for the offered short reverse maneuver. Decide whether backing "
                 "away gives the vehicle across your front enough room to move. Stop if the rear becomes occupied."
+            )
+        if estimate := allowed.get("proceed", {}).get("meetingEstimate"):
+            inputs["feasiblePaths"]["proceed"]["oncomingTrackSamples"] = estimate["samples"]
+            query["maneuver"]["instructions"] += (
+                " An approaching vehicle on the left may appear to cross. The recent camera sequence "
+                "estimates that it stays outside your lane. Yield if you see evidence of intrusion."
             )
         if "parallelMarginM" in allowed.get("proceed", {}):
             inputs["feasiblePaths"]["proceed"]["estimatedSideMarginM"] = allowed["proceed"]["parallelMarginM"]

@@ -484,6 +484,8 @@ class TrajectoryPlanner:
         self.outer_gain = None
         self.reserve_gain = None
         self.short_approach = None
+        self.meeting_model = None
+        self.approaches = {}
         self.parallel_clearance = None
         self.trailing_gain = None
         self.lane_side = 0
@@ -521,6 +523,7 @@ class TrajectoryPlanner:
             laneSide=self.lane_side,
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
+            **({"meetingHistory": self.approaches} if self.meeting_model else {}),
             **({"opticalTraces": self.optical_traces} if self.optical_gain else {}),
             **({"openingStarts": self.opening_starts} if self.opening_starts else {}),
             **({"openingHistory": self.opening_history} if self.opening_history else {}),
@@ -548,6 +551,7 @@ class TrajectoryPlanner:
         self.lane_side = data.get("laneSide", 0)
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
+        self.approaches = data.get("meetingHistory", {})
         self.optical_traces = data.get("opticalTraces", {})
         self.opening_starts = data.get("openingStarts", {})
         self.opening_history = data.get("openingHistory", [])
@@ -665,6 +669,10 @@ class TrajectoryPlanner:
                 and self.change_from is None):
             from .flank_fusion import update
             update(self.flank_model, actors, surround["tracks"], speed, vision["frontGapM"])
+
+        if self.meeting_model:
+            from . import meeting_history
+            self.approaches = meeting_history.history(self.approaches, actors, vehicle, round(now * 60))
 
         # Centre tracking leaves little space to meet an approaching truck
         # on a two-way road. Settle slightly right inside a verified lane.
@@ -998,6 +1006,7 @@ class TrajectoryPlanner:
             reason = None
             collision = None
             meeting = False
+            revised_meeting = None
             parallel_margin = None
             flanks = set()
             rear_approaches = set()
@@ -1260,6 +1269,16 @@ class TrajectoryPlanner:
                         angle = math.atan2(lateral(z + 0.5) - x, 0.5)
                         occupied_path.append((path[-1][0], x, z, angle))
                 collision = forecast_intersection(occupied_path, relevant, rear_approaches=rear_approaches if steady else None)
+                if (collision and self.meeting_model and name == "proceed" and not reason
+                        and speed >= 2 and target >= 1.25 and (gap is None or gap >= max(6, speed))
+                        and not (shifting_lane or self.lane_side or path_stop is not None or queue_hold
+                                 or turning or hazard or occluded_sides or self.tight_flank or inbound)):
+                    revised_meeting = meeting_history.verify(
+                        collision, actors, speed, travel_lane, self.approaches, junction_zone,
+                        self.meeting_model, path, forecast_intersection
+                    )
+                    if revised_meeting:
+                        collision = None
                 if collision:
                     reason = "path occupied"
                 if not reverse and block and block["id"] not in flanks and not reason:
@@ -1398,6 +1417,7 @@ class TrajectoryPlanner:
                     conflict=collision,
                     verifiedFlanks=sorted(flanks),
                     approachingFromRear=sorted(rear_approaches),
+                    **({"meetingEstimate": revised_meeting} if revised_meeting else {}),
                     **({"parallelMarginM": parallel_margin} if parallel_margin is not None else {}),
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
                     targetMps=round(target, 2),
