@@ -138,7 +138,9 @@ def track_control(choice, plan, packet, scene):
         steer = requested_rack(path, speed, apex_ahead=plan.get("turnApexAheadM")) / STEERING_LOCK_DEG
     uphill = -9.81 * math.sin(math.radians(vehicle["pitchDeg"])) * (-1 if wanted == "R" else 1)
     acceleration = pedal_acceleration(abs(speed), abs(target), reserve_gain=plan.get("reserveGain"))
-    if choice in ("proceed", "approach_stop") and "queueTracking" in plan and not shifting:
+    if choice == "proceed" and "queuePreviewMps2" in plan and not shifting:
+        acceleration = plan["queuePreviewMps2"]
+    elif choice in ("proceed", "approach_stop") and "queueTracking" in plan and not shifting:
         acceleration += plan["queueTracking"]["additionalMps2"]
     if choice == "yield":
         ttc = vision["timeToContactS"]
@@ -282,7 +284,8 @@ class SensorPolicy:
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
-            from . import short_approach, pedal_preview, parallel_clearance, meeting_history
+            from . import short_approach, pedal_preview, parallel_clearance, meeting_history, queue_preview
+            self.queue_preview = queue_preview.load(Path(checkpoint)/queue_preview.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.meeting_model = meeting_history.load(
                 Path(checkpoint)/meeting_history.FILE, Path(checkpoint)/WEIGHTS
             )
@@ -345,7 +348,8 @@ class SensorPolicy:
         brake_model = getattr(self, "brake_onset", None)
         arc_lead_model = getattr(self, "arc_lead", None)
         preview = getattr(self, "pedal_preview", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview)) else None
+        rolling_preview = getattr(self, "queue_preview", None)
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -549,6 +553,10 @@ class SensorPolicy:
                 and not self.planner.lane_side):
             from .pedal_preview import apply
             apply(preview, self.planner, prior, packet, scene, self.harness)
+        if (rolling_preview is not None and not self.queue_hold and self.planner.change_from is None
+                and not self.planner.lane_side):
+            from .queue_preview import apply
+            apply(rolling_preview, self.planner, prior, packet, scene, self.harness)
         allowed = {p["name"]: p for p in scene["plans"] if p["allowed"]}
         criteria = {k: DESCRIPTIONS[k] for k in allowed}
         # All local tracks remain in the visual scene and collision checks.
@@ -915,7 +923,7 @@ class SensorPolicy:
         target = plan["targetMps"]
         setting = getattr(self, "queue_tracking", None)
         approach = choice == "approach_stop" and isinstance(setting, tuple) and len(setting) == 3
-        if (choice == "proceed" or approach) and setting is not None:
+        if (choice == "proceed" or approach) and setting is not None and "queuePreviewMps2" not in plan:
             from .queue_tracking import room
             opening = isinstance(self.queue_tracking, tuple)
             gain = self.queue_tracking[0] if opening else self.queue_tracking

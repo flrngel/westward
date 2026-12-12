@@ -591,7 +591,8 @@ class TrajectoryPlanner:
         return dict(rightM=round(anchor["rightM"] * scale, 2), views=anchor["views"],
                     travelSincePaintM=round(distance, 2), ageS=round(now - anchor["time"], 2))
 
-    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, *, through_target=None, preview_gain=None):
+    def plan(self, raw, route, grid, crossing, edges, now, queue_hold, vectors, *, through_target=None,
+             preview_gain=None, first_response=None):
         vehicle, vision, surround = raw["vehicle"], raw["vision"], raw["surround"]
         nav = raw["routeEstimate"]
         speed = vehicle["wheelSpeedMps"]
@@ -1119,6 +1120,8 @@ class TrajectoryPlanner:
             if arc:
                 target = min(1., cap)
             pace = through_target is not None and name == "proceed"
+            rolling_demand = (first_response if name == "proceed" and not (pace or turning or shifting_lane)
+                              and path_stop is None and 0 <= speed < target else None)
             # Check the same approach response that the tracker will apply.
             response = (response_gain(self.reserve_gain, vehicle["longitudinalAccelMps2"])
                         if self.reserve_gain and
@@ -1151,10 +1154,16 @@ class TrajectoryPlanner:
                 if path_stop is not None and not reverse:
                     step_target = min(step_target, stop_speed(path_stop - d, v), signal_speed_after_step(path_stop - d, v, dt))
                 vnew = max(v - SERVICE_DECEL * dt, min(step_target, v + DRIVE_ACCEL * dt))
-                if name == "slow_for_traffic" or pace or rolling or response is not None:
+                if name == "slow_for_traffic" or pace or rolling or response is not None or rolling_demand is not None:
                     # The actual pedal controller eases off braking as it
                     # approaches the requested speed. Include this travel.
                     accel = pedal_acceleration(v, step_target, reserve_gain=response)
+                    # D1 applies only the first command before fresh cameras.
+                    # Subsequent steps return to the ordinary feedback controller.
+                    if rolling_demand is not None and step == 1:
+                        if rolling_demand > min(DRIVE_ACCEL, (step_target - v) / dt) + 1.e-6:
+                            reason = "pedal response exceeds following envelope"
+                        accel = rolling_demand
                     vnew = v + dt * accel
                     # Check a complete stop from the next observation when
                     # the half-second reserve does not fit. The executed
@@ -1417,6 +1426,7 @@ class TrajectoryPlanner:
                     conflict=collision,
                     verifiedFlanks=sorted(flanks),
                     approachingFromRear=sorted(rear_approaches),
+                    **({"queuePreviewMps2": rolling_demand} if rolling_demand is not None else {}),
                     **({"meetingEstimate": revised_meeting} if revised_meeting else {}),
                     **({"parallelMarginM": parallel_margin} if parallel_margin is not None else {}),
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
