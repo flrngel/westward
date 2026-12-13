@@ -2,7 +2,7 @@
 
 Westward is a browser-based driving simulator for testing how a policy behaves in traffic. Drive manually, connect a handwritten controller, or run a local vision model. Every applied steering and pedal command changes what the vehicle cameras see next.
 
-On one recorded drive, LiquidAI D1-2B traveled **14.43 km from Burnside Bridge to the public approach to Nike World Headquarters** with zero recorded ego contacts. The run logs both what the driver believed and what happened, so a researcher can trace a decision back to the images, estimated scene and available maneuvers. [Run results](#what-the-nike-run-demonstrated) · [Limits and next experiments](#limits-and-next-experiments)
+On one recorded drive, LiquidAI D1-2B traveled **14.43 km from Burnside Bridge to the public approach to Nike World Headquarters** with zero recorded ego contacts. The run logs both what the driver believed and what happened, so a researcher can trace a decision back to the images, estimated scene and available maneuvers. [Run results](#local-d1-in-37-min-26-s) · [Limits and next experiments](#limits-and-next-experiments)
 
 ## Run locally
 
@@ -33,6 +33,14 @@ For external training, a browser worker advances only when its trainer submits a
 ## Burnside Bridge to Nike
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
+
+### Local D1 in 37 min 26 s
+
+On **0.13.308**, the local D1 driver reached the Nike entrance radius after **14.428 km** in **37 min 26 s**. At 30 minutes it still had 3.012 km to go. The full drive had zero recorded collisions, contacts, people hit, red-light crossings or off-road time.
+
+The previous local completion took 38 min 37 s. Halo V4 took 56 min 55 s on an earlier simulator. The driver and perception code changed between runs. Seed 61583 was repeatedly used for diagnosis. This comparison measures a combined system on a development route and cannot isolate the effect of model training.
+
+[Timing and controller audit](docs/results/d1-original-harness/local-nike-61583.json) · [Training and evaluation details](training/d1/README.md#local-nike-drive-on-013308)
 
 ### Halo V4 and stock D1 on the same simulator
 

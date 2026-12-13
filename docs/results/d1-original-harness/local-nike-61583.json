@@ -1,0 +1,557 @@
+{
+  "run": "R850",
+  "code": "1782c05",
+  "backbone": "LiquidAI/d1-2B-MLX-4bit",
+  "checkpoint": "R848",
+  "training": "Local fits, frozen D1 backbone and R17 maneuver head. Evaluation traffic was used to diagnose system errors, not for training.",
+  "evaluation": "Development route. The recorded arrival includes continuation after the unchanged 1800 second deadline.",
+  "goal": {
+    "passed": false,
+    "checks": {
+      "nike": true,
+      "distance": true,
+      "time": false,
+      "model": true,
+      "onRoad": true,
+      "collisions": true,
+      "contacts": true,
+      "peopleHit": true,
+      "redCrossings": true
+    },
+    "settings": {
+      "seed": 61583,
+      "routeIndex": 2,
+      "trafficDensity": "moderate",
+      "controlHz": 5,
+      "instrumentHz": 60,
+      "policyRevision": "7aecb0ee5434c0c5f3887beb8556f543d8d09f8ff7dac0d37ea3d5373dc6678c"
+    },
+    "version": "0.13.308",
+    "origin": {
+      "camera": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+      "instruments": {
+        "wheelSpeedMps": 0,
+        "yawRateDegS": 0,
+        "lateralAccelMps2": 0,
+        "longitudinalAccelMps2": 0,
+        "pitchDeg": -0.0,
+        "rackDeg": 0,
+        "gear": "D",
+        "throttle": 0,
+        "brake": 0
+      }
+    },
+    "baselineSeconds": 3414.7833333333333,
+    "maxSeconds": 1800,
+    "minMeters": 14300,
+    "timeReductionPercent": 34.23,
+    "policy": "checkpoint",
+    "revision": "7aecb0ee5434c0c5f3887beb8556f543d8d09f8ff7dac0d37ea3d5373dc6678c",
+    "reason": "Nike entrance reached",
+    "final": {
+      "seconds": 2245.967,
+      "odometerM": 14428.347,
+      "remainingM": 0,
+      "belowOneMphSeconds": 525.0,
+      "modelCalls": 3771,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Murray Boulevard",
+      "atGoal": true
+    },
+    "peakMph": 40.07,
+    "offRoadSeconds": 0.0,
+    "controlTicks": 11230,
+    "segmentCount": 1,
+    "calledManeuvers": {
+      "proceed": 2325,
+      "slow_for_traffic": 487,
+      "approach_stop": 415,
+      "yield": 287,
+      "creep": 109,
+      "approach_junction": 18,
+      "ease_left": 53,
+      "ease_right": 66,
+      "approach_crosswalk": 5,
+      "change_right": 1,
+      "abort_change": 1,
+      "keep_right": 4
+    },
+    "last90sMostFrequent": [
+      {
+        "authority": "model",
+        "maneuver": "proceed",
+        "constraint": null,
+        "ticks": 178
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "wait for opposing traffic before turning left",
+        "ticks": 134
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "yield to car blocking front left",
+        "ticks": 50
+      },
+      {
+        "authority": "model",
+        "maneuver": "approach_junction",
+        "constraint": "wait for opposing traffic before turning left",
+        "ticks": 15
+      }
+    ],
+    "memoryPeakBytes": 6699895472,
+    "video": {
+      "width": 1600,
+      "height": 900,
+      "duration": "282.750000",
+      "nb_frames": "5655",
+      "side_data_list": [
+        {}
+      ]
+    },
+    "resultSHA256": "7cbee875ddf5a45a9fd1f7ce09b07ffd8a49304d191ff654e8370e014c9b7412"
+  },
+  "deadline": {
+    "seconds": 1800.0,
+    "odometerM": 11430.297,
+    "remainingM": 3012.062,
+    "belowOneMphSeconds": 425.6,
+    "modelCalls": 2937,
+    "collisions": 0,
+    "contacts": 0,
+    "peopleHit": 0,
+    "redCrossings": 0,
+    "street": "SW Walker Road",
+    "atGoal": false
+  },
+  "continuation": {
+    "deadlineSeconds": 1800,
+    "reason": "episode time limit",
+    "receiptSHA256": "9b9a445d285ea209db7209b251b6b70782768cf673c436d3447c8a473bb55bc0"
+  },
+  "identicalPrefixSteps": 9000,
+  "priorLocalSeconds": 2317.233,
+  "authorityTicks": {
+    "model": 3771,
+    "retained": 4478,
+    "guard": 2981
+  },
+  "metersAndSeconds": [
+    [
+      1000,
+      249.8
+    ],
+    [
+      2000,
+      511.2
+    ],
+    [
+      3000,
+      693.2
+    ],
+    [
+      4000,
+      843.4
+    ],
+    [
+      5000,
+      935.0
+    ],
+    [
+      6000,
+      1012.8
+    ],
+    [
+      7000,
+      1168.8
+    ],
+    [
+      8000,
+      1291.8
+    ],
+    [
+      9000,
+      1449.4
+    ],
+    [
+      10000,
+      1630.4
+    ],
+    [
+      11000,
+      1701.4
+    ],
+    [
+      12000,
+      1980.0
+    ],
+    [
+      13000,
+      2074.6
+    ],
+    [
+      14000,
+      2212.8
+    ]
+  ],
+  "junctionRepair": {
+    "sameControls": 2953,
+    "first": {
+      "frame": 35436,
+      "camera": "8800feb4fb1838af543fcbcca5b166f088b0e1894be386156a27fcea4f7a3b0f",
+      "before": {
+        "steer": 0.0014,
+        "throttle": 0.7867,
+        "brake": 0.0
+      },
+      "after": {
+        "steer": 0.0014,
+        "throttle": 0.0,
+        "brake": 0.3912
+      },
+      "reason": {
+        "actor": 2707,
+        "timeS": 0.646,
+        "decelMps2": 4.1516763005780355,
+        "brakeLampAgeS": 0.0
+      }
+    },
+    "before": 1,
+    "after": 0,
+    "atFrame": 35508
+  },
+  "weightsSha256": {
+    "compact-motion.safetensors": "0b7d0341bffc637b02b890fe14cfcf1da8402a953d9c693e06118aee7e68d4e9",
+    "edge-motion.safetensors": "c27cd636d2cd585a9051534fabe568d80cbb68db61126b18c25ec1d7a3d98503",
+    "lane-curvature.safetensors": "7a10041fce2f6847966a53209e881be6675c2dac1a87e875e8b168d0d3324862",
+    "maneuver-head.safetensors": "c6768536d4617ed97a2250c5b57fcc07ce0c35679b10008794b451a077a83272",
+    "native-pass-margin.safetensors": "36d94f098d6376cf4f4b13f2a17bbf0910ce2b5fdeef9a690559cf2528882b77",
+    "oblique-motion.safetensors": "c4f843e49f082cacf34df08016878d370b42faa2cebfb34fb2a03e5cd0b7407a",
+    "outer-lane.safetensors": "0c3fa2ede7215475734ba63dca3eb3e1da8ab58895dd473d3d77c93a72f418bb",
+    "pacing-residual.safetensors": "71b1f9b632f2d5ec9b5375904e6571ec99a20958a45fa4877a04b5534f853673",
+    "queue-departure.safetensors": "b9243494ca7e217f7ed567c8701666df42dd67171a1bdaf6ee63b5d214412127",
+    "queue-tracking.safetensors": "059901df9408819643f5fbc5a94d09b45cb5f0da9d1eb174bd93b8b76153d8ad",
+    "reserve-response.safetensors": "d66d38aae7ba5ff050844ce383d6019fbc196fe46c12d0bd3fde2e411a5b6dc6",
+    "scale-motion.safetensors": "4863d8b76c50e7a30afc97cfaf240b153fd2763a2544ab009408fdf009c87033",
+    "through-interval.safetensors": "fc77641be9d002d4f85bacd15de986ca853c3fb9364a3940d82ae06d4e594465",
+    "trailing-response.safetensors": "d33f2e5cdb41e9f20038a45a82f24d09b7cb374cebc97387ac231dd359c19d89"
+  },
+  "movieSha256": "598e23c3038218f0975f2901d547dd54b58d673c0c64c8ea7739c7fdf2fa00d5",
+  "slowIntervals": {
+    "definition": "Sum applied time steps whose ending speed was below one mph. Signal and gap refer to driver observations at the start of each step. Short gap means under 8 m. Attributes overlap. Distances use the end of each control interval. Each distance bin lists total seconds then seconds below one mph.",
+    "R850": {
+      "seconds": {
+        "total": 525.0,
+        "mandatoryYield": 457.8,
+        "signalOrShortGap": 397.8,
+        "shortGap": 222.4,
+        "both": 98.6,
+        "redOrAmber": 274.0,
+        "otherD1": 15.8
+      },
+      "kmTotalAndSlow": {
+        "0": [
+          249.6,
+          107.0
+        ],
+        "1": [
+          261.4,
+          78.4
+        ],
+        "2": [
+          182.0,
+          30.8
+        ],
+        "3": [
+          150.2,
+          23.8
+        ],
+        "4": [
+          91.6,
+          1.0
+        ],
+        "5": [
+          77.8,
+          0.0
+        ],
+        "6": [
+          156.0,
+          54.8
+        ],
+        "7": [
+          123.0,
+          20.4
+        ],
+        "8": [
+          157.6,
+          31.6
+        ],
+        "9": [
+          181.0,
+          55.2
+        ],
+        "10": [
+          71.0,
+          0.0
+        ],
+        "11": [
+          278.6,
+          72.6
+        ],
+        "12": [
+          94.6,
+          4.4
+        ],
+        "13": [
+          138.2,
+          45.0
+        ],
+        "14": [
+          33.37,
+          0.0
+        ]
+      }
+    },
+    "R17": {
+      "seconds": {
+        "total": 551.0,
+        "mandatoryYield": 452.6,
+        "signalOrShortGap": 463.4,
+        "shortGap": 332.2,
+        "otherD1": 14.4,
+        "both": 147.0,
+        "redOrAmber": 278.2
+      },
+      "kmTotalAndSlow": {
+        "0": [
+          249.0,
+          109.4
+        ],
+        "1": [
+          256.2,
+          64.4
+        ],
+        "2": [
+          193.8,
+          40.2
+        ],
+        "3": [
+          147.8,
+          18.8
+        ],
+        "4": [
+          95.2,
+          1.2
+        ],
+        "5": [
+          87.0,
+          0.0
+        ],
+        "6": [
+          140.8,
+          40.0
+        ],
+        "7": [
+          131.0,
+          25.2
+        ],
+        "8": [
+          163.2,
+          40.0
+        ],
+        "9": [
+          229.2,
+          99.0
+        ],
+        "10": [
+          68.4,
+          0.0
+        ],
+        "11": [
+          213.0,
+          30.8
+        ],
+        "12": [
+          153.6,
+          30.4
+        ],
+        "13": [
+          128.2,
+          32.6
+        ],
+        "14": [
+          60.83,
+          19.0
+        ]
+      }
+    }
+  },
+  "otherD1Definition": "Below one mph with a nonmandatory decision, no red or amber observation and no measured front gap below eight metres.",
+  "priorLocalVersion": "0.13.171",
+  "alternate": {
+    "run": "R849",
+    "goal": {
+      "passed": false,
+      "checks": {
+        "nike": false,
+        "distance": false,
+        "time": false,
+        "model": true,
+        "onRoad": true,
+        "collisions": true,
+        "contacts": true,
+        "peopleHit": true,
+        "redCrossings": true
+      },
+      "settings": {
+        "seed": 61583,
+        "routeIndex": 2,
+        "trafficDensity": "moderate",
+        "controlHz": 5,
+        "instrumentHz": 60,
+        "policyRevision": "503b1239915d5c588e585a36c87794195c779f7994c8c42fe2826d4790541530"
+      },
+      "version": "0.13.308",
+      "origin": {
+        "camera": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+        "instruments": {
+          "wheelSpeedMps": 0,
+          "yawRateDegS": 0,
+          "lateralAccelMps2": 0,
+          "longitudinalAccelMps2": 0,
+          "pitchDeg": -0.0,
+          "rackDeg": 0,
+          "gear": "D",
+          "throttle": 0,
+          "brake": 0
+        }
+      },
+      "baselineSeconds": 3414.7833333333333,
+      "maxSeconds": 1800,
+      "minMeters": 14300,
+      "timeReductionPercent": null,
+      "policy": "checkpoint",
+      "revision": "503b1239915d5c588e585a36c87794195c779f7994c8c42fe2826d4790541530",
+      "reason": "episode time limit",
+      "final": {
+        "seconds": 2400.0,
+        "odometerM": 9966.083,
+        "remainingM": 4483.486,
+        "belowOneMphSeconds": 1157.6,
+        "modelCalls": 2919,
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0,
+        "street": "Beaverton-Tigard Freeway",
+        "atGoal": false
+      },
+      "peakMph": 40.11,
+      "offRoadSeconds": 0.0,
+      "controlTicks": 12000,
+      "segmentCount": 1,
+      "calledManeuvers": {
+        "proceed": 1863,
+        "slow_for_traffic": 304,
+        "creep": 104,
+        "approach_stop": 405,
+        "yield": 160,
+        "approach_junction": 6,
+        "approach_crosswalk": 12,
+        "change_right": 1,
+        "ease_left": 21,
+        "change_left": 8,
+        "abort_change": 7,
+        "ease_right": 23,
+        "keep_right": 5
+      },
+      "last90sMostFrequent": [
+        {
+          "authority": "guard",
+          "maneuver": "yield",
+          "constraint": null,
+          "ticks": 450
+        }
+      ],
+      "memoryPeakBytes": 6769904160,
+      "video": {
+        "width": 1600,
+        "height": 900,
+        "duration": "302.000000",
+        "nb_frames": "6040",
+        "side_data_list": [
+          {}
+        ]
+      },
+      "resultSHA256": "d081dec6c477561b92bbeb6a40c3d313ee29202423206b237ec099f0c1101a3f"
+    }
+  },
+  "recipe": {
+    "routeIndex": 2,
+    "policyRevision": "7aecb0ee5434c0c5f3887beb8556f543d8d09f8ff7dac0d37ea3d5373dc6678c",
+    "driverCommit": "1782c055c8ba7902673f6d0115302c50eeb29402",
+    "modelCommit": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+    "runtime": {
+      "distribution": "opencv-python-headless",
+      "version": "4.14.0.94",
+      "loadedVersion": "4.14.0",
+      "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c",
+      "detector": "mlx-fp32",
+      "graphSHA256": "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063",
+      "mlx": "0.32.5",
+      "onnx": "1.23.2",
+      "ort": "1.32.0",
+      "surfaceWorkers": 8,
+      "tf32": false,
+      "winograd": false
+    }
+  },
+  "comparison": {
+    "V4": {
+      "seconds": 3414.7833333333333,
+      "version": "0.13.148"
+    },
+    "R17": {
+      "seconds": 2317.233,
+      "odometerM": 14430.573,
+      "remainingM": 0,
+      "belowOneMphSeconds": 551.0,
+      "modelCalls": 5087,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Murray Boulevard",
+      "atGoal": true
+    },
+    "R848": {
+      "seconds": 591.8,
+      "odometerM": 2381.241,
+      "remainingM": 12068.855,
+      "belowOneMphSeconds": 198.2,
+      "modelCalls": 957,
+      "collisions": 1,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "W Burnside Street",
+      "atGoal": false
+    }
+  },
+  "signalsAndContactsVerified": true,
+  "withoutEdgeMotion": {
+    "run": "R851",
+    "seed": 61583,
+    "checkpoint": "7fb1731465dec1405e26cb0e0f5e51f3207a9bf47e11e6b70279884f638ff668",
+    "reason": "Training screen stopped after consecutive late splits",
+    "episodeComplete": false,
+    "seconds": 916.8,
+    "meters": 4778.379
+  }
+}

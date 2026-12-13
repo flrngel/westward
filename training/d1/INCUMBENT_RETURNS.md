@@ -518,3 +518,13 @@ R847 changed the through vote on 509017 at 120.2 s but lost 0.15 m to R824 by 13
 Track an overtake using the side cameras. Inside a junction, if the same vehicle stops gaining, check for two bright lamps and a raised horizontal lamp in the corresponding front-wide box. Reserve stopping room as the side vehicle slows even before it turns into the ego lane. Preserve the original stronger brake when present. The observation expires after half a second without confirmation. No station, seed or physical actor coordinates are available to this check.
 
 The sensor replay triggered on five exposures starting at 590.6 s and did not activate in the separate 11003 camera trip. The reconstructed branch from frame 35280 diverged before that point and did not exercise the change. Use a new run from frame zero to test the actual intervention. The evaluation trip supplied no model fitting examples.
+
+### Final origin runs on 0.13.308
+
+R850 repeated the full departure with R848 weights and the lamp check enabled. The first 2,953 commands matched R848. The next exposure at 590.6 s had identical camera and wheel inputs. The added observation changed throttle from 78.67% to zero and brake from zero to 39.12%. Both runs used the same steering angle at that instant. The earlier run collided 1.2 s later. R850 stopped and cleared the junction without contact.
+
+The first 1,800 seconds covered 11,430.297 m. All 9,000 records matched the extended drive through that deadline. The extension reached the 10 m goal radius at 2,245.967 s with zero recorded incidents. That improves the previous local finish by 71.266 s. The time check failed.
+
+R849 paired the R805 rolling controller with the learned steering preview, departure and template corrections, omitting the edge forecast. It gained 14.91 m over R17 in the independent 503011 window. The full run stalled behind traffic on the Beaverton-Tigard Freeway and ended at 9,966.083 m in 2,400 s. R851 refitted the preview without the opposing edge model on the R842 parent. The resulting steering coefficients exactly matched R848, and no opposing estimate had affected the 275-control 503011 window. Two consecutive late splits stopped its training screen at 4,778.379 m in 916.8 s. The screen provides no completion result.
+
+Retain R850 as the best measured clean arrival. No candidate met the 30-minute objective. The [recorded evidence](../../docs/results/d1-original-harness/local-nike-61583.json) includes timings for each kilometre, the model and movie digests, the original deadline and continuation receipts, and a breakdown of time below 1 mph.
