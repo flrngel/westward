@@ -22,9 +22,10 @@ def load(path, parent):
             raise ValueError("Incompatible lane curvature calibration")
         gain = f.get_tensor("gain")
     if (
-        gain.shape not in ((3,), (4,), (5,), (6,))
+        gain.shape not in ((3,), (4,), (5,), (6,), (8,))
         or not all(0 <= v <= 0.5 for v in gain)
-        or (len(gain) >= 5 and any(v > 0.35 for v in gain[-2:]))
+        or (len(gain) in (5, 6) and any(v > 0.35 for v in gain[-2:]))
+        or (len(gain) == 8 and max(sum(gain[4:6]), sum(gain[6:])) > 0.65 + 1.0e-8)
     ):
         raise ValueError("Invalid curvature gains")
     return tuple(map(float, gain))
@@ -134,7 +135,7 @@ def regularize(lane, gain, vehicle=None):
         # A spatial average can pull an aligned center toward an isolated
         # near-edge observation. Learn how much to retain on the first
         # two samples. Never change an edge or exceed the original move.
-        if len(gain) in (4, 6) and i <= 2 and away_from_motion(vehicle, lane[i][1], x, step):
+        if len(gain) in (4, 6, 8) and i <= 2 and away_from_motion(vehicle, lane[i][1], x, step):
             weight = min(1.0, max(0.0, 9.0 - vehicle["wheelSpeedMps"]))
             step *= 1.0 - weight * (1.0 - gain[3])
         if len(gain) == 6:
@@ -153,4 +154,49 @@ def regularize(lane, gain, vehicle=None):
             mid = result[i][0]
             step = mid + gain[group + 3] * (lead - mid) - x
             result[i] = [round(x + min(LIMIT, max(-LIMIT, step)), 2), *lane[i][1:]]
+    if len(gain) == 8 and vehicle:
+        for i, gyro, wheel, support in preview_points(tuple(result), vehicle):
+            x, _, left, right = lane[i][:4]
+            u, v = gain[4:6]
+            w, y = gain[6:8]
+            offset = (1 - support) * (gyro * u + wheel * v) + support * (gyro * w + wheel * y)
+            mid = result[i][0] + max(-0.12, min(0.12, offset))
+            result[i] = [
+                round(min(x + LIMIT, right - 1.25, max(x - LIMIT, left + 1.25, mid)), 2),
+                *lane[i][1:],
+            ]
     return result
+
+
+def preview_points(lane, bus):
+    """Wheel and yaw observations predict the next part of a straight tracking arc."""
+    from .trajectory_tracking import REAR_AXLE_M, STEERING_RATIO, WHEELBASE_M
+
+    v = bus["wheelSpeedMps"]
+    if not 5.5 < v < 18 or len(lane) < 6 or abs(lane[0][0]) > 0.55:
+        return
+    yaw = math.radians(bus["yawRateDegS"]) / v
+    rack = math.tan(math.radians(bus["rackDeg"] / STEERING_RATIO)) / WHEELBASE_M
+    if abs(yaw - rack) > 0.01 or max(abs(yaw), abs(rack)) * v * v > 2.2:
+        return
+    look = max(4.5, min(13.0, 4.2 + 0.52 * v))
+    for i in range(1, 5):
+        x, z, l, r = lane[i][:4]
+        if not 2.5 < z <= min(look + 3, 1.6 * v) or abs(x) > 0.7 or min(x - l, r - x) < 1.44:
+            continue
+        a = lane[i - 1]
+        b = lane[i + 1]
+        if b[1] <= a[1] or abs(b[0] - a[0]) > 0.105 * (b[1] - a[1]):
+            continue
+        if max(abs(yaw * z), abs(rack * z)) > 0.145:
+            continue
+
+        # The rear axle travels along the body heading. At the centre of
+        # gravity the initial velocity also has a lateral yaw component.
+        scale = z * (z * 0.5 + REAR_AXLE_M)
+        g = yaw * scale
+        w = rack * scale
+        if abs(g - w) > 0.25 or max(abs(g - x), abs(w - x)) > 0.65:
+            continue
+        blend = min(1.0, max(0.0, (z / v - 0.55) / 0.75))
+        yield i, g - x, w - x, blend

@@ -15,7 +15,7 @@ from drivers.local_vision import lane_curvature as lc
 from drivers.local_vision.trajectory_tracking import requested_rack
 
 
-def collect(root, seed, *, spatial=None, with_vehicle=False):
+def collect(root, seed, *, spatial=None, with_vehicle=False, include_straight=False):
     src, _ = paired_tape(root, seed, False)
     with gzip.open(src.parent / "teacher-motion.jsonl.gz") as fp:
         tape = {a["frame"]: a for a in map(json.loads, fp)}
@@ -69,7 +69,7 @@ def collect(root, seed, *, spatial=None, with_vehicle=False):
                 x, z = lane[i][:2]
                 if z <= arc[-1, 1]:
                     points.append((frame, kind, x, residual, float(np.interp(z, arc[:, 1], arc[:, 0]))))
-            if points:
+            if points or include_straight:
                 yield (points, lane, obs["vehicle"] if with_vehicle else v, arc)
 
 
