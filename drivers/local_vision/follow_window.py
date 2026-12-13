@@ -10,9 +10,19 @@ from drivers.local_vision.trajectory_planner import pedal_acceleration
 FILE = "follow-window.safetensors"
 SCHEMA = "westward-follow-window-v1"
 WIDTH = 178
+DAMPED_FILE = "damped-follow.safetensors"
+DAMPED_SCHEMA = "westward-damped-follow-v1"
 
 
 def load(path):
+    if (path / DAMPED_FILE).exists():
+        if (path / FILE).exists():
+            raise ValueError("Competing follow-window models")
+        return {
+            "damped": camera.load(
+                path / DAMPED_FILE, path / chassis.WEIGHTS, schema=DAMPED_SCHEMA, width=WIDTH
+            )
+        }
     return camera.load(path / FILE, path / chassis.WEIGHTS, schema=SCHEMA, width=WIDTH)
 
 
@@ -56,6 +66,55 @@ def demand(x, forecast):
     return t, step
 
 
+def damped(x, forecast):
+    """Keep the new pedal closer to measured acceleration on both sides of a reversal."""
+    v, g, u, acc = x[:4]
+    old = v - x[139]
+    cap = v + x[141]
+    if v >= cap or v < 1.5 or x[9] or not x[10]:
+        return
+    base = pedal_acceleration(v, old)
+    # A higher demand still has to pass the original increasing-demand
+    # check. Only soften a drop that was larger than the prediction.
+    if forecast > base:
+        q = demand(x, forecast)
+        if q and q[1] < acc + abs(base - acc) and acc > base:
+            return q
+        return
+    if (
+        base - forecast < 0.8
+        or base < 1.0
+        or acc > base - 0.5
+        or u > v + 1.5
+        or u < 0.5
+        or g < 5
+        or g > 2.7 + v * 2
+    ):
+        return
+    # The driver can trim up to 1 m/s² of new throttle. It cannot turn
+    # this signal into braking, nor request a higher target speed.
+    upper = max(0.0, base - 1.0, base + 0.65 * (forecast - base), acc)
+    if base - upper < 0.25:
+        return
+    t = v + upper / (2.4 if old >= 5 else 1.2)
+    # Stay on the same side of the pedal gain transition. Round up
+    # to preserve the lower bound on supported acceleration.
+    if old >= 5:
+        t = max(t, 5.0)
+    t = math.ceil(t * 100) / 100
+    step = pedal_acceleration(v, t)
+    if (
+        t >= old
+        or t > cap
+        or t < 1.25
+        or step > base - 0.2
+        or step < max(0.0, base - 1.0 - 1.0e-6)
+        or abs(step - acc) >= abs(base - acc)
+    ):
+        return
+    return t, step
+
+
 def recheck(model, planner, prior, packet, scene, harness, jpeg):
     plan = scene["plans"][1]
     if not chassis.permits(packet, scene) or any(
@@ -75,8 +134,9 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
         return
     image = camera.image_features(*camera.crop(jpeg), packet["vision"], packet["vehicle"], plan["path"])
     x = chassis.base_features(packet, scene, image)
-    forecast = camera.raw_score(model, x)
-    offer = demand(x, forecast)
+    smooth = isinstance(model, dict)
+    forecast = camera.raw_score(model["damped"] if smooth else model, x)
+    offer = damped(x, forecast) if smooth else demand(x, forecast)
     if offer:
         target, step = offer
         camera.sweep(
@@ -88,6 +148,6 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
             target,
             float(x[0] + 0.2 * step),
             forecast,
-            "one-second following estimate",
+            "damped following estimate" if smooth else "one-second following estimate",
             estimatedAccelerationMps2=forecast,
         )

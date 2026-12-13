@@ -424,3 +424,11 @@ The original 503011 drive had 118 D1 calls. R823 made 94 with identical controls
 ### Holding a stop decision at a visible amber
 
 On that approach D1 confirmed a single stop ten times as its distance counted down. Run `fit_through_interval.py ROOT PARENT OUT --amber` with R823 as the parent. A fresh amber sighting, the same stopping position consistent with wheel motion, no crossing or hazard, and a currently permitted approach are all required. D1 must have already chosen to stop. A change to the signal or a commitment to clear the intersection invalidates that hold. The new calibration selected a 1.2 s horizon and an 18 m minimum distance. It saved another 32 calls in the training replay and six in development without missing a recorded transition. The speed and braking envelopes still update at 5 Hz.
+
+R824 made 86 requests on the 55 s comparison, preserving the 275 controls. The full-route trial began at the bridge. The pace screen terminated it after 1,473.8 s at 9,525.24 m. All 7,369 input hashes and commands matched R811 through the cutoff, with 2,661 calls instead of 3,152. This improves scheduling efficiency only. The route is still unfinished.
+
+### Damping a reversal in pedal demand
+
+Run the follow-window fit with `--damped` on the R824 parent to bring either direction of a demand change closer to the acceleration actually measured. A smaller request may reduce new throttle by up to 1 m/s². The speed target stays on the same side of the pedal gain transition. A larger request must pass the original following checks, including the measured braking margin on every omitted and development example. Both require the same checked through path and a D1 vote.
+
+Among the selected examples the mean absolute error against the one-second target fell from 1.95 to 1.41 m/s² on omitted training traffic and 1.85 to 1.39 on development. Mean changes from measured acceleration fell by 0.71 and 0.73 m/s². For decreased throttle, report inherited shortfalls as well. Of the original commands 53 and 17 had less than the required 0.25 m extra braking margin. This fell to 47 and 16 after the changes. Every remaining shortfall improved, but some still exceeded 13 m. These are hypothetical fixed-traffic sweeps. A live paired trial must establish the actual effect. No direct model output bypasses the final hard bounds.

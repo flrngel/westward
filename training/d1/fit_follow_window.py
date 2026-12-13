@@ -90,7 +90,7 @@ def train(data, keys):
     ).fit(b[:, 5:], b[:, 3])
 
 
-def evaluate(data, keys, tree, restored=None):
+def evaluate(data, keys, tree, restored=None, *, damped=False):
     stats = []
     for k in keys:
         rows = data[k]
@@ -104,7 +104,7 @@ def evaluate(data, keys, tree, restored=None):
         for r, w in zip(rows, forecasts, strict=True):
             f, _, base, goal, safe = r[:5]
             x = r[5:]
-            option = model.demand(x, w)
+            option = model.damped(x, w) if damped else model.demand(x, w)
             if option is None:
                 continue
             target, step = option
@@ -118,17 +118,27 @@ def evaluate(data, keys, tree, restored=None):
                     float(abs(goal - step)),
                     float(safe - chassis.budget(x[0], step)),
                     float(abs(x[3] - step) - abs(x[3] - base)),
+                    float(safe - chassis.budget(x[0], base)),
                 ]
             )
     return stats
 
 
-def grade(results, minimum, sources):
+def grade(results, minimum, sources, damped=False):
     if not results:
         return {"passed": False}
-    d, old, new, margin, change = np.array([r[3:] for r in results]).T
+    d, old, new, margin, change, previous = np.array([r[3:] for r in results]).T
     seeds = len({k[:-1] for k, *_ in results})
+    # A reduced accelerator command may inherit a short reserve. Demand
+    # strict improvement in every such case and flag increases separately.
+    protected = (d > 0) | (previous >= 0.25)
+    regressions = int(((margin < 0.25) & (margin <= previous)).sum())
     return {
+        "increased": int((d > 0).sum()),
+        "reduced": int((d < 0).sum()),
+        "belowMarginBefore": int((previous < 0.25).sum()),
+        "belowMarginAfter": int((margin < 0.25).sum()),
+        "newOrWorseShortfalls": regressions,
         "count": len(d),
         "seeds": seeds,
         "baseMAE": float(old.mean()),
@@ -139,14 +149,24 @@ def grade(results, minimum, sources):
         "passed": bool(
             len(d) >= minimum
             and seeds >= sources
-            and margin.min() >= 0.25
             and new.mean() < 0.8 * old.mean()
-            and d.sum() > 0
+            and (
+                bool(
+                    (d > 0).any()
+                    and (d < 0).any()
+                    and not regressions
+                    and margin[protected].min() >= 0.25
+                    and max(change) < 0
+                    and change.mean() < -0.25
+                )
+                if damped
+                else (margin.min() >= 0.25 and d.sum() > 0)
+            )
         ),
     }
 
 
-def fit(cache, parent, out):
+def fit(cache, parent, out, damped=False):
     out.mkdir(parents=True, exist_ok=True)
     data = {}
     for native, seeds in ((False, TEACHERS), (True, NATIVE)):
@@ -164,13 +184,14 @@ def fit(cache, parent, out):
     cv = []
     for seed in sorted({k[:-1] for k in trainkeys}):
         tree = train(data, [k for k in trainkeys if k[:-1] != seed])
-        cv.extend(evaluate(data, [k for k in trainkeys if k[:-1] == seed], tree))
+        cv.extend(evaluate(data, [k for k in trainkeys if k[:-1] == seed], tree, damped=damped))
     fitted = train(data, trainkeys)
-    val = evaluate(data, dev, fitted)
-    scores = [grade(cv, 100, 4), grade(val, 24, 2)]
+    val = evaluate(data, dev, fitted, damped=damped)
+    scores = [grade(cv, 100, 4, damped), grade(val, 24, 2, damped)]
     passed = all(s["passed"] for s in scores)
     report = {
         "passed": passed,
+        "damped": damped,
         "training": trainkeys,
         "development": dev,
         "scores": scores,
@@ -185,8 +206,11 @@ def fit(cache, parent, out):
         shutil.copytree(parent, dest)
         save_file(
             parameters(fitted),
-            dest / model.FILE,
-            metadata={**model.camera.meta(dest / chassis.WEIGHTS), "schema": model.SCHEMA},
+            dest / (model.DAMPED_FILE if damped else model.FILE),
+            metadata={
+                **model.camera.meta(dest / chassis.WEIGHTS),
+                "schema": model.DAMPED_SCHEMA if damped else model.SCHEMA,
+            },
         )
         setting = interval.load(parent)
         if setting:
@@ -198,7 +222,7 @@ def fit(cache, parent, out):
             if interval.load(dest) != setting:
                 raise ValueError("Intent calibration changed")
         restored = model.load(dest)
-        evaluate(data, trainkeys + dev, fitted, restored)
+        evaluate(data, trainkeys + dev, fitted, restored["damped"] if damped else restored, damped=damped)
     (out / "report.json").write_text(json.dumps(report, indent=2))
 
 
@@ -212,7 +236,8 @@ if __name__ == "__main__":
         required=True,
         help="Validated examples folder from fit_clearance_budget.py",
     )
+    p.add_argument("--damped", action="store_true")
     args = p.parse_args()
     cache = args.out / "examples"
     build(args.root, args.clearance_examples, cache)
-    fit(cache, args.parent, args.out)
+    fit(cache, args.parent, args.out, args.damped)
