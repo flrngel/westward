@@ -20,6 +20,12 @@ def meta(parent):
 
 
 def load(path, parent):
+    from . import motion_context
+    alternate = path.with_name(motion_context.FILE)
+    if alternate.exists():
+        if path.exists():
+            raise ValueError("Select one opposing motion model")
+        return {"joint": motion_context.load(alternate, parent)}
     if not path.exists():
         return
     with safe_open(path, framework="numpy") as f:
@@ -269,6 +275,9 @@ def alternative(actor, speed, lane, hist, zone, weights):
 
 
 def verify(collision, actors, speed, lane, history, zone, weights, path, forecast):
+    if isinstance(weights, dict) and "joint" in weights:
+        from . import motion_context
+        return motion_context.verify(collision, actors, lane, history, zone, weights["joint"], path, forecast)
     # No change to any range or longitudinal rate. Keep the primary forecast for
     # the immediate approach and the full original sweeps of all other actors.
     if collision["timeS"] < 0.75:
