@@ -562,3 +562,11 @@ python training/d1/fit_range_disagreement.py train "$ROOT" "$OUT"
 node scripts/nike-commute/reconstruction-reference.mjs "$LOG" --traffic-motion | gzip > poses.gz
 python training/d1/fit_range_disagreement.py inspect "$OUT" "$LOG" poses.gz --events flags.csv
 ```
+
+### R854 · Why dropping unmatched wide detections fails
+
+Every R853 flag during braking where front-wide alone supplied the closest range lacked a wide camera track ID. There were 30 on 11003 and 27 on R850. But among all eligible braking samples of that type without a track ID, 15 of 58 on 11003 and 7 of 46 on R850 actually had a body within 20 m during the preview. Dropping unassociated detections would discard genuine obstacles.
+
+All 13 and 24 flagged retained readings respectively occurred within 0.6 s of a live range. In 10 and 16 cases respectively the last shortest range came from front-main alone. Reducing a two-second retention timeout to one second would miss every flagged retained reading. The relevant failure is in the first three updates after the source drops out.
+
+For each eligible proceed and brake sample, trace the latest nonempty vision rangeSources back to its minimum, preserving ties. A missing track ID refers to wideLead on the source exposure. The [sourceHistory results](../../docs/results/d1-original-harness/range-disagreement.json) give lag in 0.2 s control steps. The close field counts a swept distance of 20 m or less at any of six exposures over one second. Counts are observations, not independent events.

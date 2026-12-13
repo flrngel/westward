@@ -94,5 +94,131 @@
       "distinctWindows": 63,
       "minMeasuredM": 23.013
     }
+  ],
+  "sourceHistory": [
+    {
+      "seed": 11003,
+      "digest": "fec9bde19089369c84190e5bfa9228f34103e6fbfff788e6f316f977862c4cbe",
+      "retainedAll": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 33,
+        "close": 1,
+        "origin": {
+          "frontMain": 16,
+          "frontMain+frontWide": 7,
+          "frontWide": 10
+        },
+        "lag": {
+          "3": 9,
+          "1": 15,
+          "2": 9
+        },
+        "wideUntracked": 9
+      },
+      "retainedFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 13,
+        "close": 0,
+        "origin": {
+          "frontMain+frontWide": 3,
+          "frontMain": 10
+        },
+        "lag": {
+          "1": 5,
+          "2": 5,
+          "3": 3
+        },
+        "wideUntracked": 0
+      },
+      "wideAll": {
+        "untrackedWideWithIntrusion": 15,
+        "n": 74,
+        "close": 31,
+        "origin": {
+          "frontWide": 74
+        },
+        "lag": {
+          "0": 74
+        },
+        "wideUntracked": 58
+      },
+      "wideFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 30,
+        "close": 0,
+        "origin": {
+          "frontWide": 30
+        },
+        "lag": {
+          "0": 30
+        },
+        "wideUntracked": 30
+      }
+    },
+    {
+      "seed": 61583,
+      "digest": "19741826e6323f78a89bc45e51dbab3e70ae9149ad4a573410fc637c01b09112",
+      "retainedAll": {
+        "untrackedWideWithIntrusion": 1,
+        "n": 48,
+        "close": 3,
+        "origin": {
+          "frontMain": 23,
+          "frontMain+frontWide": 3,
+          "frontWide": 22
+        },
+        "lag": {
+          "2": 14,
+          "1": 17,
+          "3": 12,
+          "4": 1,
+          "5": 1,
+          "6": 1,
+          "7": 1,
+          "8": 1
+        },
+        "wideUntracked": 21
+      },
+      "retainedFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 24,
+        "close": 0,
+        "origin": {
+          "frontMain": 16,
+          "frontWide": 7,
+          "frontMain+frontWide": 1
+        },
+        "lag": {
+          "2": 9,
+          "1": 9,
+          "3": 6
+        },
+        "wideUntracked": 7
+      },
+      "wideAll": {
+        "untrackedWideWithIntrusion": 7,
+        "n": 59,
+        "close": 20,
+        "origin": {
+          "frontWide": 59
+        },
+        "lag": {
+          "0": 59
+        },
+        "wideUntracked": 46
+      },
+      "wideFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 27,
+        "close": 0,
+        "origin": {
+          "frontWide": 27
+        },
+        "lag": {
+          "0": 27
+        },
+        "wideUntracked": 27
+      }
+    }
   ]
 }
