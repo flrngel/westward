@@ -204,6 +204,8 @@ def track_control(choice, plan, packet, scene):
         acceleration = min(acceleration, -.85, (plan["arcLead"]["ceilingMps"] - speed) / .2)
     if wanted == "D" and speed > 0 and scene.get("inboundReserve"):
         acceleration = min(acceleration, -scene["inboundReserve"]["decelMps2"])
+    if wanted == "D" and speed > 0 and scene.get("passingReserve"):
+        acceleration = min(acceleration, -scene["passingReserve"]["decelMps2"])
     force = acceleration + uphill + 0.92 + 0.0024 * speed**2
     throttle = (
         min(0.95, max(0.0, force / (0.92 + 4.8 * max(0.18, 1 - abs(speed) / 54))))

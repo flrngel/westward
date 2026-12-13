@@ -776,6 +776,10 @@ class TrajectoryPlanner:
                     break
         if self.passing_limit:
             cap = min(cap, self.passing_limit[1])
+        from .pass_encroachment import reserve as passing_reserve
+        encroachment = passing_reserve(surround["tracks"], travel_lane, speed)
+        if encroachment:
+            cap = min(cap, max(0., speed - encroachment["decelMps2"]/1.2))
         closing_corner = None
         if self.cut_in and not self.lane_side and self.change_from is None:
             from .cut_in import predict
@@ -1574,6 +1578,7 @@ class TrajectoryPlanner:
             crosswalk=crossing,
             signal=light,
             stopPositionM=stop_line,
+            **({"passingReserve": encroachment} if encroachment else {}),
             **({"inboundReserve": inbound} if inbound else {}),
             **({"yieldForLeftTurn": True} if junction_first and left_first else {}),
             **({"laneEndAheadM": round(lane_end, 1)} if lane_end is not None else {}),
