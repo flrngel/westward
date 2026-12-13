@@ -30,7 +30,10 @@ def sites_for(report):
 
 
 def collect(root, report, out, url):
-    sites = sites_for(report)
+    collect_pairs(root, sites_for(report), out, url)
+
+
+def collect_pairs(root, sites, out, url):
     for g in ("test", "validation", "train"):
         for k, src in SOURCES[g].items():
             if not sites.get(k):
@@ -54,10 +57,14 @@ def collect(root, report, out, url):
 
 
 def results(report, archive):
+    return read_pairs(sites_for(report), archive)
+
+
+def read_pairs(sites, archive):
     from fit_coasting import arm_valid
 
     result = {}
-    for k, group in sites_for(report).items():
+    for k, group in sites.items():
         if k == 61583 or not any(k in part for part in SOURCES.values()):
             raise ValueError("Unknown switch traffic")
         d = archive / str(k)

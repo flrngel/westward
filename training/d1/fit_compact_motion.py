@@ -27,10 +27,23 @@ from drivers.local_vision.through_interval import identity
 from drivers.local_vision.through_interval import load as interval
 
 
-def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False, switches=None):
+def examples(
+    native, paired, cache, exact=None, dual_horizon=False, brief=False, switches=None, first_step=None
+):
     from collect_d1_switch import results
 
     pending = results(*switches) if switches else {}
+    step = {}
+    requested = set()
+    if first_step:
+        if not dual_horizon:
+            raise ValueError("First command clocks require a sustained reference")
+        from collect_d1_switch import read_pairs
+        from measure_first_step import targets
+
+        keys = targets(native, paired)
+        requested = {(k, f) for k, rows in keys.items() for f in rows}
+        step = read_pairs(keys, first_step)
     sustained = {}
     if dual_horizon:
         if exact is None:
@@ -54,6 +67,16 @@ def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False,
         h, x, z, i, j = features(hidden, s, p)
         extra = None
         point = (q["seed"], q["frame"])
+        if point in requested:
+            requested.remove(point)
+            # Never infer a one-tick result from a four-tick rollout.
+            y = None
+            if point in step:
+                actual, move, hold, y = step.pop(point)
+                if (move, hold) != (menu[i], menu[j]) or any(
+                    actual[k] != q[k] for k in ("pixels", "prior", "choice", "state", "query")
+                ):
+                    raise ValueError("Different D1 action or image at the two horizons")
         if point in pending:
             actual, move, hold, measured = pending.pop(point)
             if any(actual[k] != q[k] for k in ("pixels", "prior", "choice", "state", "query")):
@@ -85,7 +108,7 @@ def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False,
                 "timing": timing,
             }
         )
-    if pending:
+    if pending or step or requested:
         raise ValueError("Missing D1 switch on the camera tapes")
     return groups
 
@@ -243,11 +266,12 @@ def report(
     brief=False,
     prefer_latency=False,
     switches=None,
+    first_step=None,
 ):
     out.mkdir(exist_ok=True, parents=True)
     if dual_horizon and (not moving or through_only):
         raise ValueError("Dual horizon requires moving mode without through-only filtering")
-    groups = examples(native, paired, cache, exact, dual_horizon, brief, switches)
+    groups = examples(native, paired, cache, exact, dual_horizon, brief, switches, first_step)
     train = groups["train"]
     windows = WINDOWS if moving else [()]
     if dual_horizon:
@@ -286,7 +310,11 @@ def report(
         return (v["count"] - v["fullOnly"]) * (1 - times[1] / times[3]) - v["reread"]
 
     valid = [
-        q for q in trials if acceptable(q["cv"]) and (not moving or saved(q["cv"]) >= 0.08 * len(train))
+        q
+        for q in trials
+        if acceptable(q["cv"])
+        and (not first_step or not q["cv"]["unsupportedChanges"])
+        and (not moving or saved(q["cv"]) >= 0.08 * len(train))
     ]
     result = {
         "trials": trials,
@@ -295,6 +323,15 @@ def report(
         "latency": t,
         "brief": brief,
         "preferLatency": prefer_latency,
+        "firstStep": bool(first_step),
+        "conflictingClocks": {
+            k: [
+                [r["seed"], r["frame"], r["outcome"][0], r["sustained"][0]]
+                for r in rows
+                if r["outcome"] and r["sustained"] and r["outcome"][0] * r["sustained"][0] < 0
+            ]
+            for k, rows in groups.items()
+        },
         "measuredPairs": {k: sum(r["outcome"] is not None for r in rows) for k, rows in groups.items()},
     }
     if valid:
@@ -315,6 +352,8 @@ def report(
         m["threshold"] = np.array([choice["cut"], *choice["window"]])
         stats = {k: grade(scores(rows, m), choice["cut"], choice["window"]) for k, rows in groups.items()}
         ok = all(acceptable(stats[k]) for k in ("validation", "test"))
+        if first_step:
+            ok = ok and all(acceptable(v) and not v["unsupportedChanges"] for v in stats.values())
         result.update(selected=choice, scores=stats, passed=bool(ok and times[1] < times[3] * 0.85))
         if result["passed"]:
             dest = out / "checkpoint"
@@ -358,4 +397,5 @@ if __name__ == "__main__":
     p.add_argument("--brief", action="store_true")
     p.add_argument("--prefer-latency", action="store_true")
     p.add_argument("--switches", type=Path, nargs=2, metavar=("REPORT", "ARCHIVE"))
+    p.add_argument("--first-step", type=Path)
     report(**vars(p.parse_args()))
