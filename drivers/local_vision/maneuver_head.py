@@ -110,6 +110,8 @@ class ManeuverEngine(SystemOne):
         self.adapter = ManeuverAdapter(path)
         from .compact_motion import load
 
+        from . import departure
+        self.departure = departure.load(path/departure.FILE, path/WEIGHTS)
         self.compact_motion = load(path)
         if self.compact_motion is not None and self.adapter.checked_roll is not None:
             raise ValueError("Rolling approach calibration requires full D1 prompts")
@@ -176,6 +178,13 @@ class ManeuverEngine(SystemOne):
                 (slot,) = slots
                 result = self.adapter.predict(names, np.array(hidden[slot]), self.driving_state, probabilities[i], geometry=self.pass_geometry)
                 probabilities[i] = np.asarray(result).tolist()
+        if self.departure is not None:
+            from .departure import adjust
+            for i, (question, _) in enumerate(group):
+                if isinstance(question, Choice) and not question.multiple and "creep" in question.criteria:
+                    names = tuple(question.criteria)
+                    p = adjust(names, self.driving_state, probabilities[i], self.departure)
+                    probabilities[i] = np.asarray(p).tolist()
         return probabilities
 
 
