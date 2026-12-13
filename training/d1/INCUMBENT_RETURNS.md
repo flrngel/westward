@@ -360,3 +360,15 @@ R809 gained 14.91 m on the 55 s development drive relative to the original D1. T
 Independent traffic tapes yielded 595 training and 956 development observations of faster vehicles to the side. Only two training observations went from at least 1.5 m of lateral clearance to less than 1.3 m within 1.6 s while longitudinally close. There was insufficient support for a classifier. R811 keeps the R809 weights and adds a conservative pedal limit. Require simultaneous side and windshield sightings, a fitted silhouette turning in and measured transverse motion toward the corridor. Limit longitudinal demand while time to lateral encroachment is within the stopping horizon. D1 selects the maneuver.
 
 The reserve was inactive on all 16 independent tapes. In a separate 25-second diagnostic starting at frame 93300 the original ran into the vehicle at frame 93828. The revised driver braked at 93780 and 93792, waited and resumed to 35.85 mph. The branch warms tracks again and is only a regression check. It cannot establish independent sensitivity or count as a trip.
+
+### Braking distance after a proposed control interval
+
+Run `fit_clearance_budget.py ROOT PARENT OUT` with the R811 parent (R809 weights). The estimator rates four possible changes to the longitudinal target on an existing, allowed through path. It sees the windshield and narrow camera strips, the reconstructed nearest bodies relative to that path, onboard motion and the distance that would be needed to stop after the proposed command. It has no access to the simulation clock, traffic seed, absolute station or physical labels during use.
+
+For supervision, measure clearance to the nearest body along the same lane now and at four future offsets out to one second. Give the boundary credit for moving away only up to the lowest rate consistent with all four checks and never faster than the current ego speed. These are offline estimates of braking room. Other vehicles can change motion when the driver changes its command.
+
+The threshold of 0.99 was the first tested value with at least 0.25 m of extra clearance on all selected omitted-traffic examples. It covered 98 of 1,452 eligible training exposures across five seeds. Twelve of 337 development exposures qualified across four seeds. Minimum offline margins were 1.71 m and 2.14 m. These counts precede the live sweep and checks for competing adjustments. They are not estimates of time saved.
+
+Even when the posterior supports a change, require room at the original range for a stationary object after the next exposure and an additional quarter second using 6.4 m/s² braking. Retain the independent confirmed-leader limit, required stops, full trajectory check, original curve speed cap and D1 maneuver authority. The next observation recalculates the proposal.
+
+For the paired development check, `grade_camera_pair.py --start-m 6925` requires both clips to start at 6,925 m. The default is still a bridge departure. The full journey gate remains frame zero only.

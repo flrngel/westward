@@ -290,7 +290,8 @@ class SensorPolicy:
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
             from . import short_approach, pedal_preview, parallel_clearance, meeting_history, queue_preview
-            from . import cut_in
+            from . import clearance_budget, cut_in
+            self.clearance_model = clearance_budget.load(Path(checkpoint))
             self.planner.cut_in = cut_in.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import moving_reserve, yield_profile, rate_recovery
             self.rate_recovery = rate_recovery.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
@@ -364,10 +365,11 @@ class SensorPolicy:
         arc_lead_model = getattr(self, "arc_lead", None)
         preview = getattr(self, "pedal_preview", None)
         rate_model = getattr(self, "rate_recovery", None)
+        clearance = getattr(self, "clearance_model", None)
         moving_model = getattr(self, "moving_reserve", None)
         visual_model = getattr(self, "visual_reserve", None)
         rolling_preview = getattr(self, "queue_preview", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview,visual_model,moving_model,rate_model)) else None
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview,visual_model,moving_model,rate_model,clearance)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -583,6 +585,10 @@ class SensorPolicy:
                 and not self.planner.lane_side and "paceEvidence" not in scene["plans"][1]):
             from .rate_recovery import recheck
             recheck(rate_model, self.planner, prior, packet, scene, self.harness)
+        if (clearance is not None and not self.queue_hold and self.planner.change_from is None
+                and not self.planner.lane_side):
+            from .clearance_budget import recheck
+            recheck(clearance, self.planner, prior, packet, scene, self.harness, jpeg)
         if (moving_model is not None and not self.queue_hold and self.planner.change_from is None
                 and not self.planner.lane_side and "paceEvidence" not in scene["plans"][1]):
             from .moving_reserve import recheck

@@ -15,13 +15,13 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT)
 
 
-def recording(path, ref, checkpoint):
+def recording(path, ref, checkpoint, start=0):
     run = json.loads(path.with_suffix(".result.json").read_text())
     if (
         run["reason"] != "Evaluation window complete"
         or run["seed"] == 61583
         or run["startFrame"]
-        or run["routeStartM"]
+        or run["routeStartM"] != start
         or run["branchedFrom"]
         or run["paused"]
         or run["initialAlternative"]
@@ -33,7 +33,7 @@ def recording(path, ref, checkpoint):
         or run["decisionInputSchema"] != "road"
         or not run["modelCalls"]
     ):
-        raise ValueError(f"Expected a real independent development departure at {path}")
+        raise ValueError(f"Expected a real independent development drive at {path}")
     revision = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip().decode()
     if json.loads(git("show", revision + ":package.json"))["version"] != run["simulatorVersion"]:
         raise ValueError("Recorder and supplied code version differ")
@@ -52,11 +52,11 @@ def recording(path, ref, checkpoint):
     return run, revision
 
 
-def check(parent, candidate, minimum_gain):
+def check(parent, candidate, minimum_gain, start=0):
     movies = [Path(item[0]) for item in (parent, candidate)]
     runs, refs = zip(
         *(
-            recording(path, ref, Path(ck))
+            recording(path, ref, Path(ck), start)
             for path, (_, ref, ck) in zip(movies, (parent, candidate), strict=True)
         ),
         strict=True,
@@ -114,6 +114,7 @@ def check(parent, candidate, minimum_gain):
     gain = runs[0]["final"]["remainingM"] - runs[1]["final"]["remainingM"]
     return {
         "seed": runs[0]["seed"],
+        "routeStartM": start,
         "refs": refs,
         "first": first,
         "gainM": gain,
@@ -132,8 +133,9 @@ if __name__ == "__main__":
     for key in ("parent", "candidate"):
         p.add_argument("--" + key, nargs=3, metavar=("MOVIE", "REV", "CHECKPOINT"), required=True)
     p.add_argument("--min-gain", type=float, required=True)
+    p.add_argument("--start-m", type=int, default=0, help="Require both clips to start at this route distance")
     p.add_argument("out", type=Path)
     args = p.parse_args()
-    result = check(args.parent, args.candidate, args.min_gain)
+    result = check(args.parent, args.candidate, args.min_gain, args.start_m)
     args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     print({k: v for k, v in result.items() if k != "reports"})
