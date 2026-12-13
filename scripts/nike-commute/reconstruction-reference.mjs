@@ -13,7 +13,8 @@ import {referenceGeometry,contactOutcomes} from './operator-reference.js';
 
 const [log,...requested]=process.argv.slice(2);
 if(!log || !requested.length)throw Error('Pass the continuous Nike model JSONL and observation frame numbers');
-const dense=requested.length===1&&requested[0]==='--traffic-targets';
+const motion=requested.length===1&&requested[0]==='--traffic-motion';
+const dense=motion||(requested.length===1&&requested[0]==='--traffic-targets');
 const frames=new Set(dense?[]:requested.map(Number));
 const dataFile=name=>JSON.parse(gunzipSync(fs.readFileSync(new URL('../../public/data/'+name+'.json.gz',import.meta.url))));
 const data=dataFile('portland'),net=new Network(data);
@@ -32,6 +33,8 @@ for await(const line of readline.createInterface({input:fs.createReadStream(log)
   if(row.observationFrame!==sim.frame)throw Error('Noncontinuous input at '+sim.frame);
   if(dense)pending=referenceGeometry(sim,{trafficOnly:true});
   else if(frames.has(sim.frame))pending=referenceGeometry(sim);
+  // Let the offline audit compare future traffic in the original camera frame.
+  if(motion)pending.observerPose={x:sim.ego.x,z:sim.ego.z,yawRad:sim.ego.yaw};
   const incidentStart=sim.safety.current.events.length;
   sim.command(row.command);
   while(sim.frame<row.operator.frame)sim.step(1/60);

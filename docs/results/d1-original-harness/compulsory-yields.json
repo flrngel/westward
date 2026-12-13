@@ -1,0 +1,422 @@
+{
+  "runs": [
+    {
+      "version": "0.13.308",
+      "seed": 61583,
+      "sourceSHA256": "19741826e6323f78a89bc45e51dbab3e70ae9149ad4a573410fc637c01b09112",
+      "anchors": 1124,
+      "ticks": 11230,
+      "laneFallbacks": 257,
+      "belowOneMphSeconds": {
+        "choiceAvailable": 67.2,
+        "mandatoryYield": 457.8
+      },
+      "waitSeconds": {
+        "allMandatory": {
+          "clearForOneSecond": 244.6,
+          "entersWithinOneSecond": 2.2,
+          "nearMovingVehicle": 17.8,
+          "nearStationaryVehicle": 148.4,
+          "otherRoadUser": 3.2,
+          "unmeasured": 41.6
+        },
+        "approach mapped stop line until signal is verified": {
+          "clearForOneSecond": 26.8
+        },
+        "choice available": {
+          "clearForOneSecond": 26.4,
+          "entersWithinOneSecond": 1.4,
+          "nearMovingVehicle": 3.4,
+          "nearStationaryVehicle": 32.4,
+          "otherRoadUser": 0.6,
+          "unmeasured": 3.0
+        },
+        "front corner occupied": {
+          "clearForOneSecond": 2.2,
+          "entersWithinOneSecond": 0.2,
+          "nearMovingVehicle": 0.4,
+          "nearStationaryVehicle": 0.8,
+          "otherRoadUser": 0.2
+        },
+        "mandatoryWithRedOrAmberEstimate": {
+          "clearForOneSecond": 166.8,
+          "entersWithinOneSecond": 1.0,
+          "nearMovingVehicle": 3.2,
+          "nearStationaryVehicle": 61.4,
+          "otherRoadUser": 0.2
+        },
+        "occupied junction": {
+          "unmeasured": 2.0
+        },
+        "path occupied": {
+          "clearForOneSecond": 47.8,
+          "entersWithinOneSecond": 1.0,
+          "nearMovingVehicle": 6.8,
+          "nearStationaryVehicle": 15.6,
+          "otherRoadUser": 2.6,
+          "unmeasured": 13.6
+        },
+        "standing queue": {
+          "clearForOneSecond": 18.6,
+          "nearMovingVehicle": 7.6,
+          "nearStationaryVehicle": 126.2,
+          "unmeasured": 1.0
+        },
+        "stop at amber signal": {
+          "clearForOneSecond": 0.8
+        },
+        "stop at red signal": {
+          "clearForOneSecond": 123.6,
+          "entersWithinOneSecond": 0.2,
+          "nearMovingVehicle": 2.2,
+          "nearStationaryVehicle": 5.2,
+          "otherRoadUser": 0.2
+        },
+        "turn toward recently occupied corner": {
+          "clearForOneSecond": 9.6,
+          "nearMovingVehicle": 0.6,
+          "otherRoadUser": 0.2,
+          "unmeasured": 1.2
+        },
+        "wait for opposing traffic before turning left": {
+          "unmeasured": 18.4
+        },
+        "waiting for front corner clearance": {
+          "clearForOneSecond": 0.2
+        },
+        "yield to bus blocking front left": {
+          "clearForOneSecond": 13.4
+        },
+        "yield to car blocking front left": {
+          "clearForOneSecond": 1.4,
+          "entersWithinOneSecond": 0.8,
+          "nearStationaryVehicle": 0.6,
+          "unmeasured": 5.2
+        },
+        "yield to car blocking front right": {
+          "nearMovingVehicle": 0.2,
+          "unmeasured": 0.2
+        },
+        "yield to truck blocking front left": {
+          "clearForOneSecond": 0.2
+        }
+      },
+      "timeBudget": {
+        "choiceAvailable": {
+          "seconds": 67.2,
+          "meters": 6.376,
+          "breakdownSeconds": {
+            "approach_junction": 1.2,
+            "approach_stop": 7.0,
+            "creep": 2.2,
+            "ease_left": 3.0,
+            "ease_right": 1.0,
+            "proceed": 5.4,
+            "slow_for_traffic": 0.8,
+            "yield": 46.6
+          },
+          "relativeToNavPaceSeconds": 66.539
+        },
+        "mandatoryYield": {
+          "seconds": 457.8,
+          "meters": 9.718,
+          "breakdownSeconds": {
+            "clearForOneSecond": 77.8,
+            "entersWithinOneSecond": 1.2,
+            "nearMovingVehicle": 14.6,
+            "nearStationaryVehicle": 87.0,
+            "otherRoadUser": 3.0,
+            "redOrAmber": 232.6,
+            "unmeasured": 41.6
+          },
+          "relativeToNavPaceSeconds": 456.888
+        },
+        "rolling8to20m": {
+          "seconds": 220.6,
+          "meters": 1176.993,
+          "breakdownSeconds": {
+            "change_right": 0.2,
+            "creep": 9.8,
+            "ease_left": 1.0,
+            "ease_right": 0.2,
+            "proceed": 192.2,
+            "slow_for_traffic": 11.8,
+            "yield": 5.4
+          },
+          "relativeToNavPaceSeconds": 118.784
+        },
+        "rollingBeyond20m": {
+          "seconds": 1055.167,
+          "meters": 10919.751,
+          "breakdownSeconds": {
+            "abort_change": 0.2,
+            "creep": 11.6,
+            "ease_left": 4.4,
+            "ease_right": 15.2,
+            "keep_right": 0.8,
+            "proceedTargetAboveSpeed": 398.2,
+            "proceedTargetBelowSpeed": 108.367,
+            "proceedTargetBelowSpeedShortGap": 43.0,
+            "proceedTargetNearSpeed": 360.0,
+            "slow_for_traffic": 90.6,
+            "yield": 22.8
+          },
+          "relativeToNavPaceSeconds": 254.837
+        },
+        "rollingSignalOrStop": {
+          "seconds": 228.8,
+          "meters": 1130.742,
+          "breakdownSeconds": {
+            "approach_crosswalk": 1.2,
+            "approach_junction": 4.8,
+            "approach_stop": 160.4,
+            "creep": 3.8,
+            "ease_left": 4.4,
+            "ease_right": 0.6,
+            "proceed": 29.4,
+            "slow_for_traffic": 5.6,
+            "yield": 18.6
+          },
+          "relativeToNavPaceSeconds": 121.561
+        },
+        "rollingUnmeasured": {
+          "seconds": 4.4,
+          "meters": 17.258,
+          "breakdownSeconds": {
+            "ease_right": 0.2,
+            "proceed": 3.4,
+            "slow_for_traffic": 0.4,
+            "yield": 0.4
+          },
+          "relativeToNavPaceSeconds": 0.618
+        },
+        "rollingWithin8m": {
+          "seconds": 73.6,
+          "meters": 197.279,
+          "breakdownSeconds": {
+            "creep": 2.2,
+            "ease_left": 1.6,
+            "ease_right": 0.4,
+            "proceed": 63.2,
+            "slow_for_traffic": 3.0,
+            "yield": 3.2
+          },
+          "relativeToNavPaceSeconds": 57.225
+        },
+        "rollingYieldOnly": {
+          "seconds": 138.4,
+          "meters": 970.231,
+          "breakdownSeconds": {
+            "yield": 138.4
+          },
+          "relativeToNavPaceSeconds": 63.823
+        }
+      }
+    },
+    {
+      "version": "0.13.184",
+      "seed": 11003,
+      "sourceSHA256": "fec9bde19089369c84190e5bfa9228f34103e6fbfff788e6f316f977862c4cbe",
+      "anchors": 1093,
+      "ticks": 10914,
+      "laneFallbacks": 148,
+      "belowOneMphSeconds": {
+        "choiceAvailable": 26.8,
+        "mandatoryYield": 360.2
+      },
+      "waitSeconds": {
+        "allMandatory": {
+          "clearForOneSecond": 121.6,
+          "entersWithinOneSecond": 2.6,
+          "nearMovingVehicle": 25.8,
+          "nearStationaryVehicle": 187.6,
+          "otherRoadUser": 2.4,
+          "unmeasured": 20.2
+        },
+        "choice available": {
+          "clearForOneSecond": 16.4,
+          "entersWithinOneSecond": 0.2,
+          "nearMovingVehicle": 3.4,
+          "nearStationaryVehicle": 5.2,
+          "otherRoadUser": 1.0,
+          "unmeasured": 0.6
+        },
+        "front corner occupied": {
+          "clearForOneSecond": 6.2,
+          "nearMovingVehicle": 1.2,
+          "nearStationaryVehicle": 0.6,
+          "otherRoadUser": 0.2
+        },
+        "insufficient side clearance for steering": {
+          "clearForOneSecond": 1.6
+        },
+        "mandatoryWithRedOrAmberEstimate": {
+          "clearForOneSecond": 82.6,
+          "entersWithinOneSecond": 2.2,
+          "nearMovingVehicle": 4.0,
+          "nearStationaryVehicle": 97.2
+        },
+        "path occupied": {
+          "clearForOneSecond": 20.4,
+          "entersWithinOneSecond": 0.4,
+          "nearMovingVehicle": 4.6,
+          "nearStationaryVehicle": 14.2,
+          "otherRoadUser": 0.6,
+          "unmeasured": 9.8
+        },
+        "standing queue": {
+          "clearForOneSecond": 7.2,
+          "nearMovingVehicle": 15.4,
+          "nearStationaryVehicle": 169.8,
+          "otherRoadUser": 0.4
+        },
+        "stop at amber signal": {
+          "clearForOneSecond": 0.4
+        },
+        "stop at red signal": {
+          "clearForOneSecond": 75.2,
+          "entersWithinOneSecond": 2.0,
+          "nearMovingVehicle": 3.2
+        },
+        "turn toward recently occupied corner": {
+          "clearForOneSecond": 8.4,
+          "otherRoadUser": 0.8
+        },
+        "wait for opposing traffic before turning left": {
+          "unmeasured": 9.2
+        },
+        "yield to bicycle blocking front right": {
+          "nearStationaryVehicle": 0.2,
+          "otherRoadUser": 0.4
+        },
+        "yield to bus blocking front left": {
+          "nearStationaryVehicle": 0.6
+        },
+        "yield to car blocking front left": {
+          "clearForOneSecond": 0.8,
+          "nearStationaryVehicle": 1.4,
+          "unmeasured": 1.2
+        },
+        "yield to car blocking front right": {
+          "clearForOneSecond": 1.4,
+          "entersWithinOneSecond": 0.2,
+          "nearMovingVehicle": 0.8
+        },
+        "yield to truck blocking front right": {
+          "nearMovingVehicle": 0.6,
+          "nearStationaryVehicle": 0.8
+        }
+      },
+      "timeBudget": {
+        "choiceAvailable": {
+          "seconds": 26.8,
+          "meters": 3.881,
+          "breakdownSeconds": {
+            "approach_junction": 0.6,
+            "approach_stop": 7.6,
+            "clear_rear": 0.2,
+            "creep": 2.4,
+            "ease_left": 1.6,
+            "ease_right": 0.4,
+            "proceed": 3.8,
+            "slow_for_traffic": 0.2,
+            "yield": 10.0
+          },
+          "relativeToNavPaceSeconds": 26.411
+        },
+        "mandatoryYield": {
+          "seconds": 360.2,
+          "meters": 9.099,
+          "breakdownSeconds": {
+            "clearForOneSecond": 39.0,
+            "entersWithinOneSecond": 0.4,
+            "nearMovingVehicle": 21.8,
+            "nearStationaryVehicle": 90.4,
+            "otherRoadUser": 2.4,
+            "redOrAmber": 186.0,
+            "unmeasured": 20.2
+          },
+          "relativeToNavPaceSeconds": 359.317
+        },
+        "rolling8to20m": {
+          "seconds": 315.75,
+          "meters": 1653.733,
+          "breakdownSeconds": {
+            "creep": 13.0,
+            "ease_left": 2.0,
+            "ease_right": 2.6,
+            "keep_right": 0.2,
+            "proceed": 272.75,
+            "slow_for_traffic": 17.4,
+            "yield": 7.8
+          },
+          "relativeToNavPaceSeconds": 162.658
+        },
+        "rollingBeyond20m": {
+          "seconds": 952.6,
+          "meters": 10291.082,
+          "breakdownSeconds": {
+            "creep": 17.4,
+            "ease_left": 5.0,
+            "ease_right": 8.0,
+            "keep_right": 0.8,
+            "proceedTargetAboveSpeed": 309.4,
+            "proceedTargetBelowSpeed": 103.4,
+            "proceedTargetBelowSpeedShortGap": 40.6,
+            "proceedTargetNearSpeed": 356.6,
+            "slow_for_traffic": 85.2,
+            "yield": 26.2
+          },
+          "relativeToNavPaceSeconds": 205.438
+        },
+        "rollingSignalOrStop": {
+          "seconds": 204.2,
+          "meters": 920.636,
+          "breakdownSeconds": {
+            "approach_crosswalk": 1.4,
+            "approach_junction": 3.8,
+            "approach_stop": 158.8,
+            "creep": 6.8,
+            "ease_left": 1.6,
+            "ease_right": 1.0,
+            "proceed": 16.6,
+            "slow_for_traffic": 2.4,
+            "yield": 11.8
+          },
+          "relativeToNavPaceSeconds": 120.889
+        },
+        "rollingUnmeasured": {
+          "seconds": 6.2,
+          "meters": 17.059,
+          "breakdownSeconds": {
+            "ease_left": 0.2,
+            "proceed": 6.0
+          },
+          "relativeToNavPaceSeconds": 2.485
+        },
+        "rollingWithin8m": {
+          "seconds": 170.4,
+          "meters": 453.53,
+          "breakdownSeconds": {
+            "clear_rear": 0.4,
+            "creep": 3.0,
+            "ease_left": 2.2,
+            "ease_right": 0.2,
+            "proceed": 159.2,
+            "slow_for_traffic": 3.2,
+            "yield": 2.2
+          },
+          "relativeToNavPaceSeconds": 134.762
+        },
+        "rollingYieldOnly": {
+          "seconds": 146.6,
+          "meters": 1079.157,
+          "breakdownSeconds": {
+            "yield": 146.6
+          },
+          "relativeToNavPaceSeconds": 64.469
+        }
+      }
+    }
+  ]
+}
