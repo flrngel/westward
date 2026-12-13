@@ -21,14 +21,14 @@ def sweep(path):
     u=np.diff(p,axis=0)/lens[:,None];n=np.column_stack((u[:,1],-u[:,0]))
     return p[:-1],u,n,lens,np.r_[0.,np.cumsum(lens[:-1])]
 
-def clearance(curve,actors,obs):
+def clearance(curve,actors,obs,*,limit=30.):
     p,u,n,lengths,starts=curve
     cars=[];ids=[]
     for k,t in actors.items():
         x,z,y,w,l=transform(t,obs)
-        if z+l*.5+2.33<0 or z-l*.5>42 or abs(x)>15:continue
+        if z+l*.5+2.33<0 or z-l*.5>limit+12 or abs(x)>max(15.,limit-15.):continue
         cars.append([x,z,y,w,l]);ids.append(k)
-    if not cars:return 30.,None
+    if not cars:return limit,None
     x,z,y,w,l=np.asarray(cars).T
     a=np.stack([np.sin(y),np.cos(y)],axis=1)[:,None,:]
     b=np.stack([np.cos(y),-np.sin(y)],axis=1)[:,None,:]
@@ -44,7 +44,7 @@ def clearance(curve,actors,obs):
         hi=np.minimum(hi,np.where(flat,np.inf,v+ext))
     hits=np.where(lo<=hi,lo+starts,np.inf)
     idx=np.argmin(hits);d=hits.flat[idx]
-    return (float(d),ids[idx//len(p)]) if d<30 else (30.,None)
+    return (float(d),ids[idx//len(p)]) if d<limit else (limit,None)
 
 def load_truth(path):
     with gzip.open(path,'rt')as f:
