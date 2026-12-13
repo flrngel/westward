@@ -1306,6 +1306,7 @@ class TrajectoryPlanner:
                     if scale_estimate:
                         collision = None
                 if (collision and self.meeting_model and name == "proceed" and not reason
+                        and not (crossing and isinstance(self.meeting_model, dict) and "edge" in self.meeting_model)
                         and speed >= 2 and target >= 1.25 and (gap is None or gap >= max(6, speed))
                         and not (shifting_lane or self.lane_side or path_stop is not None or queue_hold
                                  or turning or hazard or occluded_sides or self.tight_flank or inbound)):

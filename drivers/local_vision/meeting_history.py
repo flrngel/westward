@@ -20,7 +20,12 @@ def meta(parent):
 
 
 def load(path, parent):
-    from . import motion_context
+    from . import edge_motion, motion_context
+    edge = path.with_name(edge_motion.FILE)
+    if edge.exists():
+        if path.exists() or path.with_name(motion_context.FILE).exists():
+            raise ValueError("Select one opposing motion model")
+        return {"edge": edge_motion.load(edge, parent)}
     alternate = path.with_name(motion_context.FILE)
     if alternate.exists():
         if path.exists():
@@ -275,6 +280,9 @@ def alternative(actor, speed, lane, hist, zone, weights):
 
 
 def verify(collision, actors, speed, lane, history, zone, weights, path, forecast):
+    if isinstance(weights, dict) and "edge" in weights:
+        from . import edge_motion
+        return edge_motion.verify(collision, actors, lane, history, zone, weights["edge"], path, forecast)
     if isinstance(weights, dict) and "joint" in weights:
         from . import motion_context
         return motion_context.verify(collision, actors, lane, history, zone, weights["joint"], path, forecast)
