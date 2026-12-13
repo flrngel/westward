@@ -267,6 +267,7 @@ def report(
     prefer_latency=False,
     switches=None,
     first_step=None,
+    protect_creep=False,
 ):
     out.mkdir(exist_ok=True, parents=True)
     if dual_horizon and (not moving or through_only):
@@ -309,11 +310,20 @@ def report(
     def saved(v):
         return (v["count"] - v["fullOnly"]) * (1 - times[1] / times[3]) - v["reread"]
 
+    def retains_roll(scores):
+        # The fitted residual adjusts a forward option against yield. A third
+        # choice can win on the shorter prompt without a change to its odds.
+        # Require an observed clock gain before accepting a new crawl.
+        return all(new != "creep" or (dt is not None and dt > 0) for _, _, _, new, dt in scores["changes"])
+
+    if protect_creep and not first_step:
+        raise ValueError("Expected measured first-command clocks for crawl calibration")
     valid = [
         q
         for q in trials
         if acceptable(q["cv"])
         and (not first_step or not q["cv"]["unsupportedChanges"])
+        and (not protect_creep or retains_roll(q["cv"]))
         and (not moving or saved(q["cv"]) >= 0.08 * len(train))
     ]
     result = {
@@ -324,6 +334,7 @@ def report(
         "brief": brief,
         "preferLatency": prefer_latency,
         "firstStep": bool(first_step),
+        "protectCreep": protect_creep,
         "conflictingClocks": {
             k: [
                 [r["seed"], r["frame"], r["outcome"][0], r["sustained"][0]]
@@ -354,6 +365,8 @@ def report(
         ok = all(acceptable(stats[k]) for k in ("validation", "test"))
         if first_step:
             ok = ok and all(acceptable(v) and not v["unsupportedChanges"] for v in stats.values())
+        if protect_creep:
+            ok = ok and all(retains_roll(v) for v in stats.values())
         result.update(selected=choice, scores=stats, passed=bool(ok and times[1] < times[3] * 0.85))
         if result["passed"]:
             dest = out / "checkpoint"
@@ -398,4 +411,5 @@ if __name__ == "__main__":
     p.add_argument("--prefer-latency", action="store_true")
     p.add_argument("--switches", type=Path, nargs=2, metavar=("REPORT", "ARCHIVE"))
     p.add_argument("--first-step", type=Path)
+    p.add_argument("--protect-creep", action="store_true")
     report(**vars(p.parse_args()))
