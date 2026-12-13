@@ -180,7 +180,7 @@ class ManeuverEngine(SystemOne):
                 probabilities[i] = np.asarray(result).tolist()
         if self.departure is not None:
             from .departure import adjust
-            for i, (question, _) in enumerate(group):
+            for i, question in enumerate(group):
                 if isinstance(question, Choice) and not question.multiple and "creep" in question.criteria:
                     names = tuple(question.criteria)
                     p = adjust(names, self.driving_state, probabilities[i], self.departure)
