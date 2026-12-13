@@ -27,7 +27,10 @@ from drivers.local_vision.through_interval import identity
 from drivers.local_vision.through_interval import load as interval
 
 
-def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False):
+def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False, switches=None):
+    from collect_d1_switch import results
+
+    pending = results(*switches) if switches else {}
     sustained = {}
     if dual_horizon:
         if exact is None:
@@ -49,6 +52,16 @@ def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False)
         ):
             raise ValueError("Invalid D1 probability")
         h, x, z, i, j = features(hidden, s, p)
+        extra = None
+        point = (q["seed"], q["frame"])
+        if point in pending:
+            actual, move, hold, measured = pending.pop(point)
+            if any(actual[k] != q[k] for k in ("pixels", "prior", "choice", "state", "query")):
+                raise ValueError("A switch must start with the exact D1 frame")
+            if (move, hold) == (menu[i], menu[j]) and not y:
+                y = measured
+            else:
+                extra = (menu.index(move), menu.index(hold), measured)
         target = np.array([q["prior"][k] for k in menu])
         # Relative probabilities come from the previously trained full-road head.
         old = target[i] / max(1.0e-8, target[i] + target[j])
@@ -67,10 +80,13 @@ def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False)
                 "target": old,
                 "old": int(np.argmax(target)),
                 "outcome": y,
+                "extra": extra,
                 "sustained": sustained.get((q["seed"], q["frame"])) if dual_horizon else None,
                 "timing": timing,
             }
         )
+    if pending:
+        raise ValueError("Missing D1 switch on the camera tapes")
     return groups
 
 
@@ -174,14 +190,15 @@ def grade_clock(records, cut, window):
         if new == old:
             continue
         delta = None
-        if r["outcome"] and new in (r["i"], r["j"]):
-            unsafe += int(not r["outcome"][1][int(new == r["i"])])
-        if r["outcome"] and {new, old} == {r["i"], r["j"]}:
-            dt, valid = r["outcome"]
-            delta = dt if new == r["i"] else -dt
-            if not all(valid):
-                # A proof rejection is a safety label, not a measured arrival.
-                delta = 0.0
+        i, j, outcome = r["i"], r["j"], r["outcome"]
+        extra = r.get("extra")
+        if extra and {new, old} == set(extra[:2]):
+            i, j, outcome = extra
+        if outcome and new in (i, j):
+            unsafe += int(not outcome[1][int(new == i)])
+        if outcome and {new, old} == {i, j}:
+            dt, valid = outcome
+            delta = (dt if new == i else -dt) if all(valid) else 0.0
             gain += delta
             loss = max(loss, -delta)
         else:
@@ -214,12 +231,23 @@ def acceptable(q):
 
 
 def report(
-    cache, native, paired, parent, out, moving=False, exact=None, through_only=False, dual_horizon=False, brief=False
+    cache,
+    native,
+    paired,
+    parent,
+    out,
+    moving=False,
+    exact=None,
+    through_only=False,
+    dual_horizon=False,
+    brief=False,
+    prefer_latency=False,
+    switches=None,
 ):
     out.mkdir(exist_ok=True, parents=True)
     if dual_horizon and (not moving or through_only):
         raise ValueError("Dual horizon requires moving mode without through-only filtering")
-    groups = examples(native, paired, cache, exact, dual_horizon, brief)
+    groups = examples(native, paired, cache, exact, dual_horizon, brief, switches)
     train = groups["train"]
     windows = WINDOWS if moving else [()]
     if dual_horizon:
@@ -266,13 +294,23 @@ def report(
         "passed": False,
         "latency": t,
         "brief": brief,
+        "preferLatency": prefer_latency,
         "measuredPairs": {k: sum(r["outcome"] is not None for r in rows) for k, rows in groups.items()},
     }
     if valid:
-        choice = max(
-            valid,
-            key=lambda q: (q["cv"]["pairedSeconds"] - q["cv"]["unsupportedChanges"], saved(q["cv"])),
-        )
+        if prefer_latency:
+            # Ignore clock differences below the 5% band. Use measured prompt
+            # timing and count retries on omitted traffic only.
+            best = max(q["cv"]["pairedSeconds"] for q in valid)
+            choice = max(
+                (q for q in valid if q["cv"]["pairedSeconds"] >= best * 0.95),
+                key=lambda q: (saved(q["cv"]), -q["cv"]["unsupportedChanges"]),
+            )
+        else:
+            choice = max(
+                valid,
+                key=lambda q: (q["cv"]["pairedSeconds"] - q["cv"]["unsupportedChanges"], saved(q["cv"])),
+            )
         m = fit(train, choice["reg"], choice["mix"])
         m["threshold"] = np.array([choice["cut"], *choice["window"]])
         stats = {k: grade(scores(rows, m), choice["cut"], choice["window"]) for k, rows in groups.items()}
@@ -318,4 +356,6 @@ if __name__ == "__main__":
     p.add_argument("--through-only", action="store_true")
     p.add_argument("--dual-horizon", action="store_true")
     p.add_argument("--brief", action="store_true")
+    p.add_argument("--prefer-latency", action="store_true")
+    p.add_argument("--switches", type=Path, nargs=2, metavar=("REPORT", "ARCHIVE"))
     report(**vars(p.parse_args()))

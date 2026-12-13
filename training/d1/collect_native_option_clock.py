@@ -56,7 +56,7 @@ def run(source,out,url,*,selector=select,terminal_ticks=16,exact=False,compare_c
                             if exact:
                                 from drivers.local_vision.direct_policy import track_control
                                 sel=r["decisionInterval"]["maneuver"]
-                                alternative="creep" if compare_creep and sel=="creep" else "yield"
+                                alternative=compare_creep[fr] if isinstance(compare_creep,dict) else "creep" if compare_creep and sel=="creep" else "yield"
                                 q=next(q for q in s["plans"] if q["name"]==alternative and q["allowed"])
                                 job["commands"]={"move":track_control(n,p,r["observation"],s),
                                                  "hold":track_control(alternative,q,r["observation"],s)}
