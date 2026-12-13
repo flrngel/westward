@@ -15,6 +15,7 @@ from drivers.local_vision.through_interval import (
     CHOICES,
     FILE,
     MENU_CHOICES,
+    RELEASE_CHOICES,
     SCHEMA,
     STOP_CHOICES,
     identity,
@@ -73,11 +74,11 @@ def replay(root, key, name, choices):
     return scores
 
 
-def calibrate_menu(root, parent, approach=False):
+def calibrate_menu(root, parent, approach=False, release=False):
     """Compare each fitted schedule to the loaded through and stop-line intervals."""
     base = load(parent)
-    options = APPROACH_CHOICES if approach else MENU_CHOICES
-    prefix = 8 if approach else 4
+    options = RELEASE_CHOICES if release else APPROACH_CHOICES if approach else MENU_CHOICES
+    prefix = 11 if release else 8 if approach else 4
     if base != options[0][:prefix]:
         raise ValueError("Incompatible parent schedule")
     train = {k: replay(root, k, v, [None, base, *options]) for k, v in TRAIN.items()}
@@ -108,12 +109,12 @@ def calibrate_menu(root, parent, approach=False):
     return report
 
 
-def run(root, parent, out, countdown=False, menu=False, approach=False):
+def run(root, parent, out, countdown=False, menu=False, approach=False, release=False):
     out.mkdir(exist_ok=True, parents=True)
-    if menu or approach:
-        if countdown or (menu and approach):
+    if menu or approach or release:
+        if countdown or sum((menu, approach, release)) != 1:
             raise ValueError("Fit one extension at a time")
-        report = calibrate_menu(root, parent, approach)
+        report = calibrate_menu(root, parent, approach, release)
     else:
         report = calibrate_original(root, parent, countdown)
     if report["passed"]:
@@ -168,4 +169,5 @@ if __name__ == "__main__":
     p.add_argument("--countdown", action="store_true")
     p.add_argument("--menu", action="store_true")
     p.add_argument("--approach", action="store_true")
+    p.add_argument("--release", action="store_true")
     run(**vars(p.parse_args()))

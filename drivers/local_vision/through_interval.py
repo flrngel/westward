@@ -33,6 +33,7 @@ def load(path):
         and choice not in STOP_CHOICES
         and choice not in MENU_CHOICES
         and choice not in APPROACH_CHOICES
+        and choice not in RELEASE_CHOICES
     ):
         raise ValueError("Unsupported intent duration or range")
     return choice
@@ -236,5 +237,59 @@ def queue_stop(prior, state, context, elapsed, setting, gap, ttc):
         a["kind"] not in ("car", "bus", "truck")
         and abs(a["rightForwardM"][0]) < 5
         and -2 <= a["rightForwardM"][1] <= 32
+        for a in state["nearbyRoadUsers"]
+    )
+
+
+# An existing checked forward intent can outlive a disappearing hazard.
+# A new hazard, path class, required stop or deteriorating gap always wins.
+RELEASE_CHOICES = [
+    (3.5, 1.25, 12, 6, 2, 0.9, 9, 2, 8, 3.5, 0.45, ticks, headway, mode)
+    for ticks in (3, 4, 5, 6)
+    for headway in (1.3, 1.0, 0.8)
+    for mode in (0, 1)
+]
+
+
+def released_through(prior, state, context, elapsed, setting, gap, ttc):
+    """Only reuse a D1 through vote if the complete current path is still offered."""
+    ticks, headway, mode = setting
+    if prior.get("choice") != "proceed" or prior.get("forced") or prior.get("intervention"):
+        return False
+    if not 0 < elapsed < ticks / 5 - 1e-6 or "proceed" not in state["feasiblePaths"]:
+        return False
+    old = prior["context"]
+    if any(old.get(k) != v for k, v in context.items() if k not in ("paths", "hazards", "imminent")):
+        return False
+    if any(
+        context[k]
+        for k in ("close", "imminent", "occluded", "amber", "constraint", "crossing", "clearing", "hazards")
+    ):
+        return False
+    if not mode and not (old["hazards"] or old["imminent"]):
+        return False
+    if context["signal"] in ("red", "amber") or context.get("nearSurface") == "weak":
+        return False
+    if (set(old["paths"]) | set(context["paths"])) - {"yield", "proceed", "creep", "keep_right", "follow"}:
+        return False
+    v = state["vehicle"]["wheelSpeedMps"]
+    road = state["road"]
+    line = road["stopLineAheadM"]
+    if (
+        v < 1.5
+        or state["feasiblePaths"]["proceed"]["targetMph"] * 0.44704 < 1.5
+        or road["plannedStopLineAheadM"] is not None
+        or line is not None
+        and 0 < line < max(12, 2 * v)
+        or ttc is not None
+        and ttc <= 2.5
+        or gap is not None
+        and gap < max(5, 2.7 + headway * v)
+    ):
+        return False
+    return not any(
+        a["kind"] not in ("car", "truck", "bus")
+        and abs(a["rightForwardM"][0]) < 5
+        and -3 <= a["rightForwardM"][1] <= 35
         for a in state["nearbyRoadUsers"]
     )

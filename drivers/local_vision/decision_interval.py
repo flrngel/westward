@@ -107,14 +107,37 @@ class DecisionInterval:
                 reason = "recheck through path"
         if (
             self.extension
-            and len(self.extension) == 11
+            and len(self.extension) >= 11
             and prior
             and not sole
             and reason == "constraint changed"
         ):
             from .through_interval import queue_stop
 
-            if queue_stop(prior, state, context, now - prior["start"], self.extension[8:], gap, ttc):
+            if queue_stop(prior, state, context, now - prior["start"], self.extension[8:11], gap, ttc):
+                reason = None
+        if (
+            self.extension
+            and len(self.extension) == 14
+            and prior
+            and not sole
+            and reason
+            in (
+                "hazards changed",
+                "imminent changed",
+                "paths changed",
+                "target speed changed",
+                "intent timeout",
+                "recheck through path",
+                "recheck extended intent",
+            )
+        ):
+            from .through_interval import released_through
+
+            if released_through(prior, state, context, now - prior["start"], self.extension[11:], gap, ttc):
+                # Keep the original D1 clock and command. Refresh the scene
+                # so that even a recurrence of the same hazard triggers D1.
+                prior["context"] = context
                 reason = None
         return sole, context, reason
 
