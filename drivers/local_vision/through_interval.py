@@ -34,6 +34,7 @@ def load(path):
         and choice not in MENU_CHOICES
         and choice not in APPROACH_CHOICES
         and choice not in RELEASE_CHOICES
+        and choice not in AMBER_STOP_CHOICES
     ):
         raise ValueError("Unsupported intent duration or range")
     return choice
@@ -191,16 +192,33 @@ APPROACH_CHOICES = [
 ]
 
 
-def queue_stop(prior, state, context, elapsed, setting, gap, ttc):
+def queue_stop(prior, state, context, elapsed, setting, gap, ttc, amber=()):
     ticks, minimum, headway = setting
     if prior.get("choice") != "approach_stop" or not 0 < elapsed < ticks / 5 - 1e-6:
         return False
+    stopping_on_amber = context["signal"] == "amber"
+    if stopping_on_amber:
+        road = state["road"]
+        # A changing distance to a still visible amber light does not
+        # invalidate a D1 decision to stop. Never retain permission to go.
+        if (
+            not amber
+            or prior.get("forced")
+            or prior.get("intervention")
+            or road.get("observedAspect") != "amber"
+            or road.get("signalObservationAgeS") != 0
+            or road["continueOnAmber"]
+            or elapsed >= amber[0] / 5 - 1e-6
+        ):
+            return False
+        minimum = max(minimum, amber[1])
+        headway = max(headway, 1.0)
     old = prior["context"]
     if any(old.get(k) != v for k, v in context.items() if k not in ("constraint", "paths")):
         return False
     if any(
         context[k] for k in ("hazards", "amber", "crossing", "clearing", "occluded", "imminent")
-    ) or context["signal"] not in ("red", "unknown"):
+    ) or context["signal"] not in ("red", "unknown", "amber"):
         return False
     paths = state["feasiblePaths"]
     if "approach_stop" not in paths or (set(old["paths"]) | set(paths)) - {
@@ -293,3 +311,10 @@ def released_through(prior, state, context, elapsed, setting, gap, ttc):
         and -3 <= a["rightForwardM"][1] <= 35
         for a in state["nearbyRoadUsers"]
     )
+
+
+AMBER_STOP_CHOICES = [
+    (3.5, 1.25, 12, 6, 2, 0.9, 9, 2, 8, 3.5, 0.45, 6, 0.8, 1, ticks, minimum)
+    for ticks in (3, 4, 5, 6)
+    for minimum in (18, 12, 8)
+]

@@ -114,11 +114,20 @@ class DecisionInterval:
         ):
             from .through_interval import queue_stop
 
-            if queue_stop(prior, state, context, now - prior["start"], self.extension[8:11], gap, ttc):
+            if queue_stop(
+                prior,
+                state,
+                context,
+                now - prior["start"],
+                self.extension[8:11],
+                gap,
+                ttc,
+                self.extension[14:],
+            ):
                 reason = None
         if (
             self.extension
-            and len(self.extension) == 14
+            and len(self.extension) >= 14
             and prior
             and not sole
             and reason
@@ -134,7 +143,9 @@ class DecisionInterval:
         ):
             from .through_interval import released_through
 
-            if released_through(prior, state, context, now - prior["start"], self.extension[11:], gap, ttc):
+            if released_through(
+                prior, state, context, now - prior["start"], self.extension[11:14], gap, ttc
+            ):
                 # Keep the original D1 clock and command. Refresh the scene
                 # so that even a recurrence of the same hazard triggers D1.
                 prior["context"] = context

@@ -11,6 +11,7 @@ from safetensors.numpy import save_file
 
 from drivers.local_vision.decision_interval import DecisionInterval
 from drivers.local_vision.through_interval import (
+    AMBER_STOP_CHOICES,
     APPROACH_CHOICES,
     CHOICES,
     FILE,
@@ -74,11 +75,17 @@ def replay(root, key, name, choices):
     return scores
 
 
-def calibrate_menu(root, parent, approach=False, release=False):
+def calibrate_menu(root, parent, approach=False, release=False, amber=False):
     """Compare each fitted schedule to the loaded through and stop-line intervals."""
     base = load(parent)
-    options = RELEASE_CHOICES if release else APPROACH_CHOICES if approach else MENU_CHOICES
-    prefix = 11 if release else 8 if approach else 4
+    if amber:
+        prefix, options = 14, AMBER_STOP_CHOICES
+    elif release:
+        prefix, options = 11, RELEASE_CHOICES
+    elif approach:
+        prefix, options = 8, APPROACH_CHOICES
+    else:
+        prefix, options = 4, MENU_CHOICES
     if base != options[0][:prefix]:
         raise ValueError("Incompatible parent schedule")
     train = {k: replay(root, k, v, [None, base, *options]) for k, v in TRAIN.items()}
@@ -109,12 +116,12 @@ def calibrate_menu(root, parent, approach=False, release=False):
     return report
 
 
-def run(root, parent, out, countdown=False, menu=False, approach=False, release=False):
+def run(root, parent, out, countdown=False, menu=False, approach=False, release=False, amber=False):
     out.mkdir(exist_ok=True, parents=True)
-    if menu or approach or release:
-        if countdown or sum((menu, approach, release)) != 1:
+    if menu or approach or release or amber:
+        if countdown or sum((menu, approach, release, amber)) != 1:
             raise ValueError("Fit one extension at a time")
-        report = calibrate_menu(root, parent, approach, release)
+        report = calibrate_menu(root, parent, approach, release, amber)
     else:
         report = calibrate_original(root, parent, countdown)
     if report["passed"]:
@@ -170,4 +177,5 @@ if __name__ == "__main__":
     p.add_argument("--menu", action="store_true")
     p.add_argument("--approach", action="store_true")
     p.add_argument("--release", action="store_true")
+    p.add_argument("--amber", action="store_true")
     run(**vars(p.parse_args()))
