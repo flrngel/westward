@@ -28,13 +28,23 @@ from drivers.local_vision.through_interval import load as interval
 
 
 def examples(
-    native, paired, cache, exact=None, dual_horizon=False, brief=False, switches=None, first_step=None
+    native,
+    paired,
+    cache,
+    exact=None,
+    dual_horizon=False,
+    brief=False,
+    switches=None,
+    first_step=None,
+    slow_step=None,
 ):
     from collect_d1_switch import results
 
     pending = results(*switches) if switches else {}
     step = {}
     requested = set()
+    if slow_step and not (first_step and exact):
+        raise ValueError("Additional slow choices require both first-step and exact archives")
     if first_step:
         if not dual_horizon:
             raise ValueError("First command clocks require a sustained reference")
@@ -44,13 +54,20 @@ def examples(
         keys = targets(native, paired)
         requested = {(k, f) for k, rows in keys.items() for f in rows}
         step = read_pairs(keys, first_step)
+        if slow_step:
+            keys = targets(native, paired, missing_slow=exact)
+            sites = {(k, f) for k, rows in keys.items() for f in rows}
+            if requested & sites:
+                raise ValueError("Overlapping first-command batches")
+            requested.update(sites)
+            step.update(read_pairs(keys, slow_step))
     sustained = {}
     if dual_horizon:
         if exact is None:
             raise ValueError("Missing one-tick branch clocks")
         sustained = {(q["seed"], q["frame"]): y for _, _, q, y in inputs(native, paired)}
     groups = defaultdict(list)
-    for split, _, q, y in inputs(native, paired, exact):
+    for split, folder, q, y in inputs(native, paired, exact):
         with np.load(cache / (key(q, brief) + ".npz")) as record:
             hidden, p = record["h"], record["p"]
             timing = [float(record[k]) for k in ("n", "t", "full_n", "full_t")]
@@ -67,6 +84,10 @@ def examples(
         h, x, z, i, j = features(hidden, s, p)
         extra = None
         point = (q["seed"], q["frame"])
+        # The archive is incomplete by design. An old sustained response
+        # must never also count as an observation of the first command.
+        if dual_horizon and (not exact or folder != exact / str(q["seed"])):
+            y = None
         if point in requested:
             requested.remove(point)
             # Never infer a one-tick result from a four-tick rollout.
@@ -268,11 +289,12 @@ def report(
     switches=None,
     first_step=None,
     protect_creep=False,
+    slow_step=None,
 ):
     out.mkdir(exist_ok=True, parents=True)
     if dual_horizon and (not moving or through_only):
         raise ValueError("Dual horizon requires moving mode without through-only filtering")
-    groups = examples(native, paired, cache, exact, dual_horizon, brief, switches, first_step)
+    groups = examples(native, paired, cache, exact, dual_horizon, brief, switches, first_step, slow_step)
     train = groups["train"]
     windows = WINDOWS if moving else [()]
     if dual_horizon:
@@ -335,6 +357,15 @@ def report(
         "preferLatency": prefer_latency,
         "firstStep": bool(first_step),
         "protectCreep": protect_creep,
+        "supplementalSlowCommands": bool(slow_step),
+        "bothHorizons": {
+            k: sum(r["outcome"] is not None and r["sustained"] is not None for r in rows)
+            for k, rows in groups.items()
+        },
+        "missingFirstCommands": {
+            k: sum(r["outcome"] is None and r["sustained"] is not None for r in rows)
+            for k, rows in groups.items()
+        },
         "conflictingClocks": {
             k: [
                 [r["seed"], r["frame"], r["outcome"][0], r["sustained"][0]]
@@ -411,5 +442,8 @@ if __name__ == "__main__":
     p.add_argument("--prefer-latency", action="store_true")
     p.add_argument("--switches", type=Path, nargs=2, metavar=("REPORT", "ARCHIVE"))
     p.add_argument("--first-step", type=Path)
+    p.add_argument(
+        "--slow-step", type=Path, help="Exact one-tick trials for missing slower-path comparisons"
+    )
     p.add_argument("--protect-creep", action="store_true")
     report(**vars(p.parse_args()))
