@@ -290,8 +290,11 @@ class SensorPolicy:
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.trailing_gain = trailing_response.load(Path(checkpoint)/trailing_response.FILE, Path(checkpoint)/WEIGHTS)
             from . import short_approach, pedal_preview, parallel_clearance, meeting_history, queue_preview
-            from . import clearance_budget, cut_in
+            from . import clearance_budget, cut_in, follow_window
             self.clearance_model = clearance_budget.load(Path(checkpoint))
+            self.follow_window = follow_window.load(Path(checkpoint))
+            if self.clearance_model is not None and self.follow_window is not None:
+                raise ValueError("Choose a single longitudinal window")
             self.planner.cut_in = cut_in.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import moving_reserve, yield_profile, rate_recovery
             self.rate_recovery = rate_recovery.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
@@ -370,10 +373,11 @@ class SensorPolicy:
         preview = getattr(self, "pedal_preview", None)
         rate_model = getattr(self, "rate_recovery", None)
         clearance = getattr(self, "clearance_model", None)
+        follow = getattr(self, "follow_window", None)
         moving_model = getattr(self, "moving_reserve", None)
         visual_model = getattr(self, "visual_reserve", None)
         rolling_preview = getattr(self, "queue_preview", None)
-        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview,visual_model,moving_model,rate_model,clearance)) else None
+        prior=self.planner.state() if any(m is not None for m in (bend_model,queue_model,corridor_model,pace_model,release_model,residual,departure,arc_lead_model,brake_model,preview,rolling_preview,visual_model,moving_model,rate_model,clearance,follow)) else None
         if getattr(self, "receiver_cut", None) is not None:
             from .receiver_evidence import observe as receive, reserve as rear_reserve
             record = None
@@ -589,6 +593,10 @@ class SensorPolicy:
                 and not self.planner.lane_side and "paceEvidence" not in scene["plans"][1]):
             from .rate_recovery import recheck
             recheck(rate_model, self.planner, prior, packet, scene, self.harness)
+        if (follow is not None and not self.queue_hold and self.planner.change_from is None
+                and not self.planner.lane_side):
+            from .follow_window import recheck
+            recheck(follow, self.planner, prior, packet, scene, self.harness, jpeg)
         if (clearance is not None and not self.queue_hold and self.planner.change_from is None
                 and not self.planner.lane_side):
             from .clearance_budget import recheck
