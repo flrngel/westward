@@ -1005,5 +1005,7 @@ class SensorPolicy:
             guard=scene["rule"] if len(allowed) == 1 else None,
             targetMph=target / MPS_PER_MPH,
         )
+        if interval["modelCalled"] and getattr(adapter, "brief_receipt", None):
+            detail["roadBrief"] = adapter.brief_receipt
         self.scene_png = png.getvalue()
         return command, label, summary, detail

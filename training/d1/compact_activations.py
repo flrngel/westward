@@ -163,20 +163,22 @@ def inputs(native, paired, exact=None):
     return add_exact(result, exact) if exact else result
 
 
-def key(q):
+def key(q, brief=False):
+    from drivers.local_vision.road_brief import brief as summarize
     serialized = json.dumps(
-        [MODEL, REVISION, q["pixels"], prompt(q["state"]), q["query"]], ensure_ascii=False
+        [MODEL, REVISION, q["pixels"], summarize(q["state"]) if brief else prompt(q["state"]), q["query"]], ensure_ascii=False
     )
     return hashlib.sha256(serialized.encode()).hexdigest()
 
 
-def generate(native, paired, out, exact=None):
+def generate(native, paired, out, exact=None, brief=False):
+    from drivers.local_vision.road_brief import brief as summarize
     data = inputs(native, paired, exact)
     out.mkdir(exist_ok=True, parents=True)
     model = None
     totals = []
     for i, (split, d, q, _) in enumerate(data):
-        dest = out / (key(q) + ".npz")
+        dest = out / (key(q, brief) + ".npz")
         if dest.exists():
             continue
         if i % 12 == 0:
@@ -192,7 +194,7 @@ def generate(native, paired, out, exact=None):
         s = q["state"]
         start = time.perf_counter()
         with capture(model.engine) as slot:
-            r = model.system_one(prompt(s), q["query"], media=[image])
+            r = model.system_one(summarize(s) if brief else prompt(s), q["query"], media=[image])
         elapsed = time.perf_counter() - start
         p = r["answers"]["maneuver"]["probabilities"]
         probs = np.asarray([p[k] for k in s["feasiblePaths"]], dtype=float)
@@ -221,4 +223,5 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     p.add_argument("--paired", type=Path, nargs="*", default=[])
     p.add_argument("--exact", type=Path)
+    p.add_argument("--brief", action="store_true")
     generate(**vars(p.parse_args()))

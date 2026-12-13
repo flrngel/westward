@@ -116,6 +116,7 @@ class ManeuverEngine(SystemOne):
 
     def _request(self, state, qs, media, size):
         # Keep the extra input local to this request, even for batched inference.
+        self.adapter.brief_receipt = None
         request = copy.copy(self)
         request.driving_state = state
         request.pass_geometry = self.adapter.pass_geometry.copy()
@@ -136,7 +137,13 @@ class ManeuverEngine(SystemOne):
                 and supported(state, self.compact_motion["threshold"])
             ):
                 request.short_read = True
-                answer, tokens = SystemOne._request(request, prompt(state), qs, media, size)
+                from .road_brief import brief
+                text = brief(state) if self.compact_motion.get("brief") else prompt(state)
+                answer, tokens = SystemOne._request(request, text, qs, media, size)
+                if self.compact_motion.get("brief"):
+                    self.adapter.brief_receipt = {
+                        "text": text, "tokens": int(tokens), "fullRetry": bool(request.ambiguous)
+                    }
                 if not request.ambiguous:
                     return answer, tokens
                 # A second full-context D1 answer decides unresolved requests.

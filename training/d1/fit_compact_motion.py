@@ -27,7 +27,7 @@ from drivers.local_vision.through_interval import identity
 from drivers.local_vision.through_interval import load as interval
 
 
-def examples(native, paired, cache, exact=None, dual_horizon=False):
+def examples(native, paired, cache, exact=None, dual_horizon=False, brief=False):
     sustained = {}
     if dual_horizon:
         if exact is None:
@@ -35,7 +35,7 @@ def examples(native, paired, cache, exact=None, dual_horizon=False):
         sustained = {(q["seed"], q["frame"]): y for _, _, q, y in inputs(native, paired)}
     groups = defaultdict(list)
     for split, _, q, y in inputs(native, paired, exact):
-        with np.load(cache / (key(q) + ".npz")) as record:
+        with np.load(cache / (key(q, brief) + ".npz")) as record:
             hidden, p = record["h"], record["p"]
             timing = [float(record[k]) for k in ("n", "t", "full_n", "full_t")]
         q = dict(q)
@@ -214,12 +214,12 @@ def acceptable(q):
 
 
 def report(
-    cache, native, paired, parent, out, moving=False, exact=None, through_only=False, dual_horizon=False
+    cache, native, paired, parent, out, moving=False, exact=None, through_only=False, dual_horizon=False, brief=False
 ):
     out.mkdir(exist_ok=True, parents=True)
     if dual_horizon and (not moving or through_only):
         raise ValueError("Dual horizon requires moving mode without through-only filtering")
-    groups = examples(native, paired, cache, exact, dual_horizon)
+    groups = examples(native, paired, cache, exact, dual_horizon, brief)
     train = groups["train"]
     windows = WINDOWS if moving else [()]
     if dual_horizon:
@@ -265,6 +265,7 @@ def report(
         "raw": diagnostics,
         "passed": False,
         "latency": t,
+        "brief": brief,
         "measuredPairs": {k: sum(r["outcome"] is not None for r in rows) for k, rows in groups.items()},
     }
     if valid:
@@ -283,7 +284,7 @@ def report(
             for src in parent.glob("*.safetensors"):
                 if src.name not in (INTERVAL, FILE):
                     shutil.copy2(src, dest / src.name)
-            save_file(m, str(dest / FILE), metadata=meta(parent))
+            save_file(m, str(dest / FILE), metadata=meta(parent, brief))
             config = interval(parent)
             if config is not None:
                 save_file(
@@ -316,4 +317,5 @@ if __name__ == "__main__":
     p.add_argument("--exact", type=Path)
     p.add_argument("--through-only", action="store_true")
     p.add_argument("--dual-horizon", action="store_true")
+    p.add_argument("--brief", action="store_true")
     report(**vars(p.parse_args()))

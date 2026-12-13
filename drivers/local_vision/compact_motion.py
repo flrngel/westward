@@ -10,18 +10,20 @@ from .maneuver_features import WEIGHTS
 
 FILE = "compact-motion.safetensors"
 SCHEMA = "westward-d1-road-table-v1"
+BRIEF_SCHEMA = "westward-d1-road-brief-v1"
 MAX_SHIFT = 1.25
 
 
-def meta(parent):
-    return {"schema": SCHEMA, "base": hashlib.sha256((parent / WEIGHTS).read_bytes()).hexdigest()}
+def meta(parent, brief=False):
+    return {"schema": BRIEF_SCHEMA if brief else SCHEMA, "base": hashlib.sha256((parent / WEIGHTS).read_bytes()).hexdigest()}
 
 
 def load(path):
     if not (path / FILE).exists():
         return
     with safe_open(path / FILE, framework="numpy") as saved:
-        if saved.metadata() != meta(path):
+        brief = saved.metadata() == meta(path, True)
+        if not brief and saved.metadata() != meta(path):
             raise ValueError("Compact prompt has a different D1 parent")
         m = {k: saved.get_tensor(k) for k in saved.keys()}  # noqa: SIM118 - safe_open only implements keys()
     if (
@@ -37,6 +39,8 @@ def load(path):
         raise ValueError("Invalid road calibration mode")
     if len(m["threshold"]) >= 3 and tuple(m["threshold"][1:3]) not in WINDOWS:
         raise ValueError("Unsupported moving-traffic calibration")
+    if brief:
+        m["brief"] = True
     return m
 
 
