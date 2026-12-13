@@ -22,9 +22,9 @@ def load(path, parent):
             raise ValueError("Incompatible lane curvature calibration")
         gain = f.get_tensor("gain")
     if (
-        gain.shape not in ((3,), (4,), (5,))
+        gain.shape not in ((3,), (4,), (5,), (6,))
         or not all(0 <= v <= 0.5 for v in gain)
-        or (len(gain) == 5 and any(v > 0.35 for v in gain[3:]))
+        or (len(gain) >= 5 and any(v > 0.35 for v in gain[-2:]))
     ):
         raise ValueError("Invalid curvature gains")
     return tuple(map(float, gain))
@@ -100,6 +100,30 @@ def away_from_motion(vehicle, z, x, step):
     return True
 
 
+def inward(vehicle, z, x, mid):
+    """Fuse only a spatial shift corroborated by both wheel and gyro."""
+    from .trajectory_tracking import STEERING_RATIO, WHEELBASE_M
+
+    if vehicle is None or not 1 < vehicle["wheelSpeedMps"] < 18 or abs(x) > 0.65 or mid == x:
+        return
+    v = vehicle["wheelSpeedMps"]
+    yaw = math.radians(vehicle["yawRateDegS"]) / v
+    rack = math.tan(math.radians(vehicle["rackDeg"] / STEERING_RATIO)) / WHEELBASE_M
+    if (
+        z > min(12.0, 1.35 * v + 3.0)
+        or abs(yaw - rack) > 0.012
+        or max(abs(yaw * z), abs(rack * z)) > 0.15
+        or abs(yaw * v * v) > 2.1
+    ):
+        return
+    arcs = [k * z * z / (1 + math.sqrt(1 - (k * z) ** 2)) for k in (yaw, rack)]
+    if not all((lead - mid) * (mid - x) > 0 and abs(lead - mid) < 0.60 for lead in arcs):
+        return
+    # Use the nearer of the two measurements to avoid extrapolating
+    # through either estimate during a steering transition.
+    return min(arcs, key=lambda lead: abs(lead - mid)) - mid
+
+
 def regularize(lane, gain, vehicle=None):
     # Read all stencils from the original samples. With each gain bounded
     # by one half the highest frequency cannot have its sign reversed.
@@ -110,9 +134,18 @@ def regularize(lane, gain, vehicle=None):
         # A spatial average can pull an aligned center toward an isolated
         # near-edge observation. Learn how much to retain on the first
         # two samples. Never change an edge or exceed the original move.
-        if len(gain) == 4 and i <= 2 and away_from_motion(vehicle, lane[i][1], x, step):
+        if len(gain) in (4, 6) and i <= 2 and away_from_motion(vehicle, lane[i][1], x, step):
             weight = min(1.0, max(0.0, 9.0 - vehicle["wheelSpeedMps"]))
             step *= 1.0 - weight * (1.0 - gain[3])
+        if len(gain) == 6:
+            z, left, right = lane[i][1:4]
+            mid = round(x + step, 2)
+            delta = inward(vehicle, z, x, mid)
+            if delta:
+                u = min(1.0, max(0.0, 0.5 + z - vehicle["wheelSpeedMps"]))
+                weight = gain[4] * (1 - u) + gain[5] * u
+                move = mid + weight * delta - x
+                step = min(LIMIT, right - x - 1.25, max(-LIMIT, left - x + 1.25, move))
         result[i] = [round(x + step, 2), *lane[i][1:]]
     if len(gain) == 5:
         for i, group, lead in inertial_sections(lane, vehicle):
