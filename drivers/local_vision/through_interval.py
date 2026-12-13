@@ -28,7 +28,12 @@ def load(path):
         if f.metadata() != {"schema": SCHEMA, "base": identity(path)}:
             raise ValueError("Different parent policy for intent calibration")
         choice = tuple(f.get_tensor("setting").tolist())
-    if choice not in CHOICES and choice not in STOP_CHOICES and choice not in MENU_CHOICES:
+    if (
+        choice not in CHOICES
+        and choice not in STOP_CHOICES
+        and choice not in MENU_CHOICES
+        and choice not in APPROACH_CHOICES
+    ):
         raise ValueError("Unsupported intent duration or range")
     return choice
 
@@ -171,5 +176,65 @@ def same_through(prior, state, context, elapsed, setting, gap, ttc):
         a["kind"] not in ("car", "truck", "bus")
         and abs(a["rightForwardM"][0]) < 5
         and -3 <= a["rightForwardM"][1] <= 35
+        for a in state["nearbyRoadUsers"]
+    )
+
+
+# Continue tracking the same stop along the same physical lane. The latest
+# controller still sees the queue, brake signals and freshly checked speed.
+APPROACH_CHOICES = [
+    (3.5, 1.25, 12, 6, 2, 0.9, 9, 2, ticks, minimum, headway)
+    for ticks in (3, 4, 6, 8)
+    for minimum in (3.5, 5.0, 8.0)
+    for headway in (0.45, 0.8, 1.25)
+]
+
+
+def queue_stop(prior, state, context, elapsed, setting, gap, ttc):
+    ticks, minimum, headway = setting
+    if prior.get("choice") != "approach_stop" or not 0 < elapsed < ticks / 5 - 1e-6:
+        return False
+    old = prior["context"]
+    if any(old.get(k) != v for k, v in context.items() if k not in ("constraint", "paths")):
+        return False
+    if any(
+        context[k] for k in ("hazards", "amber", "crossing", "clearing", "occluded", "imminent")
+    ) or context["signal"] not in ("red", "unknown"):
+        return False
+    paths = state["feasiblePaths"]
+    if "approach_stop" not in paths or (set(old["paths"]) | set(paths)) - {
+        "approach_stop",
+        "creep",
+        "yield",
+    }:
+        return False
+    target = paths["approach_stop"]["targetMph"]
+    speed = state["vehicle"]["wheelSpeedMps"]
+    start = prior.get("stopLine")
+    line = state["road"]["plannedStopLineAheadM"]
+    if not (
+        start
+        and line
+        and line >= minimum
+        and speed > 0.1
+        and target > 0.1
+        and target <= prior["target"] + 3.0
+    ):
+        return False
+    if (ttc is not None and ttc < 2.25) or (gap is not None and gap < 2.7 + headway * speed):
+        return False
+    if gap is not None and prior.get("gap") is not None and abs(gap - prior["gap"]) > 2 + speed * elapsed:
+        return False
+    if start < line or abs(start - line - speed * elapsed) > 4 * elapsed**2 + 0.3:
+        return False
+    if any(
+        c["constraint"] != f"Stopping position is {max(0.0, d - 3.0):.1f} m ahead"
+        for c, d in ((old, start), (context, line))
+    ):
+        return False
+    return not any(
+        a["kind"] not in ("car", "bus", "truck")
+        and abs(a["rightForwardM"][0]) < 5
+        and -2 <= a["rightForwardM"][1] <= 32
         for a in state["nearbyRoadUsers"]
     )

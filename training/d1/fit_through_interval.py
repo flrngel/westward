@@ -11,6 +11,7 @@ from safetensors.numpy import save_file
 
 from drivers.local_vision.decision_interval import DecisionInterval
 from drivers.local_vision.through_interval import (
+    APPROACH_CHOICES,
     CHOICES,
     FILE,
     MENU_CHOICES,
@@ -72,12 +73,14 @@ def replay(root, key, name, choices):
     return scores
 
 
-def calibrate_menu(root, parent):
+def calibrate_menu(root, parent, approach=False):
     """Compare each fitted schedule to the loaded through and stop-line intervals."""
     base = load(parent)
-    if base != MENU_CHOICES[0][:4]:
-        raise ValueError("Expected the matching stop-line parent")
-    train = {k: replay(root, k, v, [None, base, *MENU_CHOICES]) for k, v in TRAIN.items()}
+    options = APPROACH_CHOICES if approach else MENU_CHOICES
+    prefix = 8 if approach else 4
+    if base != options[0][:prefix]:
+        raise ValueError("Incompatible parent schedule")
+    train = {k: replay(root, k, v, [None, base, *options]) for k, v in TRAIN.items()}
 
     def cost(row):
         return row["original"] - row["skipped"] + row["extra"]
@@ -87,13 +90,13 @@ def calibrate_menu(root, parent):
 
     valid = [
         i
-        for i in range(2, len(MENU_CHOICES) + 2)
+        for i in range(2, len(options) + 2)
         if all(not r[i]["missed"] for r in train.values()) and saved(train, i) > 0
     ]
     report = {"train": train, "passed": False}
     if valid:
         i = max(valid, key=lambda j: saved(train, j))
-        setting = MENU_CHOICES[i - 2]
+        setting = options[i - 2]
         val = {k: replay(root, k, v, [None, base, setting]) for k, v in VALIDATION.items()}
         report.update(
             setting=setting,
@@ -105,12 +108,12 @@ def calibrate_menu(root, parent):
     return report
 
 
-def run(root, parent, out, countdown=False, menu=False):
+def run(root, parent, out, countdown=False, menu=False, approach=False):
     out.mkdir(exist_ok=True, parents=True)
-    if menu:
-        if countdown:
+    if menu or approach:
+        if countdown or (menu and approach):
             raise ValueError("Fit one extension at a time")
-        report = calibrate_menu(root, parent)
+        report = calibrate_menu(root, parent, approach)
     else:
         report = calibrate_original(root, parent, countdown)
     if report["passed"]:
@@ -164,4 +167,5 @@ if __name__ == "__main__":
         p.add_argument(name, type=Path)
     p.add_argument("--countdown", action="store_true")
     p.add_argument("--menu", action="store_true")
+    p.add_argument("--approach", action="store_true")
     run(**vars(p.parse_args()))

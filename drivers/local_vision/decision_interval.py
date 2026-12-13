@@ -90,7 +90,7 @@ class DecisionInterval:
                 reason = None
         if (
             self.extension
-            and len(self.extension) == 8
+            and len(self.extension) >= 8
             and prior
             and not sole
             and (
@@ -100,11 +100,22 @@ class DecisionInterval:
         ):
             from .through_interval import same_through
 
-            if same_through(prior, state, context, now - prior["start"], self.extension[4:], gap, ttc):
+            if same_through(prior, state, context, now - prior["start"], self.extension[4:8], gap, ttc):
                 prior["heldThrough"] = True
                 reason = None
             elif not reason and not prior.get("deferred"):
                 reason = "recheck through path"
+        if (
+            self.extension
+            and len(self.extension) == 11
+            and prior
+            and not sole
+            and reason == "constraint changed"
+        ):
+            from .through_interval import queue_stop
+
+            if queue_stop(prior, state, context, now - prior["start"], self.extension[8:], gap, ttc):
+                reason = None
         return sole, context, reason
 
     def commit(self, now, choice, reason, context, forced, state):
