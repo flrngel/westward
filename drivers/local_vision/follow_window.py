@@ -10,6 +10,10 @@ from drivers.local_vision.trajectory_planner import pedal_acceleration
 FILE = "follow-window.safetensors"
 SCHEMA = "westward-follow-window-v1"
 WIDTH = 178
+RESERVE_FILE = "coasting-window.safetensors"
+RESERVE_SCHEMA = "westward-coasting-window-v1"
+RESERVE_THRESHOLD = 0.90
+RESERVE_WIDTH = WIDTH + 6
 DAMPED_FILE = "damped-follow.safetensors"
 DAMPED_SCHEMA = "westward-damped-follow-v1"
 
@@ -18,11 +22,18 @@ def load(path):
     if (path / DAMPED_FILE).exists():
         if (path / FILE).exists():
             raise ValueError("Competing follow-window models")
-        return {
+        model = {
             "damped": camera.load(
                 path / DAMPED_FILE, path / chassis.WEIGHTS, schema=DAMPED_SCHEMA, width=WIDTH
             )
         }
+        if (path / RESERVE_FILE).exists():
+            model["reserve"] = camera.load(
+                path / RESERVE_FILE, path / DAMPED_FILE, schema=RESERVE_SCHEMA, width=RESERVE_WIDTH
+            )
+        return model
+    if (path / RESERVE_FILE).exists():
+        raise ValueError("Missing base following model")
     return camera.load(path / FILE, path / chassis.WEIGHTS, schema=SCHEMA, width=WIDTH)
 
 
@@ -115,6 +126,49 @@ def damped(x, forecast):
     return t, step
 
 
+def reserve_features(x):
+    v, g = x[:2]
+    need = chassis.budget(v, 0.0)
+    return (
+        *x,
+        need,
+        need - g,
+        need - x[152],
+        need - x[161],
+        g - chassis.budget(v, 0.0, 6.4, 0.25),
+        g - 2.7 - 1.3 * v,
+    )
+
+
+def soften(x, forecast, support):
+    """Limit one negative step after an apparent large drop in the leader's speed."""
+    v, g, u, a = x[:4]
+    drop = x[139]
+    # Preserve the measured stop behind an immobile body, using the
+    # existing hard-brake allowance even with *zero* motion credit.
+    if (
+        v < 4.5
+        or x[141] <= 0
+        or drop <= 0.5
+        or u >= v - 1.5
+        or g < 2.7 + 1.3 * v
+        or x[142]
+        or x[9]
+        or chassis.budget(v, 0.0, 6.4, 0.25) + 0.25 > g
+        or support < RESERVE_THRESHOLD
+    ):
+        return
+    old = v - drop
+    base = pedal_acceleration(v, old)
+    if g > 2.7 + 0.65 * v + v * v / 9:
+        base = max(base, min(-0.85, a - 1.1))
+    upper = min(-0.1, base + 1.4, forecast)
+    t = math.floor((v + upper / 1.2) * 100) / 100
+    step = pedal_acceleration(v, t)
+    if t > max(1.25, old + 0.12) and base + 0.25 <= step <= upper + 1e-6:
+        return t, step
+
+
 def recheck(model, planner, prior, packet, scene, harness, jpeg):
     plan = scene["plans"][1]
     if not chassis.permits(packet, scene) or any(
@@ -137,6 +191,25 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
     smooth = isinstance(model, dict)
     forecast = camera.raw_score(model["damped"] if smooth else model, x)
     offer = damped(x, forecast) if smooth else demand(x, forecast)
+    if smooth and "reserve" in model and "brakeReserveAfterS" not in plan and "stopBeforeM" not in plan:
+        support = camera.probability(model["reserve"], reserve_features(x))
+        relief = soften(x, forecast, support)
+        if relief and (not offer or relief[1] > offer[1]):
+            target, step = relief
+            camera.sweep(
+                planner,
+                prior,
+                packet,
+                scene,
+                harness,
+                target,
+                float(x[0] + 0.2 * step),
+                support,
+                "coasting window",
+                estimatedAccelerationMps2=forecast,
+            )
+            if "paceEvidence" in scene["plans"][1]:
+                return
     if offer:
         target, step = offer
         camera.sweep(
