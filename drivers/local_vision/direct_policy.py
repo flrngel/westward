@@ -295,7 +295,11 @@ class SensorPolicy:
             self.planner.cut_in = cut_in.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import moving_reserve, yield_profile, rate_recovery
             self.rate_recovery = rate_recovery.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
+            from . import conflict_braking
+            self.conflict_braking = conflict_braking.load(Path(checkpoint))
             self.yield_profile = yield_profile.load(Path(checkpoint))
+            if self.conflict_braking is not None and self.yield_profile is not None:
+                raise ValueError("Competing yield profiles")
             self.moving_reserve = moving_reserve.load(Path(checkpoint), Path(checkpoint)/WEIGHTS)
             from . import visual_reserve
             self.visual_reserve = visual_reserve.load(
@@ -971,6 +975,11 @@ class SensorPolicy:
         if choice == "yield" and getattr(self, "yield_profile", None) is not None:
             from .yield_profile import profile
             predicted = profile(self.yield_profile, packet, scene)
+            if predicted:
+                plan["yieldProfile"] = predicted
+        if choice == "yield" and getattr(self, "conflict_braking", None) is not None:
+            from .conflict_braking import profile
+            predicted = profile(self.conflict_braking, packet, scene)
             if predicted:
                 plan["yieldProfile"] = predicted
         command = track_control(choice, plan, packet, scene)
