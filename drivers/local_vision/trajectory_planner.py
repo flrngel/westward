@@ -785,6 +785,12 @@ class TrajectoryPlanner:
             cap = min(cap, self.passing_limit[1])
         from .pass_encroachment import reserve as passing_reserve
         encroachment = passing_reserve(surround["tracks"], travel_lane, speed)
+        if junction_zone:
+            from .side_brake import braking
+            for track in surround["tracks"]:
+                slowing = braking(track, speed)
+                if slowing and (not encroachment or slowing["decelMps2"] > encroachment["decelMps2"]):
+                    encroachment = slowing
         if encroachment:
             cap = min(cap, max(0., speed - encroachment["decelMps2"]/1.2))
         closing_corner = None

@@ -283,6 +283,7 @@ class SensorHarness:
         self.vision = RoadPerception()
         self.detector = FrontObjects()
         self.surround = SurroundScene()
+        self.passing_lamps = {}
         self.signals = SignalReconstruction()
         self.lead = VisualLead()
         self.lead_history = LeadHistory()
@@ -358,6 +359,10 @@ class SensorHarness:
             rear_panel=rear_panel,
             markings=self.surface.markings,
             registered=self.surface.registered_cars,
+        )
+        from .side_brake import update as update_pass_lamps
+        self.passing_lamps = update_pass_lamps(
+            self.passing_lamps, surround["tracks"], self.time, cameras["front-wide"]
         )
         signal = self.signals.update(cameras, self.route, self.time, bus["wheelSpeedMps"], self.surface.markings)
         if not self.crossing:
