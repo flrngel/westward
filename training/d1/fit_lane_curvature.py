@@ -15,7 +15,7 @@ from drivers.local_vision import lane_curvature as lc
 from drivers.local_vision.trajectory_tracking import requested_rack
 
 
-def collect(root, seed, *, spatial=None):
+def collect(root, seed, *, spatial=None, with_vehicle=False):
     src, _ = paired_tape(root, seed, False)
     with gzip.open(src.parent / "teacher-motion.jsonl.gz") as fp:
         tape = {a["frame"]: a for a in map(json.loads, fp)}
@@ -70,7 +70,7 @@ def collect(root, seed, *, spatial=None):
                 if z <= arc[-1, 1]:
                     points.append((frame, kind, x, residual, float(np.interp(z, arc[:, 1], arc[:, 0]))))
             if points:
-                yield (points, lane, v, arc)
+                yield (points, lane, obs["vehicle"] if with_vehicle else v, arc)
 
 
 def loss_matrix(rows):
