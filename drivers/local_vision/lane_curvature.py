@@ -22,10 +22,11 @@ def load(path, parent):
             raise ValueError("Incompatible lane curvature calibration")
         gain = f.get_tensor("gain")
     if (
-        gain.shape not in ((3,), (4,), (5,), (6,), (8,))
+        gain.shape not in ((3,), (4,), (5,), (6,), (8,), (10,))
         or not all(0 <= v <= 0.5 for v in gain)
         or (len(gain) in (5, 6) and any(v > 0.35 for v in gain[-2:]))
-        or (len(gain) == 8 and max(sum(gain[4:6]), sum(gain[6:])) > 0.65 + 1.0e-8)
+        or (len(gain) == 10 and min(gain[8:]) < 0.05)
+        or (len(gain) >= 8 and max(sum(gain[4:6]), sum(gain[6:8])) > 0.65 + 1.0e-8)
     ):
         raise ValueError("Invalid curvature gains")
     return tuple(map(float, gain))
@@ -135,7 +136,7 @@ def regularize(lane, gain, vehicle=None):
         # A spatial average can pull an aligned center toward an isolated
         # near-edge observation. Learn how much to retain on the first
         # two samples. Never change an edge or exceed the original move.
-        if len(gain) in (4, 6, 8) and i <= 2 and away_from_motion(vehicle, lane[i][1], x, step):
+        if len(gain) in (4, 6, 8, 10) and i <= 2 and away_from_motion(vehicle, lane[i][1], x, step):
             weight = min(1.0, max(0.0, 9.0 - vehicle["wheelSpeedMps"]))
             step *= 1.0 - weight * (1.0 - gain[3])
         if len(gain) == 6:
@@ -154,13 +155,16 @@ def regularize(lane, gain, vehicle=None):
             mid = result[i][0]
             step = mid + gain[group + 3] * (lead - mid) - x
             result[i] = [round(x + min(LIMIT, max(-LIMIT, step)), 2), *lane[i][1:]]
-    if len(gain) == 8 and vehicle:
+    if len(gain) >= 8 and vehicle:
         for i, gyro, wheel, support in preview_points(tuple(result), vehicle):
-            x, _, left, right = lane[i][:4]
+            x, z, left, right = lane[i][:4]
             u, v = gain[4:6]
             w, y = gain[6:8]
             offset = (1 - support) * (gyro * u + wheel * v) + support * (gyro * w + wheel * y)
-            mid = result[i][0] + max(-0.12, min(0.12, offset))
+            weight = 1.0
+            if len(gain) == 10:
+                weight = preview_weight(z / vehicle["wheelSpeedMps"], gain[8:])
+            mid = result[i][0] + weight * max(-0.12, min(0.12, offset))
             result[i] = [
                 round(min(x + LIMIT, right - 1.25, max(x - LIMIT, left + 1.25, mid)), 2),
                 *lane[i][1:],
@@ -200,3 +204,9 @@ def preview_points(lane, bus):
             continue
         blend = min(1.0, max(0.0, (z / v - 0.55) / 0.75))
         yield i, g - x, w - x, blend
+
+
+def preview_weight(seconds, timing):
+    """Taper inertial evidence while the measured motion becomes stale."""
+    start, width = timing
+    return min(1.0, max(0.0, 1.0 - (seconds - 4 * start) / (4 * width)))
