@@ -284,7 +284,8 @@ class SensorPolicy:
             self.pacing_residual = pacing_residual.load(Path(checkpoint)/pacing_residual.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.opening_reserve = opening_lane.load(Path(checkpoint)/opening_lane.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.curvature_gain = lane_curvature.load(Path(checkpoint)/lane_curvature.FILE, Path(checkpoint)/WEIGHTS)
-            from . import optical_approach
+            from . import optical_approach, scale_motion
+            self.planner.scale_gain = scale_motion.load(Path(checkpoint)/scale_motion.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.optical_gain = optical_approach.load(Path(checkpoint)/optical_approach.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.depth_gain = depth_rate.load(Path(checkpoint)/depth_rate.FILE, Path(checkpoint)/WEIGHTS)
             self.planner.oblique_gain = oblique_motion.load(Path(checkpoint)/oblique_motion.FILE, Path(checkpoint)/WEIGHTS)

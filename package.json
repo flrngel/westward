@@ -1,6 +1,6 @@
 {
   "name": "westward-driving-simulator",
-  "version": "0.13.302",
+  "version": "0.13.303",
   "private": true,
   "type": "module",
   "scripts": {

@@ -474,6 +474,8 @@ class TrajectoryPlanner:
         self.arc_model = None
         self.oblique_gain = None
         self.optical_gain = None
+        self.scale_gain = None
+        self.scale_traces = {}
         self.optical_traces = {}
         self.depth_gain = None
         self.flank_model = None
@@ -525,6 +527,7 @@ class TrajectoryPlanner:
             changeFrom=self.change_from,
             clearPasses=dict(self.clear_passes),
             **({"meetingHistory": self.approaches} if self.meeting_model or self.cut_in else {}),
+            **({"scaleTraces": self.scale_traces} if self.scale_gain else {}),
             **({"opticalTraces": self.optical_traces} if self.optical_gain else {}),
             **({"openingStarts": self.opening_starts} if self.opening_starts else {}),
             **({"openingHistory": self.opening_history} if self.opening_history else {}),
@@ -553,6 +556,7 @@ class TrajectoryPlanner:
         self.change_from = data.get("changeFrom")
         self.clear_passes = data.get("clearPasses", {})
         self.approaches = data.get("meetingHistory", {})
+        self.scale_traces = data.get("scaleTraces", {})
         self.optical_traces = data.get("opticalTraces", {})
         self.opening_starts = data.get("openingStarts", {})
         self.opening_history = data.get("openingHistory", [])
@@ -658,6 +662,9 @@ class TrajectoryPlanner:
         if self.oblique_gain and speed > 2 and not junction_zone and not hazard:
             from .oblique_motion import update
             update(self.oblique_gain, actors, travel_lane)
+        if self.scale_gain:
+            from . import scale_motion
+            self.scale_traces = scale_motion.history(self.scale_traces, now, surround["tracks"], vehicle)
         if self.optical_gain:
             from . import optical_approach
             self.optical_traces = optical_approach.history(self.optical_traces, now, speed, surround["tracks"])
@@ -1018,6 +1025,7 @@ class TrajectoryPlanner:
             reason = None
             collision = None
             meeting = False
+            scale_estimate = None
             revised_meeting = None
             parallel_margin = None
             flanks = set()
@@ -1289,6 +1297,14 @@ class TrajectoryPlanner:
                         angle = math.atan2(lateral(z + 0.5) - x, 0.5)
                         occupied_path.append((path[-1][0], x, z, angle))
                 collision = forecast_intersection(occupied_path, relevant, rear_approaches=rear_approaches if steady else None)
+                if (collision and self.scale_gain and name == "proceed" and not reason
+                        and speed >= 2 and target >= 1.25 and not (hazard or crossing or shifting_lane
+                        or occluded_sides or self.tight_flank or queue_hold or path_stop is not None)):
+                    scale_estimate = scale_motion.verify(
+                        collision, actors, self.scale_traces, self.scale_gain, occupied_path, forecast_intersection
+                    )
+                    if scale_estimate:
+                        collision = None
                 if (collision and self.meeting_model and name == "proceed" and not reason
                         and speed >= 2 and target >= 1.25 and (gap is None or gap >= max(6, speed))
                         and not (shifting_lane or self.lane_side or path_stop is not None or queue_hold
@@ -1440,6 +1456,7 @@ class TrajectoryPlanner:
                     verifiedFlanks=sorted(flanks),
                     approachingFromRear=sorted(rear_approaches),
                     **({"queuePreviewMps2": rolling_demand} if rolling_demand is not None else {}),
+                    **({"scaleEstimate": scale_estimate} if scale_estimate else {}),
                     **({"meetingEstimate": revised_meeting} if revised_meeting else {}),
                     **({"parallelMarginM": parallel_margin} if parallel_margin is not None else {}),
                     **({"oncomingSideMarginM": 0.55} if meeting and name == "slow_for_traffic" else {}),
