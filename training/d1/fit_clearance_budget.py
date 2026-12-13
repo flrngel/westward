@@ -125,8 +125,22 @@ def grade(results, threshold):
     )
 
 
-def fit(root, parent, out):
+def coast_rows(sample):
+    # The original visual descriptor starts with speed, gap and lead
+    # velocity. Feature 139 is the original speed minus the planned speed.
+    rows = sample["obs"]
+    actions = sample["actions"]
+    use = []
+    for index, target, *_ in actions:
+        x = rows[int(index), 2:]
+        use.append(model.coasting(*x[:3], x[139], target))
+    return dict(obs=rows, actions=actions[np.asarray(use, dtype=bool)])
+
+
+def fit(root, parent, out, *, coast=False):
     data = load(root)
+    if coast:
+        data = {k: coast_rows(v) for k, v in data.items()}
     trainkeys = sorted(FLOW_TRAIN)
     dev = sorted(set(data) - set(trainkeys))
     if {k[:-1] for k in dev} & {k[:-1] for k in trainkeys}:
@@ -146,7 +160,7 @@ def fit(root, parent, out):
             break
     dev_grade = grade(val, cut)
     passed = bool(
-        cut == model.THRESHOLD
+        cut == (model.COAST_THRESHOLD if coast else model.THRESHOLD)
         and cv["selected"] >= 25
         and cv["seeds"] >= 3
         and cv["minimum"] >= 0.25
@@ -154,19 +168,24 @@ def fit(root, parent, out):
         and dev_grade["seeds"] >= 2
         and not dev_grade["negative"]
     )
-    report = dict(train=trainkeys, development=dev, trials=trials, validation=dev_grade, passed=passed)
+    report = dict(
+        coast=coast, train=trainkeys, development=dev, trials=trials, validation=dev_grade, passed=passed
+    )
     if passed:
         dest = out / "checkpoint"
         dest.mkdir()
         for file in parent.glob("*.safetensors"):
-            if file.name == model.FILE:
+            if file.name in (model.FILE, model.COAST_FILE):
                 raise ValueError("Already fitted")
             if file.name != renew.FILE:
                 shutil.copy2(file, dest / file.name)
         save_file(
             parameters(final),
-            dest / model.FILE,
-            metadata={**model.camera.meta(dest / model.WEIGHTS), "schema": model.SCHEMA},
+            dest / (model.COAST_FILE if coast else model.FILE),
+            metadata={
+                **model.camera.meta(dest / model.WEIGHTS),
+                "schema": model.COAST_SCHEMA if coast else model.SCHEMA,
+            },
         )
         setting = renew.load(parent)
         if setting:
@@ -178,7 +197,7 @@ def fit(root, parent, out):
             if renew.load(dest) != setting:
                 raise ValueError("Different renewal policy")
         restored = model.load(dest)
-        evaluate(data, trainkeys + dev, final, restored)
+        evaluate(data, trainkeys + dev, final, restored["coast"] if coast else restored)
         report["offered"] = [r for r in val if r[2] >= cut]
     (out / "report.json").write_text(json.dumps(report, indent=2))
     print(cv, dev_grade, passed)
@@ -188,7 +207,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for key in ("root", "parent", "out"):
         p.add_argument(key, type=Path)
+    p.add_argument(
+        "--coast", action="store_true", help="Restrict deployment to braking with surplus headway"
+    )
     args = p.parse_args()
     args.out.mkdir(parents=True)
     build(args.root, args.out / "examples")
-    fit(args.out / "examples", args.parent, args.out)
+    fit(args.out / "examples", args.parent, args.out, coast=args.coast)

@@ -13,6 +13,20 @@ from drivers.local_vision.trajectory_planner import pedal_acceleration
 FILE = "clearance-budget.safetensors"
 SCHEMA = "westward-clearance-budget-v1"
 THRESHOLD = 0.99
+COAST_FILE = "coast-budget.safetensors"
+COAST_SCHEMA = "westward-coast-budget-v1"
+COAST_THRESHOLD = 0.90
+
+
+def coasting(speed, gap, lead, reduction, target):
+    """Only soften a distinct brake command with surplus following room."""
+    return (
+        speed > 4.5
+        and reduction > 0.5
+        and lead < speed - 2
+        and gap >= 2.7 + 1.3 * speed
+        and target <= speed
+    )
 
 
 def budget(v, step, decel=3.8, reaction=0.45):
@@ -140,6 +154,10 @@ def alternatives(packet, scene):
 
 
 def load(path):
+    if (path / COAST_FILE).exists():
+        if (path / FILE).exists():
+            raise ValueError("Only one clearance estimator may control the same interval")
+        return {"coast": camera.load(path / COAST_FILE, path / WEIGHTS, schema=COAST_SCHEMA, width=182)}
     return camera.load(path / FILE, path / WEIGHTS, schema=SCHEMA, width=182)
 
 
@@ -160,15 +178,23 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
     ):
         return
     candidates = list(alternatives(packet, scene))
+    coast = isinstance(model, dict)
+    v = packet["vehicle"]["wheelSpeedMps"]
+    if coast:
+        vis = packet["vision"]
+        lead = max(0.0, v - (vis["closingMps"] or 0.0))
+        candidates = [
+            a for a in candidates if coasting(v, vis["frontGapM"], lead, v - plan["targetMps"], a[0])
+        ]
+        model = model["coast"]
     if not candidates:
         return
     image = camera.image_features(*camera.crop(jpeg), packet["vision"], packet["vehicle"], plan["path"])
     x = base_features(packet, scene, image)
     for target, required, _ in candidates:
         score = camera.probability(model, input_for(x, required))
-        if score < THRESHOLD:
+        if score < (COAST_THRESHOLD if coast else THRESHOLD):
             continue
-        v = packet["vehicle"]["wheelSpeedMps"]
         limit = v + 0.2 * pedal_acceleration(v, target)
         camera.sweep(
             planner,
@@ -179,7 +205,7 @@ def recheck(model, planner, prior, packet, scene, harness, jpeg):
             target,
             limit,
             score,
-            "camera clearance at the proposed speed",
+            "camera clearance while coasting" if coast else "camera clearance at the proposed speed",
             requiredClearanceM=required,
         )
         return

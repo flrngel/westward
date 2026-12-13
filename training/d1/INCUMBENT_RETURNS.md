@@ -372,3 +372,11 @@ The threshold of 0.99 was the first tested value with at least 0.25 m of extra c
 Even when the posterior supports a change, require room at the original range for a stationary object after the next exposure and an additional quarter second using 6.4 m/s² braking. Retain the independent confirmed-leader limit, required stops, full trajectory check, original curve speed cap and D1 maneuver authority. The next observation recalculates the proposal.
 
 For the paired development check, `grade_camera_pair.py --start-m 6925` requires both clips to start at 6,925 m. The default is still a bridge departure. The full journey gate remains frame zero only.
+
+### Coasting into surplus headway
+
+R811 removed the freeway collision in a fresh frame-zero drive. It reached 12,216.88 m at 1,800 s. Continuing to 2,400 s showed a separate failure. A bus blocked SW Walker Road across several green phases, with stationary cars between it and the camera. Progress ended at 12,304.96 m. All incident counters and off-road time remained zero. The run still missed the objective.
+
+R812 gained less than half a metre on the approach in development traffic 481093 and finished 3.41 m behind after 82 s. Do not use this checkpoint as the incumbent. Re-fitting the yield response on the R811 parent (R813) left every command unchanged on traffic 29443 for 55 seconds.
+
+Use `fit_clearance_budget.py --coast` to select only targets at or below current speed when a substantial brake demand coincides with surplus following room. The classifier still trains on all independent budget examples. Calibrate the cutoff on this subset of the omitted traffic, keeping all the original hard limits. At 0.90, 128 of 255 qualifying observations on excluded training drives and 17 of 65 on development drives were supported. The minimum offline braking margins were 0.88 and 1.50 m respectively. Count progress at multiple approach distances before the stop to distinguish earlier arrivals from a different standstill gap.
