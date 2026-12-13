@@ -111,6 +111,7 @@ def check(collision, actors, lane, model, path, forecast, x):
     return {
         "actor": a["id"],
         "originalConflictS": collision["timeS"],
+        "samples": 1 + int(x[22]),  # One current observation and each aligned history point.
         "motionQuarterSeconds": seq,
         "poseAllowanceM": updated["poseAllowanceM"],
         "source": "camera body edge quantile",
