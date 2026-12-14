@@ -7,6 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = {
+    "early-lanes": ("shared", "recovery", "early-lanes"),
     "native": ("shared", "native"),
     "recovery": ("shared", "recovery"),
 }

@@ -268,9 +268,13 @@ export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=f
           const {measure}=await import('../../training/d1/physical_lanes/teacher_wait.mjs');
           return measure(s,trip,net,job);
         },
-        async compareLane(side, approximateStation, reverse = false) {
+        async continueTrainingLane() {
+          const {continueStraight}=await import('../../training/d1/physical_lanes/browser_fork.mjs');
+          return continueStraight(s,trip,net);
+        },
+        async compareLane(side, approximateStation, reverse = false, seconds = 65, lift = false) {
         const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
-        return compare(s, trip, net, side, approximateStation, reverse);
+        return compare(s, trip, net, side, approximateStation, reverse, seconds, lift);
       }} : {}),
       // Reuse the renderer across independent, operator-side branch evaluations.
       resetTrial(options){

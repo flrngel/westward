@@ -1,5 +1,6 @@
 import {waitTrials} from './wait_trial.mjs';
 import {studentTeacher} from './student_teacher.mjs';
+import {laneTrial} from './return_trial.mjs';
 import {continuation} from './continuation.mjs';
 import {decisionTrial} from './decision_trial.mjs';
 // Audit the archival physical scene before adding any detached training-only labels.
@@ -65,7 +66,16 @@ for(const [index,seg]of manifest.segments.entries()){
       }
       writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify({job,modelViewSHA256:row.modelViewSHA256,exposureSHA256:row.inputSHA256,arms}));
       console.log('paired student/tutor',seed,index,job.frame);
-    }else{
+    }else if(job.type==='moving_queue_pair') {
+      if(![-1,1].includes(job.side)||job.pixels!==row.modelViewSHA256)throw Error('Unmatched photographed lane decision');
+      const arms={};const loc=rr.project(sim.ego.x,sim.ego.z,rr.index(job.station),-50,65);
+      for(const [name,side] of [['keep',0],['shift',job.side]]) {
+        arms[name]=laneTrial(sim,rr,loc.s,side,mod34,180);
+        fork.restore(base);if(fp()!==same)throw Error('A lane comparison altered its source');
+      }
+      writeFileSync(results+'/'+seed+'-'+index+'-'+job.frame+'.json',JSON.stringify({job,frame:sim.frame,
+        exposureSHA256:row.inputSHA256,modelViewSHA256:row.modelViewSHA256,...arms}));
+    } else {
     const speedProfile=job.type==='path_range',pairedDecision=job.type==='d1_brake_advance';
     if(speedProfile && (job.steering.length!==10 || job.steering.some(v=>!Number.isFinite(v)||Math.abs(v)>1) || !Number.isFinite(job.target) || !Number.isFinite(job.nominal)))throw Error('Invalid speed trial');
     const keep=pairedDecision?decisionTrial(sim,rr,job,false,mod34):speedProfile?speedTrial(sim,job,false,mod34):trial(sim,rr,job.station,0,mod34);fork.restore(base);if(fp()!==same)throw Error('Initial following state changed');
