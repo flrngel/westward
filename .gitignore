@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+.env
+.env.*
+.openai/
+__pycache__/
+*.pyc
+.venv/
+/artifacts/

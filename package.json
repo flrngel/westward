@@ -1,0 +1,21 @@
+{
+  "name": "westward-driving-simulator",
+  "version": "0.13.308",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "start": "node server/start.js",
+    "workers": "node server/workers.js"
+  },
+  "dependencies": {
+    "lucide": "^1.84.0",
+    "three": "0.187.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1",
+    "vite": "^8.0.0"
+  }
+}

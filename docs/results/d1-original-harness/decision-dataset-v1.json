@@ -1,0 +1,170 @@
+{
+  "manifest": {
+    "schema": "westward.d1-native-supervision.v1",
+    "corpus": "d1-nike-multiseed-0.13.143",
+    "splits": {
+      "train": {
+        "seeds": [
+          8421
+        ],
+        "rows": 588,
+        "labels": {
+          "proceed": 471,
+          "approach_stop": 63,
+          "yield": 19,
+          "slow_for_traffic": 6,
+          "creep": 29
+        },
+        "scenarios": {
+          "following_traffic": 91,
+          "clear_restart": 76,
+          "clear_cruise": 307,
+          "signal_approach": 35,
+          "red_light_hold": 8,
+          "queue_approach": 28,
+          "occupied_path_hold": 11,
+          "limited_visibility_creep": 2,
+          "green_release": 3,
+          "cautious_restart": 27
+        },
+        "sources": {
+          "traffic_rule": 582,
+          "successful_execution": 5,
+          "paired_outcome": 1
+        },
+        "corrected": 44,
+        "correctionsByScenario": {
+          "following_traffic": 6,
+          "occupied_path_hold": 11,
+          "clear_restart": 2,
+          "cautious_restart": 22,
+          "clear_cruise": 2,
+          "red_light_hold": 1
+        },
+        "rowsSHA256": "a26c614d20813ad43d938e79409cc1c180c15146feafd44ad56ec942dddc470c"
+      },
+      "validation": {
+        "seeds": [
+          17389
+        ],
+        "rows": 573,
+        "labels": {
+          "proceed": 458,
+          "approach_stop": 42,
+          "yield": 32,
+          "slow_for_traffic": 18,
+          "creep": 23
+        },
+        "scenarios": {
+          "following_traffic": 97,
+          "clear_cruise": 287,
+          "queue_approach": 19,
+          "occupied_path_hold": 31,
+          "signal_approach": 23,
+          "clear_restart": 84,
+          "green_release": 8,
+          "cautious_restart": 21,
+          "limited_visibility_creep": 2,
+          "red_light_hold": 1
+        },
+        "sources": {
+          "traffic_rule": 558,
+          "successful_execution": 14,
+          "paired_outcome": 1
+        },
+        "corrected": 46,
+        "correctionsByScenario": {
+          "following_traffic": 4,
+          "occupied_path_hold": 22,
+          "cautious_restart": 18,
+          "clear_restart": 1,
+          "red_light_hold": 1
+        },
+        "rowsSHA256": "c3005a6f56be0750f02a09f4122599ed6c936e1055373d143a613034fdd769a9"
+      },
+      "test": {
+        "seeds": [
+          29443
+        ],
+        "rows": 685,
+        "labels": {
+          "proceed": 550,
+          "slow_for_traffic": 14,
+          "approach_stop": 63,
+          "yield": 24,
+          "creep": 34
+        },
+        "scenarios": {
+          "following_traffic": 132,
+          "clear_cruise": 338,
+          "queue_approach": 22,
+          "signal_approach": 41,
+          "green_release": 14,
+          "clear_restart": 80,
+          "occupied_path_hold": 12,
+          "limited_visibility_creep": 3,
+          "red_light_hold": 12,
+          "cautious_restart": 31
+        },
+        "sources": {
+          "traffic_rule": 675,
+          "successful_execution": 9,
+          "paired_outcome": 1
+        },
+        "corrected": 48,
+        "correctionsByScenario": {
+          "following_traffic": 3,
+          "occupied_path_hold": 10,
+          "clear_cruise": 3,
+          "queue_approach": 1,
+          "cautious_restart": 31
+        },
+        "rowsSHA256": "b4994af62de4e1b48fdb3f78be0cd1938f2936afa54dd26705ba02e9e6db2420"
+      }
+    }
+  },
+  "verification": {
+    "schema": "westward.d1-dataset-check.v1",
+    "model": "LiquidAI/d1-2B-MLX-4bit",
+    "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+    "splits": {
+      "train": {
+        "rows": 588,
+        "corrected": 44,
+        "recordedBaseAgreement": 0.92517
+      },
+      "validation": {
+        "rows": 573,
+        "corrected": 46,
+        "recordedBaseAgreement": 0.919721
+      },
+      "test": {
+        "rows": 685,
+        "corrected": 48,
+        "recordedBaseAgreement": 0.929927
+      }
+    },
+    "nativeCheck": {
+      "trainDecisionsRead": 5,
+      "testedActions": [
+        "creep",
+        "proceed",
+        "yield",
+        "approach_stop",
+        "slow_for_traffic"
+      ],
+      "allRecordedChoicesReproduced": true,
+      "supervisedTarget": "creep",
+      "originalAnswer": "yield",
+      "inMemoryExampleLossBefore": 0.7488385525329304,
+      "inMemoryExampleLossAfter": 0.7476198287027541,
+      "checkpointSaved": false,
+      "heldOutInputsRead": 2
+    }
+  },
+  "archive": {
+    "file": "d1-driving-decisions-sft-v1.zip",
+    "bytes": 451819303,
+    "sha256": "40067cae224e83f4e69d86366a3baa60d26f1275729d4c729e765ab2dc5360e5"
+  }
+}

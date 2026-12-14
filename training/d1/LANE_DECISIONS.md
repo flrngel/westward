@@ -1,0 +1,44 @@
+# Low-speed choices beside traffic
+
+The V5 experiment extends the V3 examples used to train Halo V4. It adds examples only when the native menu contains yield and proceed. No other menu, camera processing, control limit or planner choice changes. The D1 backbone remains frozen.
+
+- A correction needs two clean three-second branches from identical starting conditions. The intervention changes the first action. D1 controls both continuations. We keep the actual warmed input, which can have different camera track identities from the archived drive. Its original choice, query and available paths must still agree. A release must gain at least 0.5 m with at least 3 m of forward clearance and 0.75 m of person clearance.
+- Retention examples keep an executed choice with a clean continuation. Low-speed releases require adjacent traffic, visible pavement, no relevant crossing or stop, at least 7 m of progress and space ahead for the next three seconds. Holds require evidence of a close obstacle or person. These are conservative imitation labels. They do not establish which action was optimal.
+- Camera pixels, reconstruction, instruments, navigation and feasible actions are available at inference. Traffic geometry and future outcomes are used only for offline review. No evaluator or episode data goes into the D1 prompt or fitted representation.
+- The validation roads and the 35 m buffer come from V3. Training uses seeds 8421 and 17389. Seed 29443 is a previously inspected diagnostic. Seed 61583 is reserved for driving comparisons. Neither contributes gradients. Consecutive views of the same encounter are not independent examples.
+
+The scope is a simulated commute. Short continuations cannot establish full-trip completion or real-world safety. The existing V3 dataset card describes the unchanged prefix of each split.
+
+## Local fitting and reproducibility
+
+Run from the simulator repository with the pinned D1 MLX environment (Python 3.12, mlx-vlm 0.8.1, SciPy and safetensors). Use the Westward directory from the frozen V4 kit or Halo checkout 03c914c510fe8656e93fbb1936d0e1b4064bab9c. Set RUN to a fresh working directory containing the reviewed forks. The recorded branches are local experiment artifacts. The comparison hashes in the review ledger intentionally bind the exact trials.
+
+```sh
+export PYTHONPATH="$PWD:$PWD/training/d1"
+export HF_HUB_OFFLINE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+W="$PWD/artifacts/westward-halo-v4/code/competition/westward"
+V="$HOME/.cache/self-drive/training/halo-v4-61583"
+D="$HOME/.cache/self-drive/datasets"
+RUN="$HOME/.cache/self-drive/training/d1-local-v5-20261207"
+python training/d1/lane_decisions.py "$D/d1-driving-decisions-v3" \
+  "$D/d1-nike-multiseed-0.13.143" "$RUN/forks" \
+  docs/results/d1-original-harness/lane-forks.json "$RUN/dataset"
+for split in train validation test; do
+  python "$W/extract.py" "$RUN/dataset" "$RUN/dataset/features/$split" "$split"
+done
+python "$W/audit_inputs.py" "$RUN/dataset" "$RUN/dataset/features"
+```
+
+Once the features exist, repeat only the following fit in a fresh output directory. All six fits use the same frozen D1 activations. The optional CPU parity check needs PyTorch, Transformers, datasets, PyYAML, NumPy, SciPy and safetensors. No Modal account or remote trainer is used by either command.
+
+```sh
+python training/d1/local_lane_fit.py "$W" "$V/features" "$V/westward-d1-halo-v4" \
+  "$RUN/dataset" "$RUN/fits"
+python training/d1/check_lane_recipe.py "$RUN/fits" "$RUN/dataset" "$RUN/precise-cpu"
+```
+
+The first three fits vary the share of demonstrated releases in the new imitation targets (20%, 40%, 60%). The other three use the same mixtures with a wider visual kernel and separate measurements of lateral proximity, pavement, visibility, signal and front clearance. The original readout remains active for all other menus. Earlier checkpoints retain their original encoder. No threshold forces a maneuver.
+
+Candidates must fit the training decisions and retain every correct validation choice from V4. The primary rank is validation errors. The tie-break is the mean of the two class-specific negative log likelihoods on added validation rows. Lower is better. There is only one additional hold in that partition. This is a selection metric with high uncertainty. The traffic-seed diagnostic is scored after selection and is never used as a gradient source.
+
+The selected checkpoint is the directory named in `fits/results.json`. Supply it to the simulator recorder with `--checkpoint`. The portable recipe is under `fits/halo`. Its `features/train` contains the final ordered inputs and soft targets. Use that directory tree unchanged, including its encoder, when running the trainer inside a compatible Halo environment. The later command is `PYTHONPATH="$HALO_ROOT" python "$BUNDLE/competition/westward/train.py" "$NEW_MODEL" --data "$BUNDLE"`, where BUNDLE points to the extracted recipe root. The CPU parity check runs the exported model and optimizer with shuffled full batches. It does not instantiate Halo's trainer or predict GPU bitwise identity.

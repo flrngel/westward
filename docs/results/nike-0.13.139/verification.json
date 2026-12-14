@@ -1,0 +1,143 @@
+{
+  "episode": "9fbe3425-7713-4784-9813-88465f1bf220",
+  "version": "0.13.139",
+  "model": "LiquidAI/d1-2B-MLX-4bit",
+  "modelRevision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+  "observedTrafficCounts": [
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98
+  ],
+  "groundedCameraInputs": 18496,
+  "modelDecisions": 18496,
+  "selectedModelFirstChoice": 13052,
+  "oneFeasibleAction": 5444,
+  "instrumentSamples": 221941,
+  "verifiedThroughFrame": 221950,
+  "elapsedSimS": 3699.166666686157,
+  "odometerM": 14428.307067219655,
+  "atGoal": true,
+  "maxMph": 39.91948628538198,
+  "meanMph": 8.724993118435778,
+  "meanMphWhileMoving": 11.752522244986748,
+  "movingMinimumMph": 1,
+  "collisions": 0,
+  "peopleHit": 0,
+  "contactCounts": {
+    "contacts": 0,
+    "peopleHit": 0,
+    "knockdowns": 0,
+    "fatalities": 0,
+    "cyclistsHit": 0,
+    "dismounts": 0
+  },
+  "signalCrossings": {
+    "green": 37,
+    "amber": 1
+  },
+  "choices": {
+    "proceed": 9837,
+    "creep": 569,
+    "yield": 5947,
+    "slow_for_traffic": 526,
+    "ease_right": 188,
+    "ease_left": 183,
+    "approach_stop": 1128,
+    "approach_crosswalk": 11,
+    "change_right": 1,
+    "abort_change": 1,
+    "keep_right": 71,
+    "approach_junction": 33,
+    "clear_rear": 1
+  },
+  "modelPreferences": {
+    "proceed": 9837,
+    "creep": 569,
+    "sole feasible maneuver": 5444,
+    "slow_for_traffic": 526,
+    "ease_right": 188,
+    "ease_left": 183,
+    "approach_stop": 1128,
+    "yield": 503,
+    "approach_crosswalk": 11,
+    "change_right": 1,
+    "abort_change": 1,
+    "keep_right": 71,
+    "approach_junction": 33,
+    "clear_rear": 1
+  },
+  "video": {
+    "width": 1600,
+    "height": 900,
+    "avg_frame_rate": "20/1",
+    "duration": "464.400000",
+    "nb_frames": "9288",
+    "side_data_list": [
+      {}
+    ]
+  },
+  "chapters": [
+    {
+      "odometerM": 5000,
+      "street": "W Burnside Road",
+      "videoSeconds": 175.0
+    },
+    {
+      "odometerM": 9000,
+      "street": "SW Barnes Road",
+      "videoSeconds": 308.43
+    },
+    {
+      "odometerM": 12305,
+      "street": "SW Walker Road",
+      "videoSeconds": 421.52
+    },
+    {
+      "odometerM": 14000,
+      "street": "SW Walker Road",
+      "videoSeconds": 457.35
+    }
+  ]
+}

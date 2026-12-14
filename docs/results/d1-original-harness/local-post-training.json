@@ -1,0 +1,171 @@
+{
+  "simulationBase": "3969c70e1d9d16b5a487f81fd93a2dffc1f04683",
+  "trainingCode": "78ddea1",
+  "dataset": {
+    "sourceSHA256": "90402ce36c399f18a32f8549ec59cd365f1de02f79c32413f581e8b3fc3edd79",
+    "cameraArchiveSHA256": "9767417d050be03b591bb1699e797cebb38d6127057d401cad7d651e242bab94",
+    "counts": {
+      "train": {
+        "maneuver": 1148,
+        "priority": 276,
+        "binding_constraint": 215,
+        "corrected": 11
+      },
+      "validation": {
+        "maneuver": 268,
+        "priority": 68,
+        "binding_constraint": 59,
+        "corrected": 7
+      },
+      "test": {
+        "priority": 69,
+        "binding_constraint": 51,
+        "corrected": 4,
+        "maneuver": 269
+      }
+    },
+    "holdouts": [
+      [
+        2400,
+        3400,
+        "validation"
+      ],
+      [
+        4600,
+        5650,
+        "test"
+      ],
+      [
+        7700,
+        8700,
+        "validation"
+      ],
+      [
+        11300,
+        12400,
+        "test"
+      ]
+    ],
+    "splitGuardM": 65,
+    "labelSources": [
+      "recorded D1 choice",
+      "unambiguous hold constraint"
+    ]
+  },
+  "localPostTraining": {
+    "optimizerSteps": 356,
+    "validationBase": {
+      "rows": 336,
+      "nll": 0.5603367750091989,
+      "maneuverAgreement": 1.0,
+      "explanationAccuracy": 0.8813559322033898,
+      "explanationNLL": 0.4247815107666766
+    },
+    "selected": {
+      "epoch": 4,
+      "direction": "constrained",
+      "scale": 1.0,
+      "rows": 336,
+      "nll": 0.5512307680006174,
+      "maneuverAgreement": 0.996268656716418,
+      "explanationAccuracy": 0.9830508474576272,
+      "explanationNLL": 0.3878686815854111
+    },
+    "selectedValidationObjective": 0.9390994495860285,
+    "base": "LiquidAI/d1-2B-MLX-4bit",
+    "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+    "parameter": "language_model.model.embedding_norm.weight",
+    "trainable": 2048,
+    "maxWeightChange": 0.7290587425231934,
+    "testBase": {
+      "rows": 338,
+      "agree": 334,
+      "nll": 0.501067941115362,
+      "byHead": {
+        "priority": [
+          65,
+          69
+        ],
+        "maneuver": [
+          269,
+          269
+        ]
+      },
+      "reviewedExplanations": [
+        47,
+        51
+      ]
+    },
+    "reloadExact": true,
+    "testTuned": {
+      "rows": 338,
+      "agree": 332,
+      "nll": 0.4942496797941731,
+      "byHead": {
+        "priority": [
+          63,
+          69
+        ],
+        "maneuver": [
+          269,
+          269
+        ]
+      },
+      "reviewedExplanations": [
+        47,
+        51
+      ]
+    }
+  },
+  "checkpoint": {
+    "originalWeightsSHA256": "0b638f4d347f14411e4b2e66b10d0c8ec952156840844d0260bbd2f33bcc2a26",
+    "candidateWeightsSHA256": "6175bb0f90c8978eadee51f2c5f49d9840e41c6a339f6c083745f282178f1b8f",
+    "tensor": "language_model.model.embedding_norm.weight",
+    "changedWeights": 2038,
+    "totalTensorWeights": 2048,
+    "otherCheckpointBytesIdentical": true
+  },
+  "pairedDrive": {
+    "seed": 8421,
+    "route": 2,
+    "traffic": "moderate",
+    "baseRows": 300,
+    "candidateRows": 300,
+    "pairedRows": 300,
+    "historicalBaseMatches": {
+      "modelViewSHA256": 300,
+      "modelInput": 300,
+      "modelQuery": 300,
+      "answers": 300,
+      "command": 300
+    },
+    "identicalAppliedCommands": 300,
+    "identicalSelectedPaths": 300,
+    "firstDifferentCommandFrame": null,
+    "base": {
+      "model": "LiquidAI/d1-2B-MLX-4bit",
+      "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+      "reason": "Evaluation window complete",
+      "seconds": 60.0,
+      "odometerM": 344.3640914251055,
+      "remainingM": 14109.470804710127,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "atGoal": false
+    },
+    "candidate": {
+      "model": "mlx4",
+      "revision": "e0947180120d30ae878e57e58b41eede2a0e678c15565531d656fd5be99f6786",
+      "reason": "Evaluation window complete",
+      "seconds": 60.0,
+      "odometerM": 344.3640914251055,
+      "remainingM": 14109.470804710127,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "atGoal": false
+    }
+  },
+  "disposition": "Retain original D1 as the default. Experimental checkpoint available for explicit selection."
+}

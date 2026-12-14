@@ -1,0 +1,212 @@
+{
+  "settings": {
+    "seed": 61583,
+    "routeIndex": 2,
+    "trafficDensity": "moderate",
+    "simulatorVersion": "0.13.148",
+    "controlHz": 5,
+    "instrumentHz": 60,
+    "detectorRevision": "78c368f74ce73ee28fc7a1be418a598c71b58b52",
+    "roadSurfaceRevision": "64e537ca2bf6bf2afc13727ee6bb61cfca9e1048",
+    "episodeLimitSeconds": 4200
+  },
+  "base": {
+    "commonTime": {
+      "seconds": 2381.0,
+      "odometerM": 9352.425,
+      "remainingM": 5096.901,
+      "belowOneMphSeconds": 610.6,
+      "modelCalls": 5084,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Barnes Road",
+      "atGoal": false
+    },
+    "policy": "LiquidAI/d1-2B-MLX-4bit",
+    "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+    "reason": "Less than 2 m traveled in 90 seconds",
+    "final": {
+      "seconds": 2381.0,
+      "odometerM": 9352.425,
+      "remainingM": 5096.901,
+      "belowOneMphSeconds": 610.6,
+      "modelCalls": 5084,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Barnes Road",
+      "atGoal": false
+    },
+    "peakMph": 39.81,
+    "offRoadSeconds": 0.0,
+    "controlTicks": 11905,
+    "segmentCount": 1,
+    "calledManeuvers": {
+      "proceed": 3422,
+      "slow_for_traffic": 347,
+      "approach_stop": 672,
+      "yield": 234,
+      "creep": 195,
+      "approach_crosswalk": 1,
+      "ease_right": 136,
+      "ease_left": 44,
+      "keep_right": 33
+    },
+    "last90sMostFrequent": [
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": null,
+        "ticks": 445
+      },
+      {
+        "authority": "model",
+        "maneuver": "proceed",
+        "constraint": null,
+        "ticks": 3
+      },
+      {
+        "authority": "model",
+        "maneuver": "ease_left",
+        "constraint": "yield to car blocking front left",
+        "ticks": 1
+      },
+      {
+        "authority": "model",
+        "maneuver": "yield",
+        "constraint": null,
+        "ticks": 1
+      }
+    ],
+    "memoryPeakBytes": 6480283208,
+    "video": {
+      "width": 1600,
+      "height": 900,
+      "duration": "299.600000",
+      "nb_frames": "5992",
+      "side_data_list": [
+        {}
+      ]
+    },
+    "resultSHA256": "c88e8e76c7cbeee8c91160890e64737ff362d029d249700d52a5a1afa608e38e"
+  },
+  "candidate": {
+    "commonTime": {
+      "seconds": 2381.0,
+      "odometerM": 9503.167,
+      "remainingM": 4943.894,
+      "belowOneMphSeconds": 626.0,
+      "modelCalls": 5055,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "Connecting ramp",
+      "atGoal": false
+    },
+    "policy": "westward-d1-halo-v4",
+    "revision": "ee2b9a37b38242736af923e40dbf8efd235bda5c34dfac0ba1766fe961a78bee",
+    "reason": "Nike entrance reached",
+    "final": {
+      "seconds": 3414.783,
+      "odometerM": 14427.712,
+      "remainingM": 0,
+      "belowOneMphSeconds": 928.2,
+      "modelCalls": 6895,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Murray Boulevard",
+      "atGoal": true
+    },
+    "peakMph": 39.99,
+    "offRoadSeconds": 0.0,
+    "controlTicks": 17074,
+    "segmentCount": 1,
+    "calledManeuvers": {
+      "proceed": 4568,
+      "slow_for_traffic": 375,
+      "approach_stop": 940,
+      "yield": 365,
+      "creep": 381,
+      "ease_right": 112,
+      "approach_crosswalk": 22,
+      "ease_left": 85,
+      "keep_right": 34,
+      "approach_junction": 13
+    },
+    "last90sMostFrequent": [
+      {
+        "authority": "model",
+        "maneuver": "proceed",
+        "constraint": null,
+        "ticks": 213
+      },
+      {
+        "authority": "model",
+        "maneuver": "yield",
+        "constraint": null,
+        "ticks": 137
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "car conflicts with the forward path",
+        "ticks": 28
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": null,
+        "ticks": 17
+      }
+    ],
+    "memoryPeakBytes": 6660704152,
+    "video": {
+      "width": 1600,
+      "height": 900,
+      "duration": "428.850000",
+      "nb_frames": "8577",
+      "side_data_list": [
+        {}
+      ]
+    },
+    "resultSHA256": "8ed3919f1290fe8f9fe9104a704d17bc28dce379078f83cc1d54d1c1c80e34c5"
+  },
+  "firstChange": {
+    "frame": 3396,
+    "seconds": 56.6,
+    "street": "West Burnside Street",
+    "inputSHA256": "21406fb4a467054e6fe20bd3469f161aa9950cb56efad9180cd7962288eedf53",
+    "modelViewSHA256": "d2eee400c789a37b7d8297cf42024356dd8c81f1ad72bc714631d4573bebb969",
+    "base": {
+      "maneuver": {
+        "type": "choice",
+        "choice": "proceed",
+        "confidence": 0.37904228404454693,
+        "probabilities": {
+          "yield": 0.34121050251536195,
+          "proceed": 0.37904228404454693,
+          "creep": 0.27974721344009107
+        }
+      }
+    },
+    "candidate": {
+      "maneuver": {
+        "type": "choice",
+        "choice": "creep",
+        "confidence": 0.41931518162465453,
+        "probabilities": {
+          "yield": 0.1867042312320079,
+          "proceed": 0.39398058714333756,
+          "creep": 0.41931518162465453
+        }
+      }
+    }
+  },
+  "verifiedPrefixExposures": 284
+}

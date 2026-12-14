@@ -1,0 +1,139 @@
+{
+  "scenario": {
+    "route": "Burnside Bridge departure toward Nike",
+    "seed": 8421,
+    "density": "moderate",
+    "seconds": 60.0,
+    "version": "0.13.142",
+    "model": "LiquidAI/d1-2B-MLX-4bit",
+    "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5"
+  },
+  "prior": {
+    "modelCalls": 300,
+    "lowSpeedTicks": 84,
+    "odometerM": 344.3640914251055,
+    "contacts": 0
+  },
+  "temporal": {
+    "controlTicks": 300,
+    "modelCalls": 116,
+    "lowSpeedTicks": 103,
+    "lowSpeedCalls": 23,
+    "forcedControlTicks": 14,
+    "raw": {
+      "consecutiveFreshPairs": 1927,
+      "axisRateP95DegS": 173.9,
+      "axisRateOver150DegS": 121,
+      "matchedCenters": 50,
+      "meanCenterErrorM": 0.792,
+      "matchedAxes": 49,
+      "meanAxisErrorDeg": 8.41
+    },
+    "temporal": {
+      "consecutiveFreshPairs": 1927,
+      "axisRateP95DegS": 64.99,
+      "axisRateOver150DegS": 3,
+      "matchedCenters": 50,
+      "meanCenterErrorM": 0.801,
+      "matchedAxes": 50,
+      "meanAxisErrorDeg": 8.73
+    },
+    "axisRatesByRange": {
+      "18mAndBeyond": {
+        "pairs": 1009,
+        "rawP95DegS": 148.6,
+        "temporalP95DegS": 60.36
+      },
+      "8to18m": {
+        "pairs": 598,
+        "rawP95DegS": 179.65,
+        "temporalP95DegS": 71.63
+      },
+      "under8m": {
+        "pairs": 320,
+        "rawP95DegS": 217.13,
+        "temporalP95DegS": 73.22
+      }
+    },
+    "effectiveModelHz": 1.9333333333333333,
+    "odometerM": 344.39777275574824,
+    "contacts": 0,
+    "peopleHit": 0,
+    "collisions": 0,
+    "redCrossings": 0
+  },
+  "dataset": {
+    "events": 126,
+    "modelCalls": 116,
+    "controlTicks": 300,
+    "cameraHash": "3229b3cfba8f18b8eb7b107d36f4c408139b941816ac1bb4d92974f39065799d",
+    "logHash": "092649f266c34c20fa9f7cf0f530c6e3266ab827d9d470c27e5480da2d76536a",
+    "reviewedManeuverTargets": 0
+  },
+  "pairedDeparture": {
+    "schema": "westward.paired-decision.v1",
+    "startFrame": 0,
+    "caseSHA256": "baab56f69b24132131dc3d7a3fbb8d9eb9efab182db3ac9e39e9cce9dbf44f93",
+    "feasible": [
+      "yield",
+      "proceed"
+    ],
+    "trials": [
+      {
+        "action": "proceed",
+        "authority": "model",
+        "sourceSHA256": "092649f266c34c20fa9f7cf0f530c6e3266ab827d9d470c27e5480da2d76536a",
+        "outcome": {
+          "sequence": 1,
+          "window": "next_3s",
+          "complete": true,
+          "startFrame": 0,
+          "endFrame": 180,
+          "controls": 15,
+          "slowSeconds": 0.2,
+          "redCrossings": 0,
+          "collisions": 0,
+          "contacts": 0,
+          "peopleHit": 0,
+          "offRoadSeconds": 0.0,
+          "distanceM": 7.3988811881022,
+          "routeProgressM": null,
+          "remainingMAtEnd": 14446.948304059097,
+          "disabled": false,
+          "minimumObservedGapM": 28.04,
+          "peakAbsAccelerationMps2": 1.79,
+          "minimumObservedTtcS": 7.04
+        }
+      },
+      {
+        "action": "yield",
+        "authority": "experiment",
+        "sourceSHA256": "b0bb7735d78057a0e8864df3e5dca12773316c02b5cc878ea0e3e8d4d46765d4",
+        "outcome": {
+          "sequence": 1,
+          "window": "next_3s",
+          "complete": true,
+          "startFrame": 0,
+          "endFrame": 180,
+          "controls": 15,
+          "slowSeconds": 1.5999999999999999,
+          "redCrossings": 0,
+          "collisions": 0,
+          "contacts": 0,
+          "peopleHit": 0,
+          "offRoadSeconds": 0.0,
+          "distanceM": 2.4352442431311263,
+          "routeProgressM": null,
+          "remainingMAtEnd": 14451.911941004068,
+          "disabled": false,
+          "minimumObservedGapM": 27.99,
+          "peakAbsAccelerationMps2": 1.79,
+          "minimumObservedTtcS": 14.81
+        }
+      }
+    ],
+    "firstMinusSecondRouteProgressM": 4.963636944970858,
+    "label": null,
+    "labelStatus": "needs_independent_review"
+  }
+}

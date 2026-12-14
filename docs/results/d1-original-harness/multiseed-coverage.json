@@ -1,0 +1,449 @@
+{
+  "policy": "LiquidAI/d1-2B-MLX-4bit",
+  "revision": "afeb4a3141bf4040cbc312d0ccc14eac719024c5",
+  "simulatorVersion": "0.13.143",
+  "routeLengthM": 14454.35,
+  "trafficDensity": "moderate",
+  "continuousArrivals": 0,
+  "collection": {
+    "events": 28702,
+    "modelCalls": 22491,
+    "controlTicks": 60807,
+    "instrumentSamples": 729409
+  },
+  "scenarioEncounters": {
+    "perceived_red_wait": 88,
+    "perceived_green_release": 62,
+    "sustained_stop": 450,
+    "restart_after_stop": 343,
+    "closing_lead": 766,
+    "visible_crosswalk": 188,
+    "vulnerable_road_user_conflict": 429,
+    "lateral_path_available": 20,
+    "lateral_path_selected": 3,
+    "reverse_available": 11,
+    "reverse_selected": 0,
+    "occluded_junction": 30,
+    "forced_hold": 1722
+  },
+  "geography": {
+    "schema": "westward.physical-route-density.v1",
+    "binWidthM": 25,
+    "routeBins": 579,
+    "binsWithAnySeed": 575,
+    "binsWithEverySeed": 571,
+    "runs": [
+      {
+        "index": "8421/geography-25m.json",
+        "seed": 8421,
+        "split": "train",
+        "binWidthM": 25,
+        "routeBins": 579,
+        "observedBins": 574,
+        "movingBins": 574,
+        "movingExposures": 12013,
+        "belowOneMphExposures": 5577,
+        "minimumExposuresPerObservedBin": 7
+      },
+      {
+        "index": "17389/geography-25m.json",
+        "seed": 17389,
+        "split": "validation",
+        "binWidthM": 25,
+        "routeBins": 579,
+        "observedBins": 574,
+        "movingBins": 573,
+        "movingExposures": 13471,
+        "belowOneMphExposures": 8369,
+        "minimumExposuresPerObservedBin": 7
+      },
+      {
+        "index": "29443/geography-25m.json",
+        "seed": 29443,
+        "split": "test",
+        "binWidthM": 25,
+        "routeBins": 579,
+        "observedBins": 572,
+        "movingBins": 571,
+        "movingExposures": 13352,
+        "belowOneMphExposures": 8025,
+        "minimumExposuresPerObservedBin": 7
+      }
+    ]
+  },
+  "reviewedManeuverTargets": 0,
+  "runs": [
+    {
+      "seed": 8421,
+      "split": "train",
+      "primary": {
+        "arrived": false,
+        "terminal": "Less than 2 m traveled in 90 seconds",
+        "distanceM": 4880.505932475455,
+        "seconds": 1228.3999999992116,
+        "collisions": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "recordings": 6,
+      "counts": {
+        "events": 8437,
+        "modelCalls": 6917,
+        "controlTicks": 17590,
+        "instrumentSamples": 211014
+      },
+      "unobservedGapM": 148.91,
+      "terminals": {
+        "Less than 2 m traveled in 90 seconds": 4,
+        "Contact with a vehicle or solid obstacle": 1,
+        "Nike entrance reached": 1
+      },
+      "entranceRun": {
+        "directory": "8421/sections/from-09775m",
+        "startStationM": 9775,
+        "distanceFromEntranceM": 9.929894939212122,
+        "atGoal": true,
+        "reason": "Nike entrance reached"
+      },
+      "allRecordingsCollisions": 1,
+      "allRecordingsPeopleHit": 0,
+      "allRecordingsRedCrossings": 0,
+      "evaluatorCases": {
+        "green_at_stop_line_unresolved": 0,
+        "green_at_stop_line_recognized": 33,
+        "red_at_stop_line_recognized": 13,
+        "fallen_person_in_forward_corridor": 0,
+        "mapped_stop_control_ahead": 0
+      },
+      "evaluatorTraffic": {
+        "exposures": 17590,
+        "withActors": 16956,
+        "withOnRouteSignal": 8487,
+        "withOnRouteStopControl": 0,
+        "withFallenPerson": 64,
+        "npcContactEvents": 8,
+        "egoContactEvents": 0
+      },
+      "peakRecorderBytes": 6312411472,
+      "matchedDecision": {
+        "path": "8421/matched/yield-at-6876.pair.json",
+        "caseSHA256": "2726889e67908a7e19cd5f5fee3576dd38013a87337716f5ac9fa48a05dd79e1",
+        "startFrame": 6876,
+        "actions": [
+          "creep",
+          "yield"
+        ],
+        "threeSecondProgressDifferenceM": -0.3672609995574021,
+        "label": null
+      },
+      "matchedRampDecision": {
+        "path": "8421/sections/from-09426m/matched/creep-at-4176.pair.json",
+        "caseSHA256": "0fd5d5c8b2aff16cec47ff4709cb9c7e2a49f19270a61add4dd87e4eaa9f5b78",
+        "startFrame": 4176,
+        "actions": [
+          "yield",
+          "creep"
+        ],
+        "threeSecondProgressDifferenceM": -3.4729700700618196,
+        "label": null,
+        "collisions": [
+          0,
+          0
+        ],
+        "peopleHit": [
+          0,
+          0
+        ],
+        "redCrossings": [
+          0,
+          0
+        ],
+        "offRoadSeconds": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "seed": 17389,
+      "split": "validation",
+      "primary": {
+        "arrived": false,
+        "terminal": "Less than 2 m traveled in 90 seconds",
+        "distanceM": 2073.0372723868168,
+        "seconds": 739.1999999996564,
+        "collisions": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "recordings": 9,
+      "counts": {
+        "events": 10075,
+        "modelCalls": 7628,
+        "controlTicks": 21840,
+        "instrumentSamples": 261981
+      },
+      "unobservedGapM": 149.14,
+      "terminals": {
+        "Less than 2 m traveled in 90 seconds": 7,
+        "Contact with a vehicle or solid obstacle": 1,
+        "Nike entrance reached": 1
+      },
+      "entranceRun": {
+        "directory": "17389/sections/from-09778m",
+        "startStationM": 9778,
+        "distanceFromEntranceM": 9.887636167697758,
+        "atGoal": true,
+        "reason": "Nike entrance reached"
+      },
+      "allRecordingsCollisions": 1,
+      "allRecordingsPeopleHit": 0,
+      "allRecordingsRedCrossings": 0,
+      "evaluatorCases": {
+        "green_at_stop_line_unresolved": 2,
+        "green_at_stop_line_recognized": 34,
+        "red_at_stop_line_recognized": 17,
+        "fallen_person_in_forward_corridor": 1,
+        "mapped_stop_control_ahead": 0
+      },
+      "evaluatorTraffic": {
+        "exposures": 21840,
+        "withActors": 21374,
+        "withOnRouteSignal": 10515,
+        "withOnRouteStopControl": 0,
+        "withFallenPerson": 622,
+        "npcContactEvents": 5,
+        "egoContactEvents": 0
+      },
+      "peakRecorderBytes": 6097536272,
+      "matchedDecision": {
+        "path": "17389/matched/yield-at-1656.pair.json",
+        "caseSHA256": "0d78830efdd092cbfae0e0a5674f0870c5d96153844e61d843bbac9e59bf7f54",
+        "startFrame": 1656,
+        "actions": [
+          "approach_stop",
+          "yield"
+        ],
+        "threeSecondProgressDifferenceM": -0.9075361651866842,
+        "label": null
+      },
+      "matchedRampDecision": {
+        "path": "17389/sections/from-09423m/matched/creep-at-1620.pair.json",
+        "caseSHA256": "e5761aa7b642d2e17bf938c82dfc1a398d58d194b2c2b3bb2cc64ce73fd0b463",
+        "startFrame": 1620,
+        "actions": [
+          "yield",
+          "creep"
+        ],
+        "threeSecondProgressDifferenceM": -2.5982952233689502,
+        "label": null,
+        "collisions": [
+          0,
+          0
+        ],
+        "peopleHit": [
+          0,
+          0
+        ],
+        "redCrossings": [
+          0,
+          0
+        ],
+        "offRoadSeconds": [
+          0.0,
+          0.0
+        ]
+      }
+    },
+    {
+      "seed": 29443,
+      "split": "test",
+      "primary": {
+        "arrived": false,
+        "terminal": "Less than 2 m traveled in 90 seconds",
+        "distanceM": 1345.8867942474233,
+        "seconds": 485.599999999887,
+        "collisions": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "recordings": 10,
+      "counts": {
+        "events": 10190,
+        "modelCalls": 7946,
+        "controlTicks": 21377,
+        "instrumentSamples": 256414
+      },
+      "unobservedGapM": 224.48,
+      "terminals": {
+        "Less than 2 m traveled in 90 seconds": 7,
+        "Contact with a vehicle or solid obstacle": 2,
+        "Nike entrance reached": 1
+      },
+      "entranceRun": {
+        "directory": "29443/sections/from-11080m",
+        "startStationM": 11080,
+        "distanceFromEntranceM": 9.968996598616938,
+        "atGoal": true,
+        "reason": "Nike entrance reached"
+      },
+      "allRecordingsCollisions": 2,
+      "allRecordingsPeopleHit": 0,
+      "allRecordingsRedCrossings": 0,
+      "evaluatorCases": {
+        "green_at_stop_line_unresolved": 4,
+        "green_at_stop_line_recognized": 39,
+        "red_at_stop_line_recognized": 27,
+        "fallen_person_in_forward_corridor": 0,
+        "mapped_stop_control_ahead": 0
+      },
+      "evaluatorTraffic": {
+        "exposures": 21377,
+        "withActors": 21274,
+        "withOnRouteSignal": 11549,
+        "withOnRouteStopControl": 0,
+        "withFallenPerson": 363,
+        "npcContactEvents": 12,
+        "egoContactEvents": 0
+      },
+      "peakRecorderBytes": 6357107720,
+      "matchedDecision": {
+        "path": "29443/matched/yield-at-4092.pair.json",
+        "caseSHA256": "a877db11f49646ada27c2516a682016f9be233838457ca505e547846e8309177",
+        "startFrame": 4092,
+        "actions": [
+          "proceed",
+          "yield"
+        ],
+        "threeSecondProgressDifferenceM": 1.4749409349806228,
+        "label": null
+      },
+      "matchedRampDecision": {
+        "path": "29443/sections/from-09423m/matched/creep-at-2328.pair.json",
+        "caseSHA256": "0a6dfb0a3f48af5568f1e3c11c7b929cd88b3ac832bde40aabe61ace5438b805",
+        "startFrame": 2328,
+        "actions": [
+          "yield",
+          "creep"
+        ],
+        "threeSecondProgressDifferenceM": -0.6934640905001288,
+        "label": null,
+        "collisions": [
+          0,
+          0
+        ],
+        "peopleHit": [
+          0,
+          0
+        ],
+        "redCrossings": [
+          0,
+          0
+        ],
+        "offRoadSeconds": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  ],
+  "independentSpatialProbes": {
+    "recordings": 13,
+    "counts": {
+      "events": 236,
+      "modelCalls": 200,
+      "controlTicks": 520,
+      "instrumentSamples": 6097
+    },
+    "geography": [
+      {
+        "index": "8421/geography-with-probes.json",
+        "seed": 8421,
+        "split": "train",
+        "binWidthM": 25,
+        "routeBins": 579,
+        "observedBins": 578,
+        "movingBins": 577,
+        "movingExposures": 12107,
+        "belowOneMphExposures": 5643,
+        "minimumExposuresPerObservedBin": 7,
+        "unobservedBins": [
+          14450
+        ]
+      },
+      {
+        "index": "17389/geography-with-probes.json",
+        "seed": 17389,
+        "split": "validation",
+        "binWidthM": 25,
+        "routeBins": 579,
+        "observedBins": 578,
+        "movingBins": 575,
+        "movingExposures": 13536,
+        "belowOneMphExposures": 8464,
+        "minimumExposuresPerObservedBin": 7,
+        "unobservedBins": [
+          14450
+        ]
+      },
+      {
+        "index": "29443/geography-with-probes.json",
+        "seed": 29443,
+        "split": "test",
+        "binWidthM": 25,
+        "routeBins": 579,
+        "observedBins": 578,
+        "movingBins": 576,
+        "movingExposures": 13471,
+        "belowOneMphExposures": 8106,
+        "minimumExposuresPerObservedBin": 7,
+        "unobservedBins": [
+          14450
+        ]
+      }
+    ]
+  },
+  "totalObservationCounts": {
+    "events": 28938,
+    "modelCalls": 22691,
+    "controlTicks": 61327,
+    "instrumentSamples": 735506
+  },
+  "allRecordings": 38,
+  "allEvaluatorTraffic": {
+    "exposures": 61327,
+    "withActors": 60098,
+    "withOnRouteSignal": 30791,
+    "withOnRouteStopControl": 0,
+    "withFallenPerson": 1049,
+    "npcContactEvents": 25,
+    "egoContactEvents": 0
+  },
+  "allEvaluatorCases": {
+    "green_at_stop_line_unresolved": 6,
+    "green_at_stop_line_recognized": 106,
+    "red_at_stop_line_recognized": 57,
+    "fallen_person_in_forward_corridor": 1,
+    "mapped_stop_control_ahead": 0
+  },
+  "allScenarioEncounters": {
+    "perceived_red_wait": 91,
+    "perceived_green_release": 62,
+    "sustained_stop": 460,
+    "restart_after_stop": 343,
+    "closing_lead": 768,
+    "visible_crosswalk": 188,
+    "vulnerable_road_user_conflict": 429,
+    "lateral_path_available": 20,
+    "lateral_path_selected": 3,
+    "reverse_available": 11,
+    "reverse_selected": 0,
+    "occluded_junction": 42,
+    "forced_hold": 1738
+  },
+  "movingExposures": 39114,
+  "belowOneMphExposures": 22213,
+  "matchedDecisions": 6,
+  "collectionNote": "Primary departures, downstream restarts and spatial probes are independently identified. Branch exposures from matched action experiments are excluded from the observation totals.",
+  "excerptsVideo": "nike-multiseed-excerpts.mp4"
+}
