@@ -11,7 +11,7 @@ from PIL import Image
 from camera_prehistory import CameraHistory, PAST_TICKS
 from camera_plan_archive import reuse_complete
 from control_preferences import force
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from drivers.local_vision.sequence_preference import eligible
 from measured_action_sequences import merge
 from teacher_queue_returns import sha

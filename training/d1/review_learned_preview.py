@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from drivers.local_vision.learned_preview import checked, PreviewForest, FILE
 from drivers.local_vision.road_scene import CODES
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from control_preferences import force
 
 

@@ -7,7 +7,7 @@ from drivers.local_vision.action_values import (
     NAMES,
     observed_green_queue,
 )
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 
 p = argparse.ArgumentParser(
     description="Select independent native wait exposures and recover their original D1 input."

@@ -5,7 +5,7 @@ import math
 
 from motion_preferences import closest_distance
 
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from drivers.local_vision.wheel_forecast import xstate
 
 

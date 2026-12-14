@@ -9,7 +9,7 @@ from camera_prehistory import CameraHistory, PAST_TICKS
 from collect_commitment_returns import observe
 from collect_recorded_maneuvers import equal_bus
 from demonstration_seeds import SEEDS, splits
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from drivers.local_vision.sequence_preference import eligible
 from camera_tape_replay import RENDERED_REPLAY
 

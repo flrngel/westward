@@ -16,7 +16,7 @@ from collect_fresh_choices import CollectionPolicy
 from collect_recorded_maneuvers import PreviousControl, equal_bus, synchronize
 from demonstration_seeds import SEEDS
 from drivers.local_vision.action_values import observed_green_queue
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from drivers.local_vision.memory_pressure import footprint, require_headroom
 from teacher_queue_returns import add_decision, sha
 

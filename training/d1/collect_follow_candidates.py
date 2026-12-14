@@ -12,7 +12,7 @@ from demonstrated_lanes import coverage
 from demonstration_seeds import SEEDS
 from motion_preferences import source_windows
 from drivers.local_vision.visible_lead_forecast import FILE, LeadClearance, features
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from drivers.local_vision.memory_pressure import footprint, require_headroom
 from control_preferences import force
 from teacher_queue_returns import sha

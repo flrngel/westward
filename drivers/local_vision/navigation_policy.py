@@ -11,7 +11,7 @@ from .camera_signal import observed_heads
 from .front_objects import CLASSES, FrontObjects
 from .onboard_signs import StopTrack, stop_faces
 from .road_perception import paint_center
-from .sensor_harness import decode_camera_sheet, tile_views
+from .camera_sheet import decode_camera_sheet, tile_views
 from .surround_scene import RIG
 
 ACTIONS = {

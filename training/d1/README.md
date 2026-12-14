@@ -2,7 +2,7 @@
 
 [Run the R850 reference driver](../../docs/r850.md#run-the-reference-driver) · [Halo R850 training and evaluation](https://github.com/flrngel/halo/tree/codex/ft-hf-westward-r850/competition/westward) · [Development log](INCUMBENT_RETURNS.md)
 
-The notes below describe earlier experiments. Some require historical recordings and intermediate checkpoints that are absent from this source release.
+Use the default checkout for R850. [Prepare a research profile](../../research/README.md) to run an earlier controller. The notes below describe earlier experiments. Some require historical recordings and intermediate checkpoints that are absent from this source release.
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 

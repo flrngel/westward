@@ -28,7 +28,10 @@ def prepare(name, output):
     }
     for layer in PROFILES[name]:
         folder = ROOT / "research" / layer
-        overrides = {p.relative_to(folder): p for p in folder.rglob("*") if p.is_file() and p.suffix in {".py", ".js", ".mjs"}}
+        overrides = {
+            p.relative_to(folder): p for p in (ROOT / f for f in files)
+            if p.is_relative_to(folder) and p.suffix in {".py", ".js", ".mjs"}
+        }
         if not overrides or overrides.keys() - sources.keys():
             raise ValueError(f"Missing or unrecognized source for {layer}")
         sources.update(overrides)

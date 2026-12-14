@@ -9,7 +9,7 @@ from control_preferences import force
 from demonstration_seeds import SEEDS
 from drivers.local_vision.learned_preview import FILE, PreviewForest, checked, describe
 from drivers.local_vision.road_scene import CODES
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from teacher_queue_returns import sha
 
 

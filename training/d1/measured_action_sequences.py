@@ -13,7 +13,7 @@ from PIL import Image
 from control_preferences import force
 from demonstration_seeds import SEEDS, splits
 from drivers.local_vision.action_values import NAMES
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 from teacher_queue_returns import sha
 
 

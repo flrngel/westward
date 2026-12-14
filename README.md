@@ -19,6 +19,8 @@ On West Burnside Street, D1 picked a lane change. **Two tenths of a second later
 
 ## Source and history
 
+All 22 original development branches are merged into `main`. The default driver is R850. To run the native D1, recovery or early lane experiments, [prepare a research profile](research/README.md).
+
 The [original R850 commit](https://github.com/flrngel/westward/tree/1782c055c8ba7902673f6d0115302c50eeb29402) contains the simulator and driver used in the full video. Follow its [commit history](https://github.com/flrngel/westward/commits/1782c055c8ba7902673f6d0115302c50eeb29402/) back to the first Portland map.
 
 | Development line | Source |

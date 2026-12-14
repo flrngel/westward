@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from demonstration_seeds import SEEDS
 from control_preferences import force
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 
 
 def audit(root, seed, photos, out):

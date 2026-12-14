@@ -13,11 +13,11 @@ from decision_dataset import dump
 from fit_maneuver_head import fit_menu
 from safetensors.numpy import load_file
 
+from drivers.local_vision.maneuver_features import junction_representation
 from drivers.local_vision.maneuver_head import (
     RESTART,
     WEIGHTS,
     ManeuverAdapter,
-    junction_representation,
     lane_representation,
     representation,
     restart_representation,
@@ -52,7 +52,7 @@ def train(data, targets, path, lane=False, junctions=False):
             stats.append(result)
     specialist, result = fit_menu(groups[RESTART], RESTART, restart_representation)
     path.mkdir(parents=True)
-    save_head(path, heads, specialist, lane=lane, junctions=junctions)
+    save_head(path, heads, specialist, lane=lane, **({"junctions": True} if junctions else {}))
     dump(path / "fit.json", stats + [dict(result, restart=True)])
 
 

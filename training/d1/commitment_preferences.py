@@ -10,7 +10,7 @@ from preview_duration import observed_ticks
 from observed_bends import follows_bend
 
 from drivers.local_vision.action_values import NAMES
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 
 
 def duration(speed, arc):

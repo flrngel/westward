@@ -11,7 +11,7 @@ from pathlib import Path
 from commitment_preferences import target as duration_target
 from control_preferences import target as control_target
 
-from drivers.local_vision.direct_policy import maneuver_command
+from drivers.local_vision.recovery_control import maneuver_command
 
 
 SEEDS = {"train": 8421, "validation": 17389, "test": 29443}
