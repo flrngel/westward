@@ -266,11 +266,19 @@ def corner_pending(ranges, hazard, speed):
                 and any(g is not None and g < .5 for g in ranges[-4:]))
 
 
-def camera_views(jpeg):
+def decode_camera_sheet(jpeg):
     sheet = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
     if sheet is None or sheet.shape[:2] != (540, 1280):
         raise ValueError("Incomplete synchronized eight-camera observation")
+    return sheet
+
+
+def tile_views(sheet):
     return {name: sheet[y : y + h, x : x + w] for name, (x, y, w, h) in CAMERA_TILES.items()}
+
+
+def camera_views(jpeg):
+    return tile_views(decode_camera_sheet(jpeg))
 
 
 class SensorHarness:

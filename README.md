@@ -55,6 +55,10 @@ Open **Experiment** to choose the seed, endpoints, route, signal-clock offset, w
 
 For external training, a browser worker advances only when its trainer submits an action. The included Python client supports a hand-written policy, streamed JPEG/action datasets, Gymnasium environments and a CPU training example with resumable checkpoints. A worker pool lets a shared model collect camera observations in parallel. [Worker setup and examples](training/README.md)
 
+### Navigation-only experiments
+
+Set `onboard="navigation"` in the [worker client](training/README.md#drive-with-onboard-measurements) for speed limits and coarse turn directions without a preloaded itinerary. This mode powered the [Inkling experiments](training/inkling/README.md) and a separate series of D1 trials. Review their [initial comparison](docs/results/d1-halo-v1/README.md), [recovery attempts](docs/results/d1-halo-recovery/README.md) and [camera replays](docs/results/d1-halo-release/README.md). The full R850 drive above uses a preloaded itinerary.
+
 ## Burnside Bridge to Nike
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)

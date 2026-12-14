@@ -190,7 +190,10 @@ class FrontObjects:
             strides.append(np.full(x.size, stride))
         self.grid, self.stride = np.vstack(grids), np.concatenate(strides)
 
-    def _boxes(self, board):
+    def boxes(self, board):
+        """Decode one camera board for the navigation-only worker."""
+        if self.batched:
+            return self._decode(self.net(board[None])[0])
         self.net.setInput(cv2.dnn.blobFromImage(board, swapRB=True))
         rows = self.net.forward()[0]
         return self._decode(rows)
@@ -224,7 +227,7 @@ class FrontObjects:
         if self.batched:
             boxes = [self._decode(rows) for rows in self.net(boards)]
         else:
-            boxes = [self._boxes(board) for board in boards]
+            boxes = [self.boxes(board) for board in boards]
         results = {name: [] for name in (*front, *names)}
         for i, name in enumerate(front):
             results[name] = [

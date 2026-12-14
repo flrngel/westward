@@ -1,0 +1,1650 @@
+{
+  "historicalSeeds": [
+    59173,
+    64091,
+    71633
+  ],
+  "independentTrafficSeeds": {
+    "v2": 884239,
+    "v3": 971731
+  },
+  "roadProtocol": "Burnside to Nike, variant 2, moderate traffic, 120 s horizon, 45 s stall, first contact",
+  "stages": {
+    "v2": {
+      "splitRows": {
+        "train": 2551,
+        "validation": 984,
+        "test": 965
+      },
+      "fitSHA256": "c68daedad065eea88976ab50714f760b4f8a4e4ac02d2e4922403d89747fd20f",
+      "testSHA256": "f2feb8f004696121c888cec8aa04fb12e845b7d90624a625ddd9493496626b4e",
+      "fit": {
+        "steps": 1276,
+        "loss": 0.9404069970020306,
+        "parameter": "model.language_model.layers.23.conv.in_proj.weight",
+        "maxWeightChange": 0.000545796356163919,
+        "maxProbeLogitChange": 12.626481056213379,
+        "trainable": 1918181888,
+        "peakGpuGiB": 41.645967960357666,
+        "metrics": {
+          "train_runtime": 2076.6331,
+          "train_samples_per_second": 2.457,
+          "train_steps_per_second": 0.614,
+          "train_loss": 0.9404069970020306,
+          "parallelism/dp_size": 1,
+          "epoch": 2.0
+        }
+      },
+      "nativeReload": {
+        "nativeChoiceParity": true,
+        "reloadMaxError": 0.0,
+        "codes": [
+          "Bd"
+        ],
+        "datasetSha256": "c68daedad065eea88976ab50714f760b4f8a4e4ac02d2e4922403d89747fd20f"
+      },
+      "nativeCheckpointSHA256": "9f8a3f531b6c04016150c09e5d23c8300b3691a46cefeb4e60b82aad686d863e",
+      "selectedValidation": {
+        "rows": 984,
+        "maneuver": 0.7865853658536586,
+        "rack": 0.7621951219512195,
+        "joint": 0.6026422764227642,
+        "correctionDirection": 0.8650190114068441,
+        "stopRecall": 0.8471337579617835,
+        "goRecall": 0.8752556237218814
+      },
+      "nativeHeldoutMeanJointAccuracy": {
+        "base": 0.27825745833426896,
+        "tuned": 0.595761298020843
+      },
+      "nativeHeldoutByEpisodeResample": {
+        "base": {
+          "59173": {
+            "rows": 842,
+            "maneuver": 0.5130641330166271,
+            "rack": 0.5807600950118765,
+            "joint": 0.3503562945368171,
+            "correctionDirection": 0.0,
+            "stopRecall": 0.4661016949152542,
+            "goRecall": 0.8414918414918415
+          },
+          "64091": {
+            "rows": 890,
+            "maneuver": 0.5247191011235955,
+            "rack": 0.3651685393258427,
+            "joint": 0.23370786516853934,
+            "correctionDirection": 0.0,
+            "stopRecall": 0.4453125,
+            "goRecall": 0.8230616302186878
+          },
+          "71633": {
+            "rows": 706,
+            "maneuver": 0.49575070821529743,
+            "rack": 0.3555240793201133,
+            "joint": 0.2507082152974504,
+            "correctionDirection": 0.0,
+            "stopRecall": 0.4074074074074074,
+            "goRecall": 0.7811634349030471
+          }
+        },
+        "tuned": {
+          "59173": {
+            "rows": 842,
+            "maneuver": 0.8206650831353919,
+            "rack": 0.7422802850356295,
+            "joint": 0.6152019002375297,
+            "correctionDirection": 0.8470254957507082,
+            "stopRecall": 0.8516949152542372,
+            "goRecall": 0.965034965034965
+          },
+          "64091": {
+            "rows": 890,
+            "maneuver": 0.7786516853932585,
+            "rack": 0.6887640449438203,
+            "joint": 0.5516853932584269,
+            "correctionDirection": 0.8212389380530973,
+            "stopRecall": 0.859375,
+            "goRecall": 0.9443339960238568
+          },
+          "71633": {
+            "rows": 706,
+            "maneuver": 0.8243626062322946,
+            "rack": 0.7322946175637394,
+            "joint": 0.6203966005665722,
+            "correctionDirection": 0.8593406593406593,
+            "stopRecall": 0.9320987654320988,
+            "goRecall": 0.9085872576177285
+          }
+        }
+      }
+    },
+    "v3": {
+      "splitRows": {
+        "train": 1127,
+        "validation": 336,
+        "test": 336
+      },
+      "fitSHA256": "93c855d192194a2ed23f0f3b4de575fce16221cfd8d1d8667ddc4066571fc6e9",
+      "testSHA256": "0ce1c2d54355de2a87e4d428d0595a796b5736fb7b61ea9c8755ec14ca0dc1be",
+      "fit": {
+        "steps": 282,
+        "loss": 0.8416515728260608,
+        "parameter": "model.language_model.layers.23.conv.in_proj.weight",
+        "maxWeightChange": 0.00022960780188441277,
+        "maxProbeLogitChange": 3.268630027770996,
+        "trainable": 1918181888,
+        "peakGpuGiB": 41.59316396713257,
+        "metrics": {
+          "train_runtime": 447.0722,
+          "train_samples_per_second": 2.521,
+          "train_steps_per_second": 0.631,
+          "train_loss": 0.8416515728260608,
+          "parallelism/dp_size": 1,
+          "epoch": 1.0
+        }
+      },
+      "nativeReload": {
+        "nativeChoiceParity": true,
+        "reloadMaxError": 0.0,
+        "codes": [
+          "Ag"
+        ],
+        "datasetSha256": "93c855d192194a2ed23f0f3b4de575fce16221cfd8d1d8667ddc4066571fc6e9",
+        "epochs": 1,
+        "parentTag": "d1-recovery-v2",
+        "parentWeightSha256": "9f8a3f531b6c04016150c09e5d23c8300b3691a46cefeb4e60b82aad686d863e"
+      },
+      "nativeCheckpointSHA256": "bd65870b2bcb048d171270a825896cc23148ae4f7f21aa8b429da12681673c75",
+      "selectedValidation": {
+        "rows": 336,
+        "maneuver": 0.7976190476190477,
+        "rack": 0.5773809523809523,
+        "joint": 0.5089285714285714,
+        "correctionDirection": 0.45390070921985815,
+        "stopRecall": 0.5714285714285714,
+        "goRecall": 0.97
+      },
+      "nativeHeldoutMeanJointAccuracy": {
+        "base": 0.4593253968253968,
+        "tuned": 0.6130952380952381
+      },
+      "nativeHeldoutByEpisodeResample": {
+        "base": {
+          "59173": {
+            "rows": 336,
+            "maneuver": 0.7470238095238095,
+            "rack": 0.5327380952380952,
+            "joint": 0.5,
+            "correctionDirection": 0.0,
+            "stopRecall": 0.0,
+            "goRecall": 0.9616858237547893
+          },
+          "64091": {
+            "rows": 336,
+            "maneuver": 0.7380952380952381,
+            "rack": 0.5386904761904762,
+            "joint": 0.5029761904761905,
+            "correctionDirection": 0.0,
+            "stopRecall": 0.0,
+            "goRecall": 0.9575289575289575
+          },
+          "71633": {
+            "rows": 336,
+            "maneuver": 0.6964285714285714,
+            "rack": 0.38392857142857145,
+            "joint": 0.375,
+            "correctionDirection": 0.0,
+            "stopRecall": 0.0,
+            "goRecall": 1.0
+          }
+        },
+        "tuned": {
+          "59173": {
+            "rows": 336,
+            "maneuver": 0.9226190476190477,
+            "rack": 0.6636904761904762,
+            "joint": 0.6458333333333334,
+            "correctionDirection": 0.6942675159235668,
+            "stopRecall": 0.7866666666666666,
+            "goRecall": 0.9616858237547893
+          },
+          "64091": {
+            "rows": 336,
+            "maneuver": 0.9107142857142857,
+            "rack": 0.6785714285714286,
+            "joint": 0.6547619047619048,
+            "correctionDirection": 0.6967741935483871,
+            "stopRecall": 0.7532467532467533,
+            "goRecall": 0.9613899613899614
+          },
+          "71633": {
+            "rows": 336,
+            "maneuver": 0.875,
+            "rack": 0.5714285714285714,
+            "joint": 0.5386904761904762,
+            "correctionDirection": 0.7198067632850241,
+            "stopRecall": 0.7450980392156863,
+            "goRecall": 0.9444444444444444
+          }
+        }
+      }
+    }
+  },
+  "road": {
+    "base": {
+      "medianHistoricalM": 415.87351152919507,
+      "perSeed": [
+        {
+          "seed": 59173,
+          "routeProgressM": 415.87351152919507,
+          "reason": "contact",
+          "timeS": 81.59999999999665,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 408,
+          "interventions": 193,
+          "peakMph": 29.855186246785106,
+          "medianMs": 153.8563754875213,
+          "p95Ms": 201.1329592205584,
+          "within200ms": 387,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 4894,
+              "approachSpeedMps": 1.1374094420315595,
+              "impactSpeedMps": 1.1374094420315595,
+              "road": "Northwest 4th Avenue",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "Northwest 4th Avenue",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 9.105534210062098,
+              "endOriginalRouteDistanceM": 9.105534210062098,
+              "transitions": [
+                {
+                  "timeS": 63.76666666666433,
+                  "frame": 3826,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 8.855970004821387,
+                  "originalRouteDistanceM": 3.5500998993889983
+                },
+                {
+                  "timeS": 65.96666666666421,
+                  "frame": 3958,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "West Burnside Street",
+                  "speedMps": 7.187289214763361,
+                  "originalRouteDistanceM": 4.233870051629173
+                },
+                {
+                  "timeS": 67.14999999999748,
+                  "frame": 4029,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 8.365240552583769,
+                  "originalRouteDistanceM": 4.599104985985758
+                },
+                {
+                  "timeS": 78.04999999999686,
+                  "frame": 4683,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 5.519945533433377,
+                  "originalRouteDistanceM": 8.430616248972923
+                },
+                {
+                  "timeS": 80.2666666666634,
+                  "frame": 4816,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 4th Avenue",
+                  "speedMps": 3.514042147543602,
+                  "originalRouteDistanceM": 8.8863941531586
+                }
+              ]
+            },
+            "controls": [
+              {
+                "frame": 1952,
+                "road": "West Burnside Street",
+                "speedMps": 9.346750567919166,
+                "kind": "signal",
+                "aspect": "green"
+              }
+            ]
+          }
+        },
+        {
+          "seed": 64091,
+          "routeProgressM": 415.43145229412914,
+          "reason": "contact",
+          "timeS": 71.79999999999721,
+          "contacts": 1,
+          "peopleHit": 1,
+          "cyclistsHit": 0,
+          "decisions": 359,
+          "interventions": 196,
+          "peakMph": 29.879906399858637,
+          "medianMs": 140.46450005844235,
+          "p95Ms": 159.449125174433,
+          "within200ms": 359,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 4306,
+              "approachSpeedMps": 3.542242232793934,
+              "road": "Northwest 3rd Avenue",
+              "kind": "pedestrian"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "Northwest 3rd Avenue",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 4.728913167675244,
+              "endOriginalRouteDistanceM": 4.728913167675244,
+              "transitions": [
+                {
+                  "timeS": 67.14999999999748,
+                  "frame": 4029,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 6.9779008621464875,
+                  "originalRouteDistanceM": 3.55010054878181
+                },
+                {
+                  "timeS": 69.69999999999733,
+                  "frame": 4182,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "West Burnside Street",
+                  "speedMps": 6.344842122422044,
+                  "originalRouteDistanceM": 4.230922861897105
+                },
+                {
+                  "timeS": 71.06666666666392,
+                  "frame": 4264,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 5.798431597200411,
+                  "originalRouteDistanceM": 4.598661333706052
+                }
+              ]
+            },
+            "controls": [
+              {
+                "frame": 1889,
+                "road": "West Burnside Street",
+                "speedMps": 6.126595397431657,
+                "kind": "signal",
+                "aspect": "green"
+              }
+            ]
+          }
+        },
+        {
+          "seed": 71633,
+          "routeProgressM": 415.912045898779,
+          "reason": "contact",
+          "timeS": 82.5999999999966,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 413,
+          "interventions": 228,
+          "peakMph": 27.216800969131565,
+          "medianMs": 140.80695901066065,
+          "p95Ms": 157.87116577848792,
+          "within200ms": 413,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 4948,
+              "approachSpeedMps": 6.41303045055964,
+              "impactSpeedMps": 6.41303045055964,
+              "road": "Northwest 4th Avenue",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "Northwest 4th Avenue",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 9.104895553154858,
+              "endOriginalRouteDistanceM": 9.104895553154858,
+              "transitions": [
+                {
+                  "timeS": 66.39999999999752,
+                  "frame": 3984,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 8.901099905845038,
+                  "originalRouteDistanceM": 3.552316294383388
+                },
+                {
+                  "timeS": 68.58333333333073,
+                  "frame": 4115,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "West Burnside Street",
+                  "speedMps": 7.197472776041234,
+                  "originalRouteDistanceM": 4.231891341237267
+                },
+                {
+                  "timeS": 69.78333333333066,
+                  "frame": 4187,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 8.419482748541833,
+                  "originalRouteDistanceM": 4.601543324386472
+                },
+                {
+                  "timeS": 80.64999999999671,
+                  "frame": 4839,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 5.740600367530746,
+                  "originalRouteDistanceM": 8.431568426717867
+                },
+                {
+                  "timeS": 81.93333333332997,
+                  "frame": 4916,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 4th Avenue",
+                  "speedMps": 6.52070636319322,
+                  "originalRouteDistanceM": 8.888386663428017
+                }
+              ]
+            },
+            "controls": [
+              {
+                "frame": 2197,
+                "road": "West Burnside Street",
+                "speedMps": 6.769100680947766,
+                "kind": "signal",
+                "aspect": "amber"
+              }
+            ]
+          }
+        },
+        {
+          "seed": 884239,
+          "routeProgressM": 347.0946712854429,
+          "reason": "contact",
+          "timeS": 34.19999999999934,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 171,
+          "interventions": 60,
+          "peakMph": 29.8773304504332,
+          "medianMs": 168.4881248511374,
+          "p95Ms": 205.36354091018438,
+          "within200ms": 155,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2044,
+              "approachSpeedMps": 3.040685311203561,
+              "impactSpeedMps": 3.0373614948371013,
+              "road": "West Burnside Street",
+              "kind": "traffic vehicle"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "road",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 1.5093265656149304,
+              "endOriginalRouteDistanceM": 0.8881817614633438,
+              "transitions": []
+            },
+            "controls": [
+              {
+                "frame": 2001,
+                "road": "West Burnside Street",
+                "speedMps": 5.388254318205781,
+                "kind": "signal",
+                "aspect": "green"
+              }
+            ]
+          }
+        },
+        {
+          "seed": 971731,
+          "routeProgressM": 415.90235567453226,
+          "reason": "contact",
+          "timeS": 79.19999999999679,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 396,
+          "interventions": 138,
+          "peakMph": 29.853970270412795,
+          "medianMs": 144.81156202964485,
+          "p95Ms": 184.18220803141594,
+          "within200ms": 394,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 4745,
+              "approachSpeedMps": 4.431348708881778,
+              "impactSpeedMps": 4.431348708881778,
+              "road": "Northwest 4th Avenue",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "Northwest 4th Avenue",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 9.102553732424022,
+              "endOriginalRouteDistanceM": 9.102553732424022,
+              "transitions": [
+                {
+                  "timeS": 62.73333333333105,
+                  "frame": 3764,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 8.885652847182058,
+                  "originalRouteDistanceM": 3.5520026879438538
+                },
+                {
+                  "timeS": 64.91666666666427,
+                  "frame": 3895,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "West Burnside Street",
+                  "speedMps": 7.199058231971469,
+                  "originalRouteDistanceM": 4.231494444370424
+                },
+                {
+                  "timeS": 66.1166666666642,
+                  "frame": 3967,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 8.369344627985583,
+                  "originalRouteDistanceM": 4.601757356148785
+                },
+                {
+                  "timeS": 77.01666666666358,
+                  "frame": 4621,
+                  "from": "offroad",
+                  "to": "road",
+                  "road": "Northwest 3rd Avenue",
+                  "speedMps": 5.733795367976068,
+                  "originalRouteDistanceM": 8.434010451778853
+                },
+                {
+                  "timeS": 78.29999999999684,
+                  "frame": 4698,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "Northwest 4th Avenue",
+                  "speedMps": 5.131559182860031,
+                  "originalRouteDistanceM": 8.883720698484813
+                }
+              ]
+            },
+            "controls": [
+              {
+                "frame": 2186,
+                "road": "West Burnside Street",
+                "speedMps": 12.580697350122518,
+                "kind": "signal",
+                "aspect": "amber"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "v2": {
+      "medianHistoricalM": 287.79201407216624,
+      "perSeed": [
+        {
+          "seed": 59173,
+          "routeProgressM": 243.9284071661688,
+          "reason": "disabled",
+          "timeS": 26.21666666666646,
+          "contacts": 0,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 132,
+          "interventions": 45,
+          "peakMph": 29.855186246785106,
+          "medianMs": 121.37706251814961,
+          "p95Ms": 142.87499990314245,
+          "within200ms": 132,
+          "replay": {
+            "verified": true,
+            "hit": null,
+            "terminal": {
+              "reason": "disabled",
+              "failure": "Vehicle wrecked on landing",
+              "motion": "wrecked",
+              "road": "Burnside Bridge",
+              "railBreaks": 1,
+              "maxOriginalRouteDistanceM": 23.72420600126767,
+              "endOriginalRouteDistanceM": 23.72420600126767,
+              "transitions": [
+                {
+                  "timeS": 24.58333333333322,
+                  "frame": 1475,
+                  "from": "road",
+                  "to": "road",
+                  "road": "Burnside Bridge",
+                  "speedMps": 11.437430218725002,
+                  "originalRouteDistanceM": 16.05485324266344,
+                  "event": "railing gave way"
+                },
+                {
+                  "timeS": 25.08333333333319,
+                  "frame": 1505,
+                  "from": "road",
+                  "to": "airborne",
+                  "road": "Burnside Bridge",
+                  "speedMps": 7.086174253369923,
+                  "originalRouteDistanceM": 18.488046070942193
+                },
+                {
+                  "timeS": 26.21666666666646,
+                  "frame": 1573,
+                  "from": "airborne",
+                  "to": "wrecked",
+                  "road": "Burnside Bridge",
+                  "speedMps": 7.120177055011651,
+                  "originalRouteDistanceM": 23.72420600126767
+                }
+              ]
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 64091,
+          "routeProgressM": 287.79201407216624,
+          "reason": "contact",
+          "timeS": 30.79999999999953,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 154,
+          "interventions": 57,
+          "peakMph": 29.86945774129009,
+          "medianMs": 147.5870420690626,
+          "p95Ms": 166.09183326363564,
+          "within200ms": 154,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 1837,
+              "approachSpeedMps": 1.084551988953514,
+              "impactSpeedMps": 1.0372372761807507,
+              "road": "Burnside Bridge",
+              "kind": "traffic vehicle"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "road",
+              "road": "Burnside Bridge",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 6.632776798722952,
+              "endOriginalRouteDistanceM": 6.632776798722952,
+              "transitions": []
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 71633,
+          "routeProgressM": 289.02686828820293,
+          "reason": "contact",
+          "timeS": 42.399999999998876,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 212,
+          "interventions": 117,
+          "peakMph": 29.037653358100453,
+          "medianMs": 174.38089568167925,
+          "p95Ms": 208.0569169484079,
+          "within200ms": 188,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2544,
+              "approachSpeedMps": 3.820626467250741,
+              "impactSpeedMps": 3.820626467250741,
+              "road": "West Burnside Street",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 33.30863423677331,
+              "endOriginalRouteDistanceM": 33.30863423677331,
+              "transitions": [
+                {
+                  "timeS": 38.03333333333246,
+                  "frame": 2282,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 6.090409954557951,
+                  "originalRouteDistanceM": 19.25614988795935
+                }
+              ]
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 884239,
+          "routeProgressM": 299.5780855493384,
+          "reason": "contact",
+          "timeS": 34.9999999999993,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 175,
+          "interventions": 79,
+          "peakMph": 29.878510839317837,
+          "medianMs": 168.12508320435882,
+          "p95Ms": 212.3942910693586,
+          "within200ms": 161,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2092,
+              "approachSpeedMps": 5.648699739772859,
+              "impactSpeedMps": 0.8867354416824472,
+              "road": "West Burnside Street",
+              "kind": "traffic vehicle"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "road",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 7.4441519217182535,
+              "endOriginalRouteDistanceM": 5.608411123107724,
+              "transitions": []
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 971731,
+          "routeProgressM": 266.540994713698,
+          "reason": "contact",
+          "timeS": 36.99999999999918,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 185,
+          "interventions": 87,
+          "peakMph": 28.993666333056787,
+          "medianMs": 143.22274969890714,
+          "p95Ms": 158.11079181730747,
+          "within200ms": 185,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2209,
+              "approachSpeedMps": 4.60133363234559,
+              "impactSpeedMps": 4.60133363234559,
+              "road": "Burnside Bridge",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "road",
+              "road": "Burnside Bridge",
+              "railBreaks": 1,
+              "maxOriginalRouteDistanceM": 8.588072880687422,
+              "endOriginalRouteDistanceM": 8.588072880687422,
+              "transitions": [
+                {
+                  "timeS": 36.216666666665894,
+                  "frame": 2173,
+                  "from": "road",
+                  "to": "road",
+                  "road": "Burnside Bridge",
+                  "speedMps": 5.126023415608755,
+                  "originalRouteDistanceM": 6.149304991881108,
+                  "event": "railing gave way"
+                }
+              ]
+            },
+            "controls": []
+          }
+        }
+      ]
+    },
+    "v3": {
+      "medianHistoricalM": 300.75730117568366,
+      "perSeed": [
+        {
+          "seed": 59173,
+          "routeProgressM": 300.7088944271272,
+          "reason": "no_route_progress",
+          "timeS": 73.59999999999711,
+          "contacts": 0,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 368,
+          "interventions": 62,
+          "peakMph": 29.855186246785106,
+          "medianMs": 148.61337444745004,
+          "p95Ms": 178.03641594946384,
+          "within200ms": 367,
+          "replay": {
+            "verified": true,
+            "hit": null,
+            "terminal": {
+              "reason": "no_route_progress",
+              "failure": null,
+              "motion": "road",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 1.5082814787769367,
+              "endOriginalRouteDistanceM": 0.5587822531500821,
+              "transitions": [],
+              "final45s": {
+                "decisions": 225,
+                "modelHold": 225,
+                "guarded": 0,
+                "physicallyStopped": 222,
+                "controlWhileStopped": {
+                  "green": 52,
+                  "amber": 17,
+                  "red": 153
+                },
+                "controlDistanceRangeM": [
+                  43.97577325017111,
+                  43.97577325017111
+                ],
+                "actorWithin25mWhileStopped": 150,
+                "actorWithin12mWhileStopped": 4,
+                "closestActor": {
+                  "id": "npc-20",
+                  "kind": "car",
+                  "centerAheadM": 11.267814874925076,
+                  "lateralM": 2.297871950711718,
+                  "speedMps": 2.413950786339281,
+                  "sameEdge": false,
+                  "timeS": 72.79999999999715
+                },
+                "nearestAtEnd": {
+                  "id": "npc-20",
+                  "kind": "car",
+                  "centerAheadM": 13.234113214700528,
+                  "lateralM": 2.2344809967594963,
+                  "speedMps": 2.3879297831409017,
+                  "sameEdge": false
+                },
+                "greenAndNoActorIn25mWhileStopped": 24,
+                "occupiedCrossingWithin25mWhileStopped": 0
+              }
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 64091,
+          "routeProgressM": 300.75730117568366,
+          "reason": "no_route_progress",
+          "timeS": 71.79999999999721,
+          "contacts": 0,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 359,
+          "interventions": 53,
+          "peakMph": 29.86945774129009,
+          "medianMs": 145.59329068288207,
+          "p95Ms": 162.22912492230535,
+          "within200ms": 359,
+          "replay": {
+            "verified": true,
+            "hit": null,
+            "terminal": {
+              "reason": "no_route_progress",
+              "failure": null,
+              "motion": "road",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 1.5065170238614645,
+              "endOriginalRouteDistanceM": 0.5590449527312984,
+              "transitions": [],
+              "final45s": {
+                "decisions": 225,
+                "modelHold": 225,
+                "guarded": 0,
+                "physicallyStopped": 222,
+                "controlWhileStopped": {
+                  "green": 52,
+                  "amber": 17,
+                  "red": 153
+                },
+                "controlDistanceRangeM": [
+                  43.924739474894686,
+                  43.924739474894686
+                ],
+                "actorWithin25mWhileStopped": 135,
+                "actorWithin12mWhileStopped": 6,
+                "closestActor": {
+                  "id": "npc-174",
+                  "kind": "car",
+                  "centerAheadM": 11.168734476504142,
+                  "lateralM": 2.299341433737242,
+                  "speedMps": 1.1497595304326234,
+                  "sameEdge": false,
+                  "timeS": 50.19999999999843
+                },
+                "nearestAtEnd": {
+                  "id": "npc-174",
+                  "kind": "car",
+                  "centerAheadM": 19.47425854760371,
+                  "lateralM": 2.031581916633302,
+                  "speedMps": 1.115000000000006,
+                  "sameEdge": false
+                },
+                "greenAndNoActorIn25mWhileStopped": 33,
+                "occupiedCrossingWithin25mWhileStopped": 0
+              }
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 71633,
+          "routeProgressM": 342.46518955219545,
+          "reason": "no_route_progress",
+          "timeS": 81.39999999999667,
+          "contacts": 0,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 407,
+          "interventions": 167,
+          "peakMph": 27.153349505005657,
+          "medianMs": 146.35087503120303,
+          "p95Ms": 162.39858325570822,
+          "within200ms": 407,
+          "replay": {
+            "verified": true,
+            "hit": null,
+            "terminal": {
+              "reason": "no_route_progress",
+              "failure": null,
+              "motion": "road",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 1.5095234809011995,
+              "endOriginalRouteDistanceM": 0.9461431127021245,
+              "transitions": [],
+              "final45s": {
+                "decisions": 225,
+                "modelHold": 225,
+                "guarded": 0,
+                "physicallyStopped": 222,
+                "controlWhileStopped": {
+                  "amber": 2,
+                  "red": 153,
+                  "green": 67
+                },
+                "controlDistanceRangeM": [
+                  2.1118807891376647,
+                  2.1118807891376647
+                ],
+                "actorWithin25mWhileStopped": 96,
+                "actorWithin12mWhileStopped": 5,
+                "closestActor": {
+                  "id": "npc-73",
+                  "kind": "bike",
+                  "centerAheadM": 8.229746196384633,
+                  "lateralM": 2.2057774579363127,
+                  "speedMps": 3.8281169714871797,
+                  "sameEdge": false,
+                  "timeS": 70.39999999999729
+                },
+                "nearestAtEnd": null,
+                "greenAndNoActorIn25mWhileStopped": 45,
+                "occupiedCrossingWithin25mWhileStopped": 0
+              }
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 884239,
+          "routeProgressM": 266.6547391741159,
+          "reason": "no_route_progress",
+          "timeS": 70.1999999999973,
+          "contacts": 0,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 351,
+          "interventions": 48,
+          "peakMph": 29.878510839317837,
+          "medianMs": 142.9072911851108,
+          "p95Ms": 159.73745798692107,
+          "within200ms": 351,
+          "replay": {
+            "verified": true,
+            "hit": null,
+            "terminal": {
+              "reason": "no_route_progress",
+              "failure": null,
+              "motion": "road",
+              "road": "Burnside Bridge",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 1.509303724136814,
+              "endOriginalRouteDistanceM": 1.4454997145958708,
+              "transitions": [],
+              "final45s": {
+                "decisions": 225,
+                "modelHold": 225,
+                "guarded": 0,
+                "physicallyStopped": 223,
+                "controlWhileStopped": {
+                  "noneWithin75m": 223
+                },
+                "controlDistanceRangeM": null,
+                "actorWithin25mWhileStopped": 0,
+                "actorWithin12mWhileStopped": 0,
+                "closestActor": null,
+                "nearestAtEnd": null,
+                "greenAndNoActorIn25mWhileStopped": 0,
+                "occupiedCrossingWithin25mWhileStopped": 0
+              }
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 971731,
+          "routeProgressM": 415.8999406179451,
+          "reason": "time_limit",
+          "timeS": 119.99999999999447,
+          "contacts": 0,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 600,
+          "interventions": 47,
+          "peakMph": 29.854222942075236,
+          "medianMs": 146.8572705052793,
+          "p95Ms": 162.2776254080236,
+          "within200ms": 600,
+          "replay": {
+            "verified": true,
+            "hit": null,
+            "terminal": {
+              "reason": "time_limit",
+              "failure": null,
+              "motion": "offroad",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 3.8190097414857145,
+              "endOriginalRouteDistanceM": 3.8190097414857145,
+              "transitions": [
+                {
+                  "timeS": 118.78333333332787,
+                  "frame": 7127,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 5.367167504753737,
+                  "originalRouteDistanceM": 3.550205385605596
+                }
+              ]
+            },
+            "controls": [
+              {
+                "frame": 2202,
+                "road": "West Burnside Street",
+                "speedMps": 8.91304324161293,
+                "kind": "signal",
+                "aspect": "amber"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "v1": {
+      "medianHistoricalM": 288.0457726322757,
+      "perSeed": [
+        {
+          "seed": 59173,
+          "routeProgressM": 295.8797319481927,
+          "reason": "contact",
+          "timeS": 37.19999999999917,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 186,
+          "interventions": 52,
+          "peakMph": 29.866170846032897,
+          "medianMs": 114.61131204850972,
+          "p95Ms": 127.35604215413332,
+          "within200ms": 186,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2227,
+              "approachSpeedMps": 10.959309749183737,
+              "impactSpeedMps": 10.959309749183737,
+              "road": "West Burnside Street",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 20.39122236136487,
+              "endOriginalRouteDistanceM": 20.39122236136487,
+              "transitions": [
+                {
+                  "timeS": 37.04999999999918,
+                  "frame": 2223,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 11.08374356110612,
+                  "originalRouteDistanceM": 19.84502490809506
+                }
+              ]
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 64091,
+          "routeProgressM": 288.0457726322757,
+          "reason": "contact",
+          "timeS": 40.79999999999897,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 204,
+          "interventions": 73,
+          "peakMph": 29.73182359509863,
+          "medianMs": 127.42272904142737,
+          "p95Ms": 141.4483329281211,
+          "within200ms": 204,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2441,
+              "approachSpeedMps": 8.897381335606074,
+              "impactSpeedMps": 8.897381335606074,
+              "road": "West Burnside Street",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 20.661622273432055,
+              "endOriginalRouteDistanceM": 20.661622273432055,
+              "transitions": [
+                {
+                  "timeS": 40.44999999999899,
+                  "frame": 2427,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 9.14266921772241,
+                  "originalRouteDistanceM": 18.83346381836812
+                }
+              ]
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 71633,
+          "routeProgressM": 28.08185698086685,
+          "reason": "contact",
+          "timeS": 5.799999999999985,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 29,
+          "interventions": 17,
+          "peakMph": 20.276029167205465,
+          "medianMs": 142.30845915153623,
+          "p95Ms": 164.9522497318685,
+          "within200ms": 29,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 339,
+              "approachSpeedMps": 2.5989819344073735,
+              "impactSpeedMps": 0.8664358148295693,
+              "road": "Burnside Bridge",
+              "kind": "traffic vehicle"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "road",
+              "road": "Burnside Bridge",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 3.7726526151693287,
+              "endOriginalRouteDistanceM": 3.7726526151693287,
+              "transitions": []
+            },
+            "controls": []
+          }
+        },
+        {
+          "seed": 884239,
+          "routeProgressM": 291.1933899737694,
+          "reason": "contact",
+          "timeS": 34.59999999999932,
+          "contacts": 1,
+          "peopleHit": 0,
+          "cyclistsHit": 0,
+          "decisions": 173,
+          "interventions": 106,
+          "peakMph": 29.547694910191147,
+          "medianMs": 151.42333321273327,
+          "p95Ms": 172.16316610574722,
+          "within200ms": 173,
+          "replay": {
+            "verified": true,
+            "hit": {
+              "frame": 2074,
+              "approachSpeedMps": 12.726375989948508,
+              "impactSpeedMps": 12.726375989948508,
+              "road": "West Burnside Street",
+              "kind": "buildingContact"
+            },
+            "terminal": {
+              "reason": "contact",
+              "failure": null,
+              "motion": "offroad",
+              "road": "West Burnside Street",
+              "railBreaks": 0,
+              "maxOriginalRouteDistanceM": 20.503211030891066,
+              "endOriginalRouteDistanceM": 20.503211030891066,
+              "transitions": [
+                {
+                  "timeS": 34.499999999999325,
+                  "frame": 2070,
+                  "from": "road",
+                  "to": "offroad",
+                  "road": "West Burnside Street",
+                  "speedMps": 12.914207298040068,
+                  "originalRouteDistanceM": 19.92959040642185
+                }
+              ]
+            },
+            "controls": []
+          }
+        }
+      ]
+    }
+  },
+  "localHeldout": {
+    "v2": {
+      "base": {
+        "rows": 965,
+        "maneuver": 0.5025906735751295,
+        "rack": 0.4694300518134715,
+        "joint": 0.3077720207253886,
+        "correctionDirection": 0.0,
+        "stopRecall": 0.49760765550239233,
+        "goRecall": 0.7777777777777778
+      },
+      "v1": {
+        "rows": 965,
+        "maneuver": 0.4466321243523316,
+        "rack": 0.3243523316062176,
+        "joint": 0.20621761658031088,
+        "correctionDirection": 0.3984375,
+        "stopRecall": 0.722488038277512,
+        "goRecall": 0.5317460317460317
+      },
+      "v2": {
+        "rows": 965,
+        "maneuver": 0.8010362694300518,
+        "rack": 0.7243523316062176,
+        "joint": 0.5917098445595855,
+        "correctionDirection": 0.845703125,
+        "stopRecall": 0.8660287081339713,
+        "goRecall": 0.9424603174603174
+      }
+    },
+    "v3": {
+      "v2": {
+        "rows": 336,
+        "maneuver": 0.8154761904761905,
+        "rack": 0.6428571428571429,
+        "joint": 0.5922619047619048,
+        "correctionDirection": 0.696,
+        "stopRecall": 0.01639344262295082,
+        "goRecall": 0.9927272727272727
+      },
+      "v3": {
+        "rows": 336,
+        "maneuver": 0.9196428571428571,
+        "rack": 0.7410714285714286,
+        "joint": 0.7083333333333334,
+        "correctionDirection": 0.68,
+        "stopRecall": 0.6721311475409836,
+        "goRecall": 0.9818181818181818
+      }
+    }
+  },
+  "stationaryTrainingCoverage": {
+    "speedThresholdMpsExclusive": 0.15,
+    "groups": {
+      "recoveryV2": {
+        "v1-control": {
+          "labels": {
+            "A": 14,
+            "E": 12,
+            "C": 4
+          },
+          "episodes": 30,
+          "episodesWithGoOrCreep": 16
+        },
+        "recovery": {
+          "labels": {
+            "A": 292,
+            "D": 28,
+            "F": 14,
+            "G": 11,
+            "E": 6
+          },
+          "episodes": 38,
+          "episodesWithGoOrCreep": 5
+        },
+        "paired-crossing": {
+          "labels": {
+            "A": 14,
+            "E": 1
+          },
+          "episodes": 1,
+          "episodesWithGoOrCreep": 1
+        }
+      },
+      "bridgeV3": {
+        "bridge-recovery": {
+          "labels": {
+            "A": 17
+          },
+          "episodes": 1,
+          "episodesWithGoOrCreep": 0
+        },
+        "paired-crossing": {
+          "labels": {
+            "A": 10,
+            "E": 1
+          },
+          "episodes": 1,
+          "episodesWithGoOrCreep": 1
+        },
+        "recovery": {
+          "labels": {
+            "A": 18,
+            "G": 2,
+            "D": 3,
+            "E": 1,
+            "F": 1
+          },
+          "episodes": 21,
+          "episodesWithGoOrCreep": 1
+        },
+        "v1-control": {
+          "labels": {
+            "C": 2,
+            "E": 7,
+            "A": 8
+          },
+          "episodes": 17,
+          "episodesWithGoOrCreep": 9
+        }
+      }
+    }
+  },
+  "v3BridgeDiagnostics": {
+    "v2": {
+      "Ross Island Bridge": {
+        "rows": 168,
+        "maneuver": 0.8214285714285714,
+        "rack": 0.7261904761904762,
+        "joint": 0.6726190476190477,
+        "correctionDirection": 0.7368421052631579,
+        "stopRecall": 0.03333333333333333,
+        "goRecall": 0.9927536231884058
+      },
+      "predeparture": {
+        "rows": 28,
+        "maneuver": 0.39285714285714285,
+        "rack": 0.35714285714285715,
+        "joint": 0.17857142857142858,
+        "correctionDirection": 0.7857142857142857,
+        "stopRecall": 0.0,
+        "goRecall": 1.0
+      },
+      "Southwest Barbur Boulevard": {
+        "rows": 168,
+        "maneuver": 0.8095238095238095,
+        "rack": 0.5595238095238095,
+        "joint": 0.5119047619047619,
+        "correctionDirection": 0.6617647058823529,
+        "stopRecall": 0.0,
+        "goRecall": 0.9927007299270073
+      }
+    },
+    "v3": {
+      "Ross Island Bridge": {
+        "rows": 168,
+        "maneuver": 0.9107142857142857,
+        "rack": 0.7916666666666666,
+        "joint": 0.75,
+        "correctionDirection": 0.7368421052631579,
+        "stopRecall": 0.6333333333333333,
+        "goRecall": 0.9855072463768116
+      },
+      "predeparture": {
+        "rows": 28,
+        "maneuver": 0.7142857142857143,
+        "rack": 0.39285714285714285,
+        "joint": 0.32142857142857145,
+        "correctionDirection": 0.7857142857142857,
+        "stopRecall": 0.6470588235294118,
+        "goRecall": 0.8181818181818182
+      },
+      "Southwest Barbur Boulevard": {
+        "rows": 168,
+        "maneuver": 0.9285714285714286,
+        "rack": 0.6904761904761905,
+        "joint": 0.6666666666666666,
+        "correctionDirection": 0.6323529411764706,
+        "stopRecall": 0.7096774193548387,
+        "goRecall": 0.9781021897810219
+      }
+    }
+  },
+  "matchedCrossing": {
+    "site": "663564100",
+    "seed": 817977,
+    "matchedFrame": 120,
+    "releaseFrame": 372,
+    "currentFrontPixelsChanged": 235,
+    "decisions": {
+      "base": {
+        "pedestrian": {
+          "target": "Bg",
+          "prediction": "Eg"
+        },
+        "clear": {
+          "target": "Eg",
+          "prediction": "Eg"
+        },
+        "afterCrossing": {
+          "target": "Eg",
+          "prediction": "Eg"
+        }
+      },
+      "v1": {
+        "pedestrian": {
+          "target": "Bg",
+          "prediction": "Eg"
+        },
+        "clear": {
+          "target": "Eg",
+          "prediction": "Eg"
+        },
+        "afterCrossing": {
+          "target": "Eg",
+          "prediction": "Bj"
+        }
+      },
+      "v2": {
+        "pedestrian": {
+          "target": "Bg",
+          "prediction": "Eg"
+        },
+        "clear": {
+          "target": "Eg",
+          "prediction": "Eg"
+        },
+        "afterCrossing": {
+          "target": "Eg",
+          "prediction": "Ag"
+        }
+      }
+    }
+  },
+  "v3MatchedCrossing": {
+    "pedestrian": {
+      "frame": 120,
+      "label": "Bg",
+      "prediction": "Eg"
+    },
+    "clear": {
+      "frame": 120,
+      "label": "Eg",
+      "prediction": "Eg"
+    },
+    "release": {
+      "frame": 372,
+      "label": "Eg",
+      "prediction": "Ag"
+    }
+  },
+  "usage": {
+    "snapshot": "2026-12-04T12:45:08-08:00",
+    "apps": [
+      {
+        "app_id": "ap-us6usn5OOW9a08LHIIrAuU",
+        "description": "westward-d1-halo",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 12:28:05-08:00",
+        "stopped_at": "2026-12-04 12:31:05-08:00",
+        "reportedUsageUSD": 0.201974
+      },
+      {
+        "app_id": "ap-LpoQR3Z9EtpjkkgwT0tmbC",
+        "description": "westward-d1-halo",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 12:17:00-08:00",
+        "stopped_at": "2026-12-04 12:27:58-08:00",
+        "reportedUsageUSD": 0.7593918
+      },
+      {
+        "app_id": "ap-VnpL3Lhrh1mAI6RXCVuHLA",
+        "description": "westward-d1-halo",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 12:00:42-08:00",
+        "stopped_at": "2026-12-04 12:06:55-08:00",
+        "reportedUsageUSD": 0.42924997
+      },
+      {
+        "app_id": "ap-I4B7t3jBLqaxqvCBl6yQf6",
+        "description": "westward-upstream-checks",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 11:24:34-08:00",
+        "stopped_at": "2026-12-04 11:26:01-08:00",
+        "reportedUsageUSD": 0.00318089
+      },
+      {
+        "app_id": "ap-UHJYUgAoywDn4yiFF4JMol",
+        "description": "westward-d1-halo",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 11:23:09-08:00",
+        "stopped_at": "2026-12-04 12:00:39-08:00",
+        "reportedUsageUSD": 2.6984382
+      },
+      {
+        "app_id": "ap-Q5bxlqboPOA79PRxvPIxXO",
+        "description": "westward-recovery-checks",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 11:14:59-08:00",
+        "stopped_at": "2026-12-04 11:24:11-08:00",
+        "reportedUsageUSD": 0.02135174
+      },
+      {
+        "app_id": "ap-ViaM6oe7J52L4wAWYBQqRD",
+        "description": "westward-recovery-checks",
+        "state": "stopped",
+        "tasks": "0",
+        "created_at": "2026-12-04 11:12:57-08:00",
+        "stopped_at": "2026-12-04 11:13:29-08:00",
+        "reportedUsageUSD": 0.00074693
+      }
+    ],
+    "newExperimentReportedUsageUSD": 4.11433353
+  },
+  "cpuConventions": {
+    "changedFileLint": "passed on Halo competition image",
+    "cpuConventions": "24 failed, 723 passed, 4 skipped, 38 warnings, 19 errors, 4165 subtests passed in 507.24s (0:08:27)",
+    "upstreamReproduction": "24 failed, 18 warnings, 19 errors in 64.11s (0:01:04)",
+    "sameFailedOrErroringTestIDsOnUnmodifiedCompetitionBase": true,
+    "upstreamBase": "f872dce7b4711790923f7981f4140d48be60b4d3"
+  }
+}

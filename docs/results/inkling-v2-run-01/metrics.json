@@ -1,0 +1,352 @@
+{
+  "dataset": {
+    "manifestSHA256": "3b86f9577840b44e19b9a7a20e7489a5837ad77df9d9849470ff07fd79de6c45",
+    "splits": {
+      "train": 7995,
+      "validation": 1919,
+      "test": 1976
+    }
+  },
+  "fit": {
+    "provider": "Modal H200",
+    "halo": "1.3.0",
+    "rank": 16,
+    "alpha": 32,
+    "trainableParameters": 7716864,
+    "targetSteps": 1000,
+    "globalStep": 1000,
+    "epoch": 1.0,
+    "train_runtime": 8226.0,
+    "train_loss": 0.544,
+    "eval_runtime": 675.3,
+    "eval_loss": 0.4469
+  },
+  "runtime": {
+    "mini": "Inkling-2-Mini-IQ4_NL / llama.cpp b12973 / Metal",
+    "d1": "LiquidAI/d1-2B-MLX-4bit / afeb4a3141bf4040cbc312d0ccc14eac719024c5"
+  },
+  "validation": {
+    "d1": {
+      "n": 56,
+      "maneuverCorrect": 11,
+      "jointCorrect": 5,
+      "rackMAE": 0.044821428571428575,
+      "maneuverConfusion": {
+        "A/D": 4,
+        "A/E": 4,
+        "B/B": 1,
+        "B/D": 2,
+        "B/E": 5,
+        "C/B": 1,
+        "C/D": 2,
+        "C/E": 5,
+        "D/D": 2,
+        "D/E": 6,
+        "E/E": 8,
+        "F/E": 8,
+        "G/D": 3,
+        "G/E": 5
+      }
+    },
+    "baseMini": {
+      "n": 56,
+      "maneuverCorrect": 10,
+      "jointCorrect": 1,
+      "rackMAE": 0.36,
+      "maneuverConfusion": {
+        "A/A": 1,
+        "A/E": 7,
+        "B/E": 8,
+        "C/E": 8,
+        "D/D": 1,
+        "D/E": 7,
+        "E/E": 8,
+        "F/E": 8,
+        "G/E": 8
+      }
+    },
+    "step100": {
+      "n": 56,
+      "maneuverCorrect": 12,
+      "jointCorrect": 7,
+      "rackMAE": 0.046964285714285715,
+      "maneuverConfusion": {
+        "A/A": 6,
+        "A/E": 2,
+        "B/A": 8,
+        "C/A": 4,
+        "C/E": 4,
+        "D/A": 3,
+        "D/E": 5,
+        "E/A": 2,
+        "E/E": 6,
+        "F/A": 5,
+        "F/E": 3,
+        "G/A": 4,
+        "G/E": 4
+      }
+    },
+    "step1000": {
+      "n": 56,
+      "maneuverCorrect": 18,
+      "jointCorrect": 14,
+      "rackMAE": 0.042678571428571434,
+      "maneuverConfusion": {
+        "A/A": 6,
+        "A/E": 2,
+        "B/A": 2,
+        "B/B": 4,
+        "B/E": 2,
+        "C/A": 1,
+        "C/C": 1,
+        "C/E": 6,
+        "D/A": 2,
+        "D/E": 6,
+        "E/A": 1,
+        "E/E": 7,
+        "F/A": 5,
+        "F/E": 3,
+        "G/A": 2,
+        "G/C": 1,
+        "G/E": 5
+      }
+    }
+  },
+  "selection": {
+    "step": 1000,
+    "rule": "Keep rack MAE within 0.02 of best, then rank by maneuver count, exact joint count, lower MAE, later step.",
+    "validation": {
+      "100": {
+        "model": "mini",
+        "n": 56,
+        "correctManeuver": 12,
+        "correctJoint": 7,
+        "meanAbsoluteRackError": 0.046964285714285715
+      },
+      "1000": {
+        "model": "mini",
+        "n": 56,
+        "correctManeuver": 18,
+        "correctJoint": 14,
+        "meanAbsoluteRackError": 0.042678571428571434
+      }
+    }
+  },
+  "chosenGGUFSHA256": "c9a74e26301f785c1a74f3879044dcb6d07bbefc0be8910df3b19284ac1b33ef",
+  "controlRecognition": {
+    "baseline": {
+      "raw": [
+        {
+          "model": "mini",
+          "correct": 22,
+          "total": 30,
+          "confusion": {
+            "A/A": 4,
+            "A/B": 2,
+            "B/B": 6,
+            "C/B": 2,
+            "C/C": 4,
+            "D/B": 3,
+            "D/C": 1,
+            "D/D": 2,
+            "E/E": 6
+          }
+        },
+        {
+          "model": "d1",
+          "correct": 25,
+          "total": 30,
+          "confusion": {
+            "A/A": 6,
+            "B/B": 6,
+            "C/C": 6,
+            "D/B": 1,
+            "D/C": 2,
+            "D/D": 3,
+            "E/B": 1,
+            "E/C": 1,
+            "E/E": 4
+          }
+        }
+      ],
+      "withCameraEstimates": [
+        {
+          "model": "mini",
+          "input": "camera_and_reconstruction",
+          "correct": 28,
+          "total": 30,
+          "confusion": {
+            "A/A": 5,
+            "A/B": 1,
+            "B/B": 6,
+            "C/C": 6,
+            "D/B": 1,
+            "D/D": 5,
+            "E/E": 6
+          }
+        },
+        {
+          "model": "d1",
+          "input": "camera_and_reconstruction",
+          "correct": 29,
+          "total": 30,
+          "confusion": {
+            "A/A": 6,
+            "B/B": 6,
+            "C/C": 6,
+            "D/B": 1,
+            "D/D": 5,
+            "E/E": 6
+          }
+        }
+      ]
+    },
+    "tunedRaw": {
+      "model": "mini",
+      "input": "camera",
+      "correct": 29,
+      "total": 30,
+      "confusion": {
+        "A/A": 6,
+        "B/B": 6,
+        "C/C": 6,
+        "D/C": 1,
+        "D/D": 5,
+        "E/E": 6
+      }
+    },
+    "tunedWithEstimates": {
+      "model": "mini",
+      "input": "camera_and_reconstruction",
+      "correct": 28,
+      "total": 30,
+      "confusion": {
+        "A/A": 5,
+        "A/B": 1,
+        "B/B": 6,
+        "C/C": 6,
+        "D/B": 1,
+        "D/D": 5,
+        "E/E": 6
+      }
+    }
+  },
+  "routeConditions": {
+    "seed": 21497,
+    "origin": "burnside",
+    "destination": "nike",
+    "routeIndex": 2,
+    "density": "moderate",
+    "onboard": "navigation",
+    "ticksPerDecision": 12,
+    "noProgressSeconds": 120,
+    "stopAtFirstContact": true,
+    "routeIsSharedWithDrivingDemonstrations": true,
+    "sameSeedAcrossAllThree": true
+  },
+  "route": {
+    "d1": {
+      "decisions": 397,
+      "reason": "contact",
+      "routeProgressM": 415.83470309402566,
+      "remainingM": 15568.763889133517,
+      "simulatedSeconds": 79.39999999999678,
+      "peakMph": 29.84227015633326,
+      "collisions": 1,
+      "pedestriansAndCyclistsHit": 0,
+      "cyclistsHit": 0,
+      "medianInferenceSeconds": 0.1193142500706017,
+      "decisionsByCode": {
+        "Eg": 360,
+        "Dg": 32,
+        "Cg": 1,
+        "Bg": 1,
+        "Ag": 3
+      },
+      "interventions": {
+        "visual_road_user_envelope": 146
+      },
+      "traceSha256": "5f161be806a1f753ed2be2df7e2e517da752488ce1d6f87c93443dd47279a7f3"
+    },
+    "base": {
+      "decisions": 12,
+      "reason": "contact",
+      "routeProgressM": 6.01547562521657,
+      "remainingM": 14448.33170963228,
+      "simulatedSeconds": 2.3999999999999964,
+      "peakMph": 11.244138137461004,
+      "collisions": 1,
+      "pedestriansAndCyclistsHit": 0,
+      "cyclistsHit": 0,
+      "medianInferenceSeconds": 4.467837749514729,
+      "decisionsByCode": {
+        "Ea": 5,
+        "Ee": 6,
+        "Eg": 1
+      },
+      "interventions": {
+        "visual_road_user_envelope": 11
+      },
+      "traceSha256": "14fa7de98867f27b5edef1237e03c0ac87129ae58dc8d37a6ca3c59bfa728658"
+    },
+    "tuned": {
+      "decisions": 601,
+      "reason": "no_route_progress",
+      "routeProgressM": 0.0,
+      "remainingM": 14454.347249217526,
+      "simulatedSeconds": 120.19999999999446,
+      "peakMph": 0.0,
+      "collisions": 0,
+      "pedestriansAndCyclistsHit": 0,
+      "cyclistsHit": 0,
+      "medianInferenceSeconds": 2.997320958878845,
+      "decisionsByCode": {
+        "Ag": 601
+      },
+      "interventions": {},
+      "traceSha256": "dc90ae2cc142ffdbba82265e092e12dc105760dbf2fcfd56306e2c07cfe87270"
+    }
+  },
+  "controlExportParity": {
+    "samples": 5,
+    "topChoiceAgreements": 5,
+    "rows": [
+      {
+        "validationRow": 1889,
+        "label": "A",
+        "gpu": "A",
+        "local": "A"
+      },
+      {
+        "validationRow": 1890,
+        "label": "B",
+        "gpu": "B",
+        "local": "B"
+      },
+      {
+        "validationRow": 1901,
+        "label": "C",
+        "gpu": "C",
+        "local": "C"
+      },
+      {
+        "validationRow": 1902,
+        "label": "D",
+        "gpu": "D",
+        "local": "D"
+      },
+      {
+        "validationRow": 1903,
+        "label": "E",
+        "gpu": "E",
+        "local": "E"
+      }
+    ]
+  },
+  "developmentExamples": {
+    "seed": 12331,
+    "shortHorizonCandidates": 2,
+    "parquetSHA256": "27ef7ea5efa7bcb3a582e82715ecbb4f3a40e5cb3b8569c5bdb5f47fed370904",
+    "inThisTrainingRun": false
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "run": "Halo D1 V5, service-1.6, traffic seed 2089127",
+  "checkpoint": {
+    "contract": "mounted-driving-context-v2",
+    "archiveSha256": "9e5f52a1e726856fa23f3756f845b963ba7834af48d10e66020e3d9730ba48c3",
+    "contextSourceSha256": {
+      "camera_context.py": "a43ffb0fa5a756c977b888b2db881367b86d0afdabf49b4d132f11462b91319e",
+      "upright-appearance.npz": "7edaebdad91a80a4afa56f1b09379548bd0d29c699b5084c66b721e37ffbe01a"
+    },
+    "transformSourceSha256": "65c4378055250e62d6443d11293d4b86ee8673368b3132159323d98d6e8e310f",
+    "nativeWeightSha256": "81e91e561f12425f94aa8fa87dbb041fc88b5a044f3d5f6c01ac26a03f9ea278"
+  },
+  "originalTraceSha256": "b6311f8b26c36c8a56f8ace1862d65c8ace054e048a5b0935855d7ae7276d4c4",
+  "observationTrace": {
+    "filename": "v5-nike-observations.jsonl.gz",
+    "compressedSha256": "106b77022269957d0e0d7b3f63afbf84d8187a62d8beb6824fb2d906e87450ac",
+    "uncompressedSha256": "ec40de9f538143c311c3605d2bec8294a9c985053a404c1858616f7da4148af2"
+  },
+  "sameDecisionCommandInterventionAndPhysics": 397,
+  "replayedSourceCameraJpegsMatchingInference": 3176,
+  "decisionsWithPaintFit": 141,
+  "decisionsWithSignalHeads": 165,
+  "finalDecision": {
+    "frame": 4752,
+    "choice": "Ei",
+    "command": {
+      "steer": 0.06,
+      "throttle": 0.6105135587132291,
+      "brake": 0
+    },
+    "laneFromPaint": {
+      "offsetM": -1.69,
+      "headingDeg": 8.8,
+      "inlierFraction": 0.95
+    },
+    "stopSign": {
+      "state": "unobserved"
+    }
+  },
+  "media": {
+    "nike-camera-reconstruction-4x": {
+      "filename": "nike-camera-reconstruction-4x.mp4",
+      "sha256": "ffc9c9b47cdba86dcedfa0cb33d3823477a3fa57bade48c671f9b99a96de517e",
+      "stream": {
+        "codec_name": "h264",
+        "width": 1600,
+        "height": 900,
+        "r_frame_rate": "20/1",
+        "duration": "19.850000",
+        "nb_read_frames": "397"
+      },
+      "initialVideoSha256": "822f105be04d1f72e4913e4f9e2aa5fbaa496b222b0526e305c3ddd690cdd6a3"
+    },
+    "crossing-and-signal-reconstruction": {
+      "filename": "crossing-and-signal-reconstruction.mp4",
+      "sha256": "0f727d086391e793b31f7ec95ab684e1b3093dd2b0dce899f24a2aa33eda0e8a",
+      "stream": {
+        "codec_name": "h264",
+        "width": 1600,
+        "height": 732,
+        "r_frame_rate": "5/1",
+        "duration": "23.000000",
+        "nb_read_frames": "115"
+      },
+      "initialVideoSha256": "63ef32cc13bb7ed6b4e2e459348f4b7966f1c640333556a1b6836806b9d17d47"
+    }
+  },
+  "independentSceneSources": {
+    "pedestrian": {
+      "episode": "pedestrian-1333988344-13103120435-0",
+      "traceSha256": "388f8190def9e9ef906d9442964c4ae216a572b6e988db960d9c443a65614541"
+    },
+    "signal": {
+      "episode": "signal-40664296-1389071677-0",
+      "traceSha256": "8284feb2ea2416cf632529bac03dd875b95e94d628e5bb656038c234f634b6c4"
+    }
+  }
+}
