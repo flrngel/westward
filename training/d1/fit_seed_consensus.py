@@ -64,7 +64,19 @@ def review_stopped_maneuvers(anchors, w, strength, predictor=predict):
     return audit
 
 
-def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops):
+def run(
+    demo_data,
+    corpus,
+    physical,
+    media,
+    anchor,
+    westward,
+    parent,
+    out,
+    loops,
+    realized_returns=False,
+    passage_time=False,
+):
     base = ManeuverAdapter(parent)
     sets = {
         "demo": values.demonstrations.extract(corpus, demo_data),
@@ -72,6 +84,16 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
         "anchors": values.anchors(anchor, westward),
     }
     sets.update({f"loop{i}": values.extract(c, l) for i, (c, l) in enumerate(loops)})
+    rank = values.rank
+    if passage_time:
+        from passage_time import attach, conservative_rank
+
+        for i, (root, data) in enumerate(loops):
+            attach(root, data, sets[f"loop{i}"])
+
+        def rank(metrics):
+            return conservative_rank(metrics, values.rank)
+
     splits = [
         {r[-1][0] for k, sub in sets.items() if k != "anchors" for r in sub[n]}
         for n in values.demonstrations.SPLITS
@@ -89,6 +111,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
             k: values.comparisons(
                 [r for r in sub["train"] if k == "anchors" or r["loc"][0] not in group],
                 k == "anchors",
+                realized_returns,
             )
             for k, sub in rows.items()
         }
@@ -98,6 +121,8 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
         "passed": False,
         "eligibleForNativeComparison": False,
         "excludedPerMember": held,
+        "realizedReturns": realized_returns,
+        "passageTime": passage_time,
         "validationSearch": [],
     }
     best = None
@@ -108,7 +133,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
             report["validationSearch"].append(
                 {"reg": reg, "strength": strength, "metrics": valid}
             )
-            key = values.rank(valid)
+            key = rank(valid)
             if key is not None and (best is None or key > best[0]):
                 best = key, reg, strength, w, valid
     out.mkdir(exist_ok=True, parents=True)
@@ -121,7 +146,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
         audit = review_stopped_maneuvers(rows["anchors"]["test"], w, strength)
         z = {k: v.copy() for k, v in test.items()}
         z["anchors"]["anchorsLost"] = 0
-        allowed = values.rank(z) is not None and all(
+        allowed = rank(z) is not None and all(
             v["reason"] != "unresolved" for v in audit
         )
         report.update(
@@ -129,7 +154,7 @@ def run(demo_data, corpus, physical, media, anchor, westward, parent, out, loops
             validation=valid,
             independent=test,
             retentionReview=audit,
-            passed=values.rank(test) is not None,
+            passed=rank(test) is not None,
             eligibleForNativeComparison=allowed,
         )
         if allowed:
@@ -185,4 +210,6 @@ if __name__ == "__main__":
     a.add_argument(
         "--loop", dest="loops", action="append", nargs=2, type=Path, required=True
     )
+    a.add_argument("--realized-returns", action="store_true")
+    a.add_argument("--passage-time", action="store_true")
     print(run(**vars(a.parse_args()))["eligibleForNativeComparison"])
