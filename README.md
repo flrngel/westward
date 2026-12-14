@@ -63,6 +63,8 @@ The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at 
 
 [Run the local checkpoint](docs/r850.md#run-the-reference-driver) or [inspect the choices](docs/r850.md#all-16-maneuvers). The earlier V4 system completed the same route and traffic seed in 56:55. R850 took 37:26, a 34.2% reduction in simulated trip time. Both systems used trained components. The driver, perception and controller changed between runs.
 
+The [timing audit](docs/results/d1-original-harness/local-nike-61583.json) records every kilometer and the 30-minute cutoff. The [stop analysis](docs/results/d1-original-harness/compulsory-yields.json) separates model decisions from mandatory holds. The [training notes](training/d1/README.md#local-nike-drive-on-013308) cover the earlier runs and the limits of this comparison.
+
 ### Earlier Halo V4 and stock D1 on the same simulator
 
 On **0.13.148** with the same route, traffic seed 61583 and 98 initial participants, stock D1 stalled at **9.352 km**. A new Halo-trained maneuver adapter reached the Nike entrance at **14.428 km** in 56 min 54.8 s. Neither drive recorded a contact, a red-light crossing or off-road time. The guard constrained the baseline at its final stop. This single development route does not establish performance on unseen traffic. [Paired results](docs/results/d1-original-harness/halo-v4-61583.json) · [Training and replay](training/d1/README.md#halo-v4-on-the-matched-harness)

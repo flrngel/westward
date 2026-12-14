@@ -518,3 +518,55 @@ R847 changed the through vote on 509017 at 120.2 s but lost 0.15 m to R824 by 13
 Track an overtake using the side cameras. Inside a junction, if the same vehicle stops gaining, check for two bright lamps and a raised horizontal lamp in the corresponding front-wide box. Reserve stopping room as the side vehicle slows even before it turns into the ego lane. Preserve the original stronger brake when present. The observation expires after half a second without confirmation. No station, seed or physical actor coordinates are available to this check.
 
 The sensor replay triggered on five exposures starting at 590.6 s and did not activate in the separate 11003 camera trip. The reconstructed branch from frame 35280 diverged before that point and did not exercise the change. Use a new run from frame zero to test the actual intervention. The evaluation trip supplied no model fitting examples.
+
+### Final origin runs on 0.13.308
+
+R850 repeated the full departure with R848 weights and the lamp check enabled. The first 2,953 commands matched R848. The next exposure at 590.6 s had identical camera and wheel inputs. The added observation changed throttle from 78.67% to zero and brake from zero to 39.12%. Both runs used the same steering angle at that instant. The earlier run collided 1.2 s later. R850 stopped and cleared the junction without contact.
+
+The first 1,800 seconds covered 11,430.297 m. All 9,000 records matched the extended drive through that deadline. The extension reached the 10 m goal radius at 2,245.967 s with zero recorded incidents. That improves the previous local finish by 71.266 s. The time check failed.
+
+R849 paired the R805 rolling controller with the learned steering preview, departure and template corrections, omitting the edge forecast. It gained 14.91 m over R17 in the independent 503011 window. The full run stalled behind traffic on the Beaverton-Tigard Freeway and ended at 9,966.083 m in 2,400 s. R851 refitted the preview without the opposing edge model on the R842 parent. The resulting steering coefficients exactly matched R848, and no opposing estimate had affected the 275-control 503011 window. Two consecutive late splits stopped its training screen at 4,778.379 m in 916.8 s. The screen provides no completion result.
+
+Retain R850 as the best measured clean arrival. No candidate met the 30-minute objective. The [recorded evidence](../../docs/results/d1-original-harness/local-nike-61583.json) includes timings for each kilometre, the model and movie digests, the original deadline and continuation receipts, and a breakdown of time below 1 mph.
+
+### R852 · Where R850 spent time
+
+The [time audit](../../docs/results/d1-original-harness/compulsory-yields.json) replayed 11,230 R850 controls and 10,914 controls from a separate older drive on 11003. The evaluator checked the traffic at 1,124 and 1,093 recorded anchors respectively. Run the commands in `audit_yield_time.py` on a drive log with its adjacent result receipt. The physical replay runs after driving and never enters the model process.
+
+Of 525 s below 1 mph on R850, only 46.6 s had a choice available and D1 yielding. Another 20.6 s had a different maneuver selected. The other 457.8 s offered only yield. In that last group, 232.6 s had a red or amber camera estimate. Of the remainder, 87 s had a nearby stationary vehicle, 18.8 s had moving traffic, another road user or a new incursion, 41.6 s lacked a usable preview, and 77.8 s had no body within the first 8 m of the preview across six samples. This last category still includes occlusions, turns and unverified signals. It is not permission to depart. Of 153.4 s attributed to a standing queue, 126.2 s had a nearby stationary vehicle. For 11003 this was 169.8 of 192.8 s.
+
+The audit sweeps the ego rectangle with 17 cm margin along the first forward plan, falling back to the reconstructed lane when possible. It compares future boxes every 0.2 s through one second in the initial camera frame. A stationary vehicle is the first vehicle within 8 m whose center stays within 1 m of its original position. The wait table includes overlapping subtotals. The time budget is disjoint and assigns red and amber estimates first within mandatory waits. Its signed pace difference subtracts distance divided by the lower navigation speed or curve recommendation. Acceleration and braking take time, so this difference overstates possible savings.
+
+At 1 mph or faster, without a mandatory hold, red or amber estimate or stop position, the physical sweep extended beyond 20 m for 1,055.167 s. D1 selected proceed with a target at least 2 mph above the ending speed for 398.2 s of this. For 43 s the target was more than 2 mph below speed and the camera estimated a gap under 18 m. The older 11003 trip also had 40.6 s of this disagreement. This provides a specific test for a range model without removing traffic constraints.
+
+### R853 · Recognizing a short camera range on a clear preview
+
+A small, separate gradient boosted classifier estimates whether the first 20 m of the reconstructed path stays clear of replayed bodies at six samples through one second. Features use the current main and wide camera measurements, reconstructed boxes relative to the lane, vehicle instruments and history through 0.8 s. Replay poses supply labels only. Clearance is capped at 30 m. This screen cannot certify a maneuver or predict how another road user would react to different pedals.
+
+Fit 3,611 examples from 11 seeds, then set a strict threshold above all eligible negatives on 1,587 examples from four other seeds. The classifier requires a score above 0.957624846. The screen excludes red and amber estimates, stop positions, crossing and corner warnings, nearby junctions, occlusions, visible brake faces, and forward conflicts. It tests short camera ranges under 18 m where proceeding was feasible. The exported forest matched the training library on the calibration examples. Reloading preserved the arrays, and rebuilding from the final collector reproduced the same weights.
+
+| Drive | Eligible braking samples with clear preview | Flagged while braking | Flagged with intrusion | Within stationary reserve while braking |
+| --- | ---: | ---: | ---: | ---: |
+| 363017, 160 s | 2 | 1 | 0 | 0 |
+| 11003, earlier full drive | 105 | 61 | 0 | 3 |
+| 61583, R850 development replay | 114 | 71 | 0 | 3 |
+
+Each braking sample is one 0.2 s control with proceed selected and brake above 1%. Samples within a window are correlated. In the first R850 flag at 17.2 simulated seconds the camera retained 15.83 m. The minimum swept clearance through the next second was 29.107 m. The next exposure used a 16.32 m wide camera range. Of 71 flagged R850 braking samples, 27 had the wide camera alone as the shortest source and 24 carried an earlier range with no current source.
+
+**Keep R850 unchanged.** On both full recordings only three flagged braking samples could coast for one tick and still meet the stationary stopping reserve at the original camera range. This check uses the logged speed, grade, drag and `following_speed_after_step`. Suppressing pedal commands at the end of the pipeline would discard that margin. Review how the wide camera is associated with the reconstructed path and how unconfirmed measurements persist across exposures. No time savings have been measured for this classifier.
+
+The [split and replay report](../../docs/results/d1-original-harness/range-disagreement.json) includes all seed lists, input digests, eligible counts, flag counts and distinct windows. Seed 61583 was used for diagnosis only. Seed 11003 was used to compare classifiers and is independent of fitting. The separate 363017 section provided a check after selection. For a local archive root and an output directory separate from every driving checkpoint, run the following commands with the repository root and `training/d1` on `PYTHONPATH`.
+
+```sh
+python training/d1/fit_range_disagreement.py train "$ROOT" "$OUT"
+node scripts/nike-commute/reconstruction-reference.mjs "$LOG" --traffic-motion | gzip > poses.gz
+python training/d1/fit_range_disagreement.py inspect "$OUT" "$LOG" poses.gz --events flags.csv
+```
+
+### R854 · Why dropping unmatched wide detections fails
+
+Every R853 flag during braking where front-wide alone supplied the closest range lacked a wide camera track ID. There were 30 on 11003 and 27 on R850. But among all eligible braking samples of that type without a track ID, 15 of 58 on 11003 and 7 of 46 on R850 actually had a body within 20 m during the preview. Dropping unassociated detections would discard genuine obstacles.
+
+All 13 and 24 flagged retained readings respectively occurred within 0.6 s of a live range. In 10 and 16 cases respectively the last shortest range came from front-main alone. Reducing a two-second retention timeout to one second would miss every flagged retained reading. The relevant failure is in the first three updates after the source drops out.
+
+For each eligible proceed and brake sample, trace the latest nonempty vision rangeSources back to its minimum, preserving ties. A missing track ID refers to wideLead on the source exposure. The [sourceHistory results](../../docs/results/d1-original-harness/range-disagreement.json) give lag in 0.2 s control steps. The close field counts a swept distance of 20 m or less at any of six exposures over one second. Counts are observations, not independent events.

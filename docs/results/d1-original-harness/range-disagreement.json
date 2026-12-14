@@ -1,0 +1,224 @@
+{
+  "status": "Diagnostic only. No driver change or claimed trip time.",
+  "fit": {
+    "trainingSeeds": [
+      8421,
+      17389,
+      152003,
+      152009,
+      367021,
+      439031,
+      481093,
+      503011,
+      503033,
+      503047,
+      507013
+    ],
+    "calibrationSeeds": [
+      29443,
+      509017,
+      509033,
+      481091
+    ],
+    "examples": 3611,
+    "clear": 528,
+    "calibrationExamples": 1587,
+    "calibrationFlags": 15,
+    "threshold": 0.9576248460815957,
+    "sha256": "023fb46bfc6f802e66e5b468c83fa4f1f7d5120242b2076631bf791d61e2aa24"
+  },
+  "inspections": [
+    {
+      "seed": 363017,
+      "modelSHA256": "023fb46bfc6f802e66e5b468c83fa4f1f7d5120242b2076631bf791d61e2aa24",
+      "driveSHA256": "39985da4490b0677c4a54597c64f4398d8e6f12047826f74d8696741258b13ab",
+      "anchors": 80,
+      "ticks": 800,
+      "examples": 138,
+      "eligible": 74,
+      "eligibleBrakingWithClearPreview": 2,
+      "flagged": 2,
+      "flaggedBraking": 1,
+      "flaggedBrakingInsideCoastingReserve": 0,
+      "closestSourceDuringFlaggedBraking": {
+        "frontMain+frontWide": 1
+      },
+      "flaggedWithIntrusion": 0,
+      "flaggedBrakingWithIntrusion": 0,
+      "distinctWindows": 2,
+      "minMeasuredM": 30.0
+    },
+    {
+      "seed": 11003,
+      "modelSHA256": "023fb46bfc6f802e66e5b468c83fa4f1f7d5120242b2076631bf791d61e2aa24",
+      "driveSHA256": "fec9bde19089369c84190e5bfa9228f34103e6fbfff788e6f316f977862c4cbe",
+      "anchors": 1093,
+      "ticks": 10914,
+      "examples": 2565,
+      "eligible": 975,
+      "eligibleBrakingWithClearPreview": 105,
+      "flagged": 68,
+      "flaggedBraking": 61,
+      "flaggedBrakingInsideCoastingReserve": 3,
+      "closestSourceDuringFlaggedBraking": {
+        "frontWide": 30,
+        "frontMain+frontWide": 9,
+        "retained": 13,
+        "frontMain": 9
+      },
+      "flaggedWithIntrusion": 0,
+      "flaggedBrakingWithIntrusion": 0,
+      "distinctWindows": 44,
+      "minMeasuredM": 28.568
+    },
+    {
+      "seed": 61583,
+      "modelSHA256": "023fb46bfc6f802e66e5b468c83fa4f1f7d5120242b2076631bf791d61e2aa24",
+      "driveSHA256": "19741826e6323f78a89bc45e51dbab3e70ae9149ad4a573410fc637c01b09112",
+      "anchors": 1124,
+      "ticks": 11230,
+      "examples": 1778,
+      "eligible": 644,
+      "eligibleBrakingWithClearPreview": 114,
+      "flagged": 81,
+      "flaggedBraking": 71,
+      "flaggedBrakingInsideCoastingReserve": 3,
+      "closestSourceDuringFlaggedBraking": {
+        "retained": 24,
+        "frontWide": 27,
+        "frontMain": 9,
+        "frontMain+frontWide": 11
+      },
+      "flaggedWithIntrusion": 0,
+      "flaggedBrakingWithIntrusion": 0,
+      "distinctWindows": 63,
+      "minMeasuredM": 23.013
+    }
+  ],
+  "sourceHistory": [
+    {
+      "seed": 11003,
+      "digest": "fec9bde19089369c84190e5bfa9228f34103e6fbfff788e6f316f977862c4cbe",
+      "retainedAll": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 33,
+        "close": 1,
+        "origin": {
+          "frontMain": 16,
+          "frontMain+frontWide": 7,
+          "frontWide": 10
+        },
+        "lag": {
+          "3": 9,
+          "1": 15,
+          "2": 9
+        },
+        "wideUntracked": 9
+      },
+      "retainedFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 13,
+        "close": 0,
+        "origin": {
+          "frontMain+frontWide": 3,
+          "frontMain": 10
+        },
+        "lag": {
+          "1": 5,
+          "2": 5,
+          "3": 3
+        },
+        "wideUntracked": 0
+      },
+      "wideAll": {
+        "untrackedWideWithIntrusion": 15,
+        "n": 74,
+        "close": 31,
+        "origin": {
+          "frontWide": 74
+        },
+        "lag": {
+          "0": 74
+        },
+        "wideUntracked": 58
+      },
+      "wideFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 30,
+        "close": 0,
+        "origin": {
+          "frontWide": 30
+        },
+        "lag": {
+          "0": 30
+        },
+        "wideUntracked": 30
+      }
+    },
+    {
+      "seed": 61583,
+      "digest": "19741826e6323f78a89bc45e51dbab3e70ae9149ad4a573410fc637c01b09112",
+      "retainedAll": {
+        "untrackedWideWithIntrusion": 1,
+        "n": 48,
+        "close": 3,
+        "origin": {
+          "frontMain": 23,
+          "frontMain+frontWide": 3,
+          "frontWide": 22
+        },
+        "lag": {
+          "2": 14,
+          "1": 17,
+          "3": 12,
+          "4": 1,
+          "5": 1,
+          "6": 1,
+          "7": 1,
+          "8": 1
+        },
+        "wideUntracked": 21
+      },
+      "retainedFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 24,
+        "close": 0,
+        "origin": {
+          "frontMain": 16,
+          "frontWide": 7,
+          "frontMain+frontWide": 1
+        },
+        "lag": {
+          "2": 9,
+          "1": 9,
+          "3": 6
+        },
+        "wideUntracked": 7
+      },
+      "wideAll": {
+        "untrackedWideWithIntrusion": 7,
+        "n": 59,
+        "close": 20,
+        "origin": {
+          "frontWide": 59
+        },
+        "lag": {
+          "0": 59
+        },
+        "wideUntracked": 46
+      },
+      "wideFlags": {
+        "untrackedWideWithIntrusion": 0,
+        "n": 27,
+        "close": 0,
+        "origin": {
+          "frontWide": 27
+        },
+        "lag": {
+          "0": 27
+        },
+        "wideUntracked": 27
+      }
+    }
+  ]
+}

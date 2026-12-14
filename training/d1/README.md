@@ -6,6 +6,26 @@ The notes below describe earlier experiments. Some require historical recordings
 
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
+## Local Nike drive on 0.13.308
+
+R850 reached the Nike entrance radius in **2,245.967 simulated seconds**. It missed the 1,800-second objective by 445.967 seconds. The comparison uses route 2, moderate traffic, seed 61583 and frame zero on Burnside Bridge. All three completed runs recorded zero collisions, contacts, people hit, red-light crossings and off-road time. Each row represents one selected run on the same development route.
+
+| Driver | Arrival | Time saved against V4 |
+| --- | ---: | ---: |
+| Halo V4 | 56 min 54.8 s | — |
+| Prior local completion R17 | 38 min 37.2 s | 18 min 17.6 s |
+| Local R850 | 37 min 26.0 s | 19 min 28.8 s |
+
+The backbone was LiquidAI D1-2B in MLX 4-bit format. The R17 maneuver head was byte-identical across the R17 and R850 runs. The R848 checkpoint combined a learned correction to D1's crawl and proceed scores with learned camera forecasts and steering preview. R850 ran those weights with a three-lamp check for a passing car braking beside the hood. Only the onboard cameras, vehicle instruments and preloaded navigation geometry were available to the policy. Offline instructor labels used physical replay on separate traffic. The map came from the simulated road network. Seed 61583 informed debugging and was excluded from fitting. This run cannot demonstrate generalization or attribute the time gain to a single model change.
+
+The first receipt stopped at 1,800 s, 11,430.297 m traveled and 3,012.062 m remaining. The recorder restored the same simulation by replaying the original commands, checking camera observations and reinstating the model state. All 9,000 original control records matched the prefix of the extended recording. The car then entered the 10 m goal radius at 15.9 mph. Parking was outside the task. The audit retained the failed time check. Across 11,230 control intervals the driver made 3,771 D1 queries, retained a D1 choice 4,478 times, and had only a mandatory yield available 2,981 times.
+
+Of the 525.0 seconds below 1 mph, 457.8 seconds occurred with only yield available. Just 15.8 seconds combined a nonmandatory decision with neither a detected red or amber nor a front gap below 8 m. These readings describe the driver's estimates. They cannot establish how much of the delay could safely be removed. On the same simulator, the alternative R849 stopped behind a queue at 9.966 km and failed to arrive within 2,400 seconds.
+
+[Verified clocks, hashes and distance splits](../../docs/results/d1-original-harness/local-nike-61583.json) · [Training rounds](INCUMBENT_RETURNS.md) · [Camera runtime](CAMERA_ACCELERATION.md)
+
+The local archive `artifacts/d1-local-nike-61583/d1-nike-61583.zip` contains the 14 policy shards, receipts and reproduction instructions. The simulator checkout excludes local weights and recordings from version control. To audit the retained sensor journal with the checkpoint, pass the movie, checkpoint directory and report path to `training/d1/nike_goal.py`. Keep the matching journal, camera ZIP and receipt next to the movie. A late arrival returns exit status 1 even when all safety checks pass.
+
 ## Local V5 on 0.13.150
 
 The 72-row V4 training set had no measured correction from yield to proceed in the two-choice menu. Its slowest successful example of proceeding in that menu was at 4.81 mph. We added 24 observed releases, four close-obstacle holds and one measured release. Of five planned action comparisons, two could not reproduce an available intervention. The other three had clean three-second outcomes and improved progress. One fell on training roads and two fell on validation roads. Evaluation data never entered the fit.
