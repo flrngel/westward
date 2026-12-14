@@ -1,5 +1,9 @@
 # Post-training the native D1 driving policy
 
+[Run the R850 reference driver](../../docs/r850.md#run-the-reference-driver) · [Halo R850 training and evaluation](https://github.com/flrngel/halo/tree/codex/ft-hf-westward-r850/competition/westward) · [Development log](INCUMBENT_RETURNS.md)
+
+The notes below describe earlier experiments. Some require historical recordings and intermediate checkpoints that are absent from this source release.
+
 The historical single-frame training experiment started from simulator commit `3969c70`. Its parent-line driving implementation completed the Burnside Bridge to Nike commute. D1 receives the original 864 × 360 camera mosaic and ego-forward reconstruction, vehicle and route state, and the currently feasible named trajectories. It selects one trajectory. The original controller turns that choice into pedals and steering. In the historical experiment D1 answered a separate question when holding was compulsory. The temporal harness records a guard decision at that point.
 
 ## Local V5 on 0.13.150
@@ -57,7 +61,7 @@ Halo ClassificationTrainer fit 167 coefficients on the 72 V3 training observatio
 
 The first different maneuver occurred after 56.6 seconds. All 284 observations through that decision matched. Stock D1 chose to proceed and the adapter chose to creep. Later scenes diverged. On 445 of the final 450 baseline ticks only a hold was allowed. This result measures the downstream effect of the adapter on a development seed. It does not show that the adapter directly overruled a stop.
 
-[Paired audit](../../docs/results/d1-original-harness/halo-v4-61583.json) · [Competition implementation](https://github.com/flrngel/halo-private/tree/03c914c510fe8656e93fbb1936d0e1b4064bab9c/competition/westward) (private). The local package is `artifacts/westward-halo-v4.zip`. Its model directory contains the adapter, whose SHA-256 is `f3f37ea4b4da51bbde5657516139ca13edad274e210a7e432cd5cc9a0eae5756`. Extract it under `artifacts/westward-halo-v4` and use a new recording directory for each replay.
+[Paired audit](../../docs/results/d1-original-harness/halo-v4-61583.json). The historical V4 package is `artifacts/westward-halo-v4.zip`. Its model directory contains the adapter, whose SHA-256 is `f3f37ea4b4da51bbde5657516139ca13edad274e210a7e432cd5cc9a0eae5756`. Extract it under `artifacts/westward-halo-v4` and use a new recording directory for each replay.
 
 ```sh
 RUN=$(mktemp -d)
