@@ -1,0 +1,246 @@
+{
+  "run": "R850",
+  "code": "1782c05",
+  "backbone": "LiquidAI/d1-2B-MLX-4bit",
+  "checkpoint": "R848",
+  "training": "Local fits, frozen D1 backbone and R17 maneuver head. Evaluation traffic was used to diagnose system errors, not for training.",
+  "evaluation": "Development route. The recorded arrival includes continuation after the unchanged 1800 second deadline.",
+  "goal": {
+    "passed": false,
+    "checks": {
+      "nike": true,
+      "distance": true,
+      "time": false,
+      "model": true,
+      "onRoad": true,
+      "collisions": true,
+      "contacts": true,
+      "peopleHit": true,
+      "redCrossings": true
+    },
+    "settings": {
+      "seed": 61583,
+      "routeIndex": 2,
+      "trafficDensity": "moderate",
+      "controlHz": 5,
+      "instrumentHz": 60,
+      "policyRevision": "7aecb0ee5434c0c5f3887beb8556f543d8d09f8ff7dac0d37ea3d5373dc6678c"
+    },
+    "version": "0.13.308",
+    "origin": {
+      "camera": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+      "instruments": {
+        "wheelSpeedMps": 0,
+        "yawRateDegS": 0,
+        "lateralAccelMps2": 0,
+        "longitudinalAccelMps2": 0,
+        "pitchDeg": -0.0,
+        "rackDeg": 0,
+        "gear": "D",
+        "throttle": 0,
+        "brake": 0
+      }
+    },
+    "baselineSeconds": 3414.7833333333333,
+    "maxSeconds": 1800,
+    "minMeters": 14300,
+    "timeReductionPercent": 34.23,
+    "policy": "checkpoint",
+    "revision": "7aecb0ee5434c0c5f3887beb8556f543d8d09f8ff7dac0d37ea3d5373dc6678c",
+    "reason": "Nike entrance reached",
+    "final": {
+      "seconds": 2245.967,
+      "odometerM": 14428.347,
+      "remainingM": 0,
+      "belowOneMphSeconds": 525.0,
+      "modelCalls": 3771,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Murray Boulevard",
+      "atGoal": true
+    },
+    "peakMph": 40.07,
+    "offRoadSeconds": 0.0,
+    "controlTicks": 11230,
+    "segmentCount": 1,
+    "calledManeuvers": {
+      "proceed": 2325,
+      "slow_for_traffic": 487,
+      "approach_stop": 415,
+      "yield": 287,
+      "creep": 109,
+      "approach_junction": 18,
+      "ease_left": 53,
+      "ease_right": 66,
+      "approach_crosswalk": 5,
+      "change_right": 1,
+      "abort_change": 1,
+      "keep_right": 4
+    },
+    "last90sMostFrequent": [
+      {
+        "authority": "model",
+        "maneuver": "proceed",
+        "constraint": null,
+        "ticks": 178
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "wait for opposing traffic before turning left",
+        "ticks": 134
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "yield to car blocking front left",
+        "ticks": 50
+      },
+      {
+        "authority": "model",
+        "maneuver": "approach_junction",
+        "constraint": "wait for opposing traffic before turning left",
+        "ticks": 15
+      }
+    ],
+    "memoryPeakBytes": 6699895472,
+    "video": {
+      "width": 1600,
+      "height": 900,
+      "duration": "282.750000",
+      "nb_frames": "5655",
+      "side_data_list": [
+        {}
+      ]
+    },
+    "resultSHA256": "7cbee875ddf5a45a9fd1f7ce09b07ffd8a49304d191ff654e8370e014c9b7412"
+  },
+  "deadline": {
+    "seconds": 1800.0,
+    "odometerM": 11430.297,
+    "remainingM": 3012.062,
+    "belowOneMphSeconds": 425.6,
+    "modelCalls": 2937,
+    "collisions": 0,
+    "contacts": 0,
+    "peopleHit": 0,
+    "redCrossings": 0,
+    "street": "SW Walker Road",
+    "atGoal": false
+  },
+  "continuation": {
+    "deadlineSeconds": 1800,
+    "reason": "episode time limit",
+    "receiptSHA256": "9b9a445d285ea209db7209b251b6b70782768cf673c436d3447c8a473bb55bc0"
+  },
+  "identicalPrefixSteps": 9000,
+  "priorLocalSeconds": 2317.233,
+  "authorityTicks": {
+    "model": 3771,
+    "retained": 4478,
+    "guard": 2981
+  },
+  "metersAndSeconds": [
+    [
+      1000,
+      249.8
+    ],
+    [
+      2000,
+      511.2
+    ],
+    [
+      3000,
+      693.2
+    ],
+    [
+      4000,
+      843.4
+    ],
+    [
+      5000,
+      935.0
+    ],
+    [
+      6000,
+      1012.8
+    ],
+    [
+      7000,
+      1168.8
+    ],
+    [
+      8000,
+      1291.8
+    ],
+    [
+      9000,
+      1449.4
+    ],
+    [
+      10000,
+      1630.4
+    ],
+    [
+      11000,
+      1701.4
+    ],
+    [
+      12000,
+      1980.0
+    ],
+    [
+      13000,
+      2074.6
+    ],
+    [
+      14000,
+      2212.8
+    ]
+  ],
+  "junctionRepair": {
+    "sameControls": 2953,
+    "first": {
+      "frame": 35436,
+      "camera": "8800feb4fb1838af543fcbcca5b166f088b0e1894be386156a27fcea4f7a3b0f",
+      "before": {
+        "steer": 0.0014,
+        "throttle": 0.7867,
+        "brake": 0.0
+      },
+      "after": {
+        "steer": 0.0014,
+        "throttle": 0.0,
+        "brake": 0.3912
+      },
+      "reason": {
+        "actor": 2707,
+        "timeS": 0.646,
+        "decelMps2": 4.1516763005780355,
+        "brakeLampAgeS": 0.0
+      }
+    },
+    "before": 1,
+    "after": 0,
+    "atFrame": 35508
+  },
+  "weightsSha256": {
+    "compact-motion.safetensors": "0b7d0341bffc637b02b890fe14cfcf1da8402a953d9c693e06118aee7e68d4e9",
+    "edge-motion.safetensors": "c27cd636d2cd585a9051534fabe568d80cbb68db61126b18c25ec1d7a3d98503",
+    "lane-curvature.safetensors": "7a10041fce2f6847966a53209e881be6675c2dac1a87e875e8b168d0d3324862",
+    "maneuver-head.safetensors": "c6768536d4617ed97a2250c5b57fcc07ce0c35679b10008794b451a077a83272",
+    "native-pass-margin.safetensors": "36d94f098d6376cf4f4b13f2a17bbf0910ce2b5fdeef9a690559cf2528882b77",
+    "oblique-motion.safetensors": "c4f843e49f082cacf34df08016878d370b42faa2cebfb34fb2a03e5cd0b7407a",
+    "outer-lane.safetensors": "0c3fa2ede7215475734ba63dca3eb3e1da8ab58895dd473d3d77c93a72f418bb",
+    "pacing-residual.safetensors": "71b1f9b632f2d5ec9b5375904e6571ec99a20958a45fa4877a04b5534f853673",
+    "queue-departure.safetensors": "b9243494ca7e217f7ed567c8701666df42dd67171a1bdaf6ee63b5d214412127",
+    "queue-tracking.safetensors": "059901df9408819643f5fbc5a94d09b45cb5f0da9d1eb174bd93b8b76153d8ad",
+    "reserve-response.safetensors": "d66d38aae7ba5ff050844ce383d6019fbc196fe46c12d0bd3fde2e411a5b6dc6",
+    "scale-motion.safetensors": "4863d8b76c50e7a30afc97cfaf240b153fd2763a2544ab009408fdf009c87033",
+    "through-interval.safetensors": "fc77641be9d002d4f85bacd15de986ca853c3fb9364a3940d82ae06d4e594465",
+    "trailing-response.safetensors": "d33f2e5cdb41e9f20038a45a82f24d09b7cb374cebc97387ac231dd359c19d89"
+  },
+  "movieSha256": "598e23c3038218f0975f2901d547dd54b58d673c0c64c8ea7739c7fdf2fa00d5"
+}

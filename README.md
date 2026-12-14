@@ -1,8 +1,23 @@
-# Westward Driving Lab
+# Westward
 
-Westward is a browser-based driving simulator for testing how a policy behaves in traffic. Drive manually, connect a handwritten controller, or run a local vision model. Every applied steering and pedal command changes what the vehicle cameras see next.
+**A local driving simulator for Portland, Oregon** · [Run it](#run-locally) · [What D1 decided](docs/r850.md) · [Halo experiment](https://github.com/flrngel/halo#westward)
 
-On one recorded drive, LiquidAI D1-2B traveled **14.43 km from Burnside Bridge to the public approach to Nike World Headquarters** with zero recorded ego contacts. The run logs both what the driver believed and what happened, so a researcher can trace a decision back to the images, estimated scene and available maneuvers. [Run results](#burnside-bridge-to-nike) · [Limits and next experiments](#limits-and-next-experiments)
+Burnside Bridge → Nike World Headquarters · 8.97 mi · 37:26 in simulation · Full drive at 8×
+
+https://github.com/user-attachments/assets/b04b7b24-fac5-4230-b585-32fa33f94528
+
+[Play the original MP4](https://flrngel-westward.static.hf.space/drive.mp4) · [Inspect the run](docs/results/r850.json) · [Watch the experiment on YouTube](https://youtu.be/ELs-PaCkbrw)
+
+Westward lets you drive through Portland, write a controller or put a local vision model behind the wheel. Eight cameras feed a reconstruction of the road and traffic. The planner proposes short paths, LiquidAI D1 picks one, and the controller turns that choice into steering and pedal commands. The operator can compare the estimates with a separate view of the simulation.
+
+On West Burnside Street, D1 picked a lane change. **Two tenths of a second later it chose to cancel it.** [See both decisions and all 16 possible maneuvers](docs/r850.md#one-lane-change-in-two-decisions).
+
+| Experiment | Result |
+| --- | --- |
+| [Local R850 drive](docs/r850.md) on traffic seed 61583 | Reached the Nike entrance after 14.43 km with zero contacts and zero red-light crossings. The drive ran 7:26 past the 30-minute target. |
+| [Later Halo post-training experiment](https://github.com/flrngel/halo/tree/codex/ft-hf-westward-r850/competition/westward) | The adapted model matched 57 of 58 previously reviewed choices, up from 55. We tested the export in a separate 55-second drive. |
+
+This repository contains the simulator, perception and control code, training tools, experiment notes and map data. The [`r850` tag](https://github.com/flrngel/westward/tree/r850) preserves the driver and simulator version used for the full video. The [Halo repository](https://github.com/flrngel/halo) contains the competition trainer, evaluator and submission. [Model and local checkpoints](https://huggingface.co/flrngel/westward-d1-halo-r850) · [Decision dataset](https://huggingface.co/datasets/flrngel/westward-d1-r850-decisions) · [Limitations](#limits-and-next-experiments)
 
 ## Run locally
 
@@ -34,7 +49,11 @@ For external training, a browser worker advances only when its trainer submits a
 
 The trip starts westbound on Burnside Bridge and ends on SW Murray Boulevard at the public approach to Nike’s Bowerman Drive entrance. The route map lists every street and ramp for each offered alternative. The corridor report compares the three itineraries with a second router and Portland’s regional street-centerline data. It includes geographic residuals, map dates and construction limitations. [Road-by-road report](public/data/nike-corridor.md) · [Ordered OpenStreetMap way and node manifest](public/data/nike-routes.json)
 
-### Halo V4 and stock D1 on the same simulator
+### R850 reference drive
+
+[Run the local checkpoint](docs/r850.md#run-the-reference-driver) or [inspect the choices](docs/r850.md#all-16-maneuvers). The earlier V4 system completed the same route and traffic seed in 56:55. R850 took 37:26, a 34.2% reduction in simulated trip time. Both systems used trained components. The driver, perception and controller changed between runs.
+
+### Earlier Halo V4 and stock D1 on the same simulator
 
 On **0.13.148** with the same route, traffic seed 61583 and 98 initial participants, stock D1 stalled at **9.352 km**. A new Halo-trained maneuver adapter reached the Nike entrance at **14.428 km** in 56 min 54.8 s. Neither drive recorded a contact, a red-light crossing or off-road time. The guard constrained the baseline at its final stop. This single development route does not establish performance on unseen traffic. [Paired results](docs/results/d1-original-harness/halo-v4-61583.json) · [Training and replay](training/d1/README.md#halo-v4-on-the-matched-harness)
 
@@ -82,7 +101,7 @@ The departure map comes from the same road network that generates the simulated 
 
 After initializing the map, the recorder passes only the camera JPEG and vehicle samples to the policy. Live world poses, authoritative signal phases and the operator's overhead image stay on the simulator and evaluation side. During development we used those references to diagnose errors. The JSONL includes evaluation fields (`operator` and `operatorReference`) alongside decisions, so training code should select policy inputs explicitly. The separate interactive **AI · cameras + instruments** mode also exposes simulator-derived GPS, traffic counts and front-object range. Results from that mode have a different input contract. [Recorder](scripts/nike-commute/record-model.py) · [Interactive sensor contract](drivers/local_vision/README.md#sensor-and-control-contract)
 
-### Limits and next experiments
+## Limits and next experiments
 
 | What the evidence covers | What to test next |
 | --- | --- |
@@ -94,7 +113,7 @@ After initializing the map, the recorder passes only the camera JPEG and vehicle
 
 The motor-vehicle scores cover a region from 2 m behind to 25 m ahead and within 11 m on either side of the ego vehicle. A match required centers within 3 m. [Full reconstruction audit and metric definitions](docs/results/nike-0.13.139/reconstruction.json)
 
-### Record and inspect a drive
+## Record and inspect a drive
 
 On an Apple Silicon Mac with the project dependencies, uv, Chrome and FFmpeg installed, run these commands from the repository root. Choose a fresh output filename.
 
