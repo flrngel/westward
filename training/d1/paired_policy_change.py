@@ -67,12 +67,14 @@ def arm(
     stream,
     resume_reference=None,
     switch_tick=None,
+    first_alternative=None,
 ):
     page.evaluate("id=>rec.restoreTrainingView(id)", snapshot)
     raw, unread = observe(page)
     if raw != exposure or unread or page.evaluate("rec.trialState()") != initial:
         raise ValueError("The sensor or physical state changed at the fork")
     policy = copy_driver(driver, model)
+    policy.initial_alternative = first_alternative
     model.engine.adapter = head
     incidents = [0] * 6
     calls = 0
