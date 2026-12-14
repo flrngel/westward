@@ -9,14 +9,20 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
-from safetensors.numpy import load_file
-
 from decision_dataset import dump
 from fit_maneuver_head import fit_menu
-from drivers.local_vision.maneuver_head import (
-    ManeuverAdapter, RESTART, WEIGHTS, lane_representation, representation, restart_representation, save_head,
-)
+from safetensors.numpy import load_file
 
+from drivers.local_vision.maneuver_head import (
+    RESTART,
+    WEIGHTS,
+    ManeuverAdapter,
+    junction_representation,
+    lane_representation,
+    representation,
+    restart_representation,
+    save_head,
+)
 
 # The wider lane kernel needs tighter convergence for equivalent NumPy/Torch predictions.
 LANE = ("yield", "proceed")
@@ -24,7 +30,7 @@ FACTR = 1000.0
 GRAD_TOL = 1e-8
 
 
-def train(data, targets, path, lane=False):
+def train(data, targets, path, lane=False, junctions=False):
     """Use the existing full-batch V4 objective, including its separate restart head."""
     groups = {}
     for (names, h, state, prior, _), y in zip(data, targets, strict=True):
@@ -32,20 +38,21 @@ def train(data, targets, path, lane=False):
         if (target.shape != prior.shape or not np.isfinite(target).all() or min(target) < 0
                 or abs(sum(target) - 1) > 1e-6 or names[target.argmax()] != y["label"]):
             raise ValueError("Inconsistent supervision")
-        row = dict(teacher=names[prior.argmax()], label=y["label"], state=state,
-                   teacherDistribution=dict(zip(names, prior)), targetDistribution=dict(zip(names, target)))
+        row = {"teacher": names[prior.argmax()], "label": y["label"], "state": state,
+                   "teacherDistribution": dict(zip(names, prior)), "targetDistribution": dict(zip(names, target))}
         groups.setdefault(names, []).append((row, (h,)))
     heads, stats = {}, []
+    encode = junction_representation if junctions else lane_representation if lane else representation
     for names, examples in groups.items():
         if any(row["teacher"] != row["label"] for row, _ in examples):
             tight = lane and names == LANE
-            options = dict(ftol=FACTR * np.finfo(float).eps, gtol=GRAD_TOL) if tight else None
-            heads[names], result = fit_menu(examples, names, lane_representation if lane else representation,
+            options = {"ftol": FACTR * np.finfo(float).eps, "gtol": GRAD_TOL} if tight else None
+            heads[names], result = fit_menu(examples, names, encode,
                                             options=options)
             stats.append(result)
     specialist, result = fit_menu(groups[RESTART], RESTART, restart_representation)
     path.mkdir(parents=True)
-    save_head(path, heads, specialist, lane=lane)
+    save_head(path, heads, specialist, lane=lane, junctions=junctions)
     dump(path / "fit.json", stats + [dict(result, restart=True)])
 
 
@@ -76,15 +83,15 @@ def evaluate(heads, folder, prefix):
             misses.append(i)
         if i >= prefix:
             (holds if label == "yield" else releases).append(-math.log(p[names.index(label)]))
-    report = dict(rows=len(inputs), correct=len(inputs) - len(misses), misses=misses,
-                  originalCorrect=prefix - sum(i < prefix for i in misses),
-                  extraHolds=len(holds), extraReleases=len(releases))
+    report = {"rows": len(inputs), "correct": len(inputs) - len(misses), "misses": misses,
+                  "originalCorrect": prefix - sum(i < prefix for i in misses),
+                  "extraHolds": len(holds), "extraReleases": len(releases)}
     if holds and releases:
         report["balancedNLL"] = float((np.mean(holds) + np.mean(releases)) / 2)
     return report
 
 
-def stage(westward, source, output, targets, lane):
+def stage(westward, source, output, targets, lane, junctions=False):
     """Stage the selected encoder and full-batch size in a private copy of V4."""
     code = output / "competition/westward"
     code.mkdir(parents=True)
@@ -94,6 +101,17 @@ def stage(westward, source, output, targets, lane):
     (code / feature).parent.mkdir(parents=True)
     source_feature = Path(__file__).resolve().parents[2] / "drivers/local_vision/maneuver_features.py"
     shutil.copyfile(source_feature if lane else westward / feature, code / feature)
+    if junctions:
+        with (code / feature).open("a") as f:
+            f.write("\nSCHEMA = JUNCTION_SCHEMA\n")
+        # The older encoder remains callable from junction_representation.
+        for file in ("choice.py", "train.py"):
+            module = code / file
+            token = "    representation,\n"
+            source_text = module.read_text()
+            if source_text.count(token) != 1:
+                raise ValueError("Unexpected Halo encoder import")
+            module.write_text(source_text.replace(token, "    junction_representation as representation,\n"))
     edits = {
         "train.py": {"len(data) != 72": f"len(data) != {len(targets)}",
                      "the 72 unique training rows": f"the {len(targets)} unique training rows"},
@@ -127,17 +145,18 @@ def experiment(westward, reference, v4, data, output):
     error = compare_reference(reference, v4, output / "reproduced-v4")
     manifest = json.loads((data / "manifest.json").read_text())
     meta = manifest["splits"]
-    flow = manifest["schema"] == "westward.d1-flow.v6"
+    flow = manifest["schema"] in ("westward.d1-flow.v6", "westward.d1-junctions.v7")
+    junctions = manifest["schema"] == "westward.d1-junctions.v7"
     root = data / "features"
     folder = root / "train"
     original = meta["train"]["originalRows"]
     inputs = list(features(folder))
     labels = records(folder / "targets.jsonl")
-    if (len(set(x[-1] for x in inputs)) != len(inputs) or len(inputs) != meta["train"]["rows"]
+    if (len({x[-1] for x in inputs}) != len(inputs) or len(inputs) != meta["train"]["rows"]
             or records(folder / "inputs.jsonl")[:original] != records(reference / "train/inputs.jsonl")
             or labels[:original] != records(reference / "train/targets.jsonl")):
         raise ValueError("Training split does not extend V4")
-    report = dict(referenceMaxAbsError=error, referenceSHA256=sha(v4 / WEIGHTS), candidates={})
+    report = {"referenceMaxAbsError": error, "referenceSHA256": sha(v4 / WEIGHTS), "candidates": {}}
     options = report["candidates"]
     validation = root / "validation"
     n = meta["validation"]["originalRows"]
@@ -154,15 +173,19 @@ def experiment(westward, reference, v4, data, output):
             # holds. Preserve paired corrections and the full V4 prefix.
             demonstrated = y["label"] == "proceed" or (flow and names == LANE and y["label"] == "yield")
             if i >= original and demonstrated and names[p.argmax()] == y["label"]:
-                y = dict(label=y["label"], target=((1-strength)*p + strength*(np.arange(len(p)) == p.argmax())).tolist())
+                # Stronger junction imitation displaced a paired creep correction.
+                # Keep its soft alternatives while fitting the lane menu independently.
+                weight = min(.75, strength) if junctions and names == ("yield", "proceed", "creep") else strength
+                target = (1-weight)*p + weight*(np.arange(len(p)) == p.argmax())
+                y = {"label": y["label"], "target": target.tolist()}
             targets.append(y)
-        variants[name] = targets, lane
+        variants[name] = targets, lane, junctions and lane
         path = output / name
-        train(inputs, targets, path, lane)
+        train(inputs, targets, path, lane, junctions and lane)
         heads = ManeuverAdapter(path)
         valid = evaluate(heads, validation, n)
         fit = evaluate(heads, folder, original)
-        options[name] = dict(validation=valid, train=fit, sha256=sha(path / WEIGHTS))
+        options[name] = {"validation": valid, "train": fit, "sha256": sha(path / WEIGHTS)}
         rank = (len(valid["misses"]), valid["balancedNLL"])
         if not fit["misses"] and set(valid["misses"]) <= set(baseline["misses"]) and rank < score:
             selected, score = name, rank

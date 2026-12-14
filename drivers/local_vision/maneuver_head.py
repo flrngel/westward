@@ -10,7 +10,7 @@ from mlx_vlm.models.d1_lfm3_vl.prompt import Choice
 
 from .drive import MODEL, REVISION
 from .maneuver_features import (
-    LANE_SCHEMA, LEGACY_SCHEMA, RESTART, SCHEMA, WEIGHTS, activations, legacy_representation,
+    JUNCTION_SCHEMA, LANE_SCHEMA, LEGACY_SCHEMA, RESTART, SCHEMA, WEIGHTS, junction_representation, activations, legacy_representation,
     lane_representation as v5_representation, representation as lane_representation, restart_representation,
 )
 
@@ -18,7 +18,7 @@ from .maneuver_features import (
 representation = legacy_representation
 
 
-def save_head(path, heads, restart=None, *, lane=False):
+def save_head(path, heads, restart=None, *, lane=False, junctions=False):
     arrays = {}
     for i, (centers, weights) in enumerate(heads.values()):
         arrays[f"centers.{i}"] = mx.array(centers, dtype=mx.float32)
@@ -27,7 +27,7 @@ def save_head(path, heads, restart=None, *, lane=False):
         arrays["restart.centers"] = mx.array(restart[0], dtype=mx.float32)
         arrays["restart.weights"] = mx.array(restart[1], dtype=mx.float32)
     mx.save_safetensors(str(path / WEIGHTS), arrays, metadata={
-        "schema": SCHEMA if lane else LEGACY_SCHEMA, "model": MODEL, "revision": REVISION, "choices": json.dumps(list(heads))
+        "schema": JUNCTION_SCHEMA if junctions else SCHEMA if lane else LEGACY_SCHEMA, "model": MODEL, "revision": REVISION, "choices": json.dumps(list(heads))
     })
 
 
@@ -36,9 +36,9 @@ class ManeuverAdapter:
 
     def __init__(self, path):
         tensors, meta = mx.load(str(path / WEIGHTS), return_metadata=True)
-        if meta["schema"] not in (LEGACY_SCHEMA, LANE_SCHEMA, SCHEMA) or (meta["model"], meta["revision"]) != (MODEL, REVISION):
+        if meta["schema"] not in (LEGACY_SCHEMA, LANE_SCHEMA, SCHEMA, JUNCTION_SCHEMA) or (meta["model"], meta["revision"]) != (MODEL, REVISION):
             raise ValueError("Incompatible maneuver head or base revision")
-        self.encode = {SCHEMA: lane_representation, LANE_SCHEMA: v5_representation,
+        self.encode = {JUNCTION_SCHEMA: junction_representation, SCHEMA: lane_representation, LANE_SCHEMA: v5_representation,
                        LEGACY_SCHEMA: legacy_representation}[meta["schema"]]
         from .pass_preference import FILE,NEW_FILE,load
         self.pass_preference=load(path/FILE,path/WEIGHTS)

@@ -1,0 +1,203 @@
+{
+  "experiment": "Local D1 flow head and camera harness, round 17",
+  "driverCommit": "996b8c7",
+  "trainingCreditsUsed": 0,
+  "scope": "Navigation to the public entrance. atGoal marks entry, not a parked vehicle. The simulator arrival flag is recorded separately. The commute seed is a repeated engineering benchmark. It is excluded from fitting but has informed debugging. The time change includes perception and planning updates.",
+  "dataset": {
+    "schema": "westward.d1-flow.v6",
+    "corpus": "d1-nike-multiseed-0.13.143",
+    "splits": {
+      "train": {
+        "seeds": [
+          8421,
+          17389
+        ],
+        "rows": 121,
+        "rowsSHA256": "1eafbaf56da89515b9120972599d1d993b1fd62373b9bda851a004221061798b"
+      },
+      "validation": {
+        "seeds": [
+          8421,
+          17389
+        ],
+        "rows": 27,
+        "rowsSHA256": "c53c5ed43e6ba0356ec927a70ea3f95b9a030f94dbae57a129aa794c04a76d21"
+      },
+      "test": {
+        "seeds": [
+          29443
+        ],
+        "rows": 58,
+        "rowsSHA256": "cea62ba8c0e281a24e216585c050e2295a136d6a77f83b20ab2e647e3f955da3"
+      }
+    }
+  },
+  "fit": {
+    "referenceMaxAbsError": 1.4901161193847656e-08,
+    "selected": "context-100",
+    "validation": {
+      "rows": 27,
+      "correct": 27,
+      "misses": [],
+      "originalCorrect": 10,
+      "extraHolds": 1,
+      "extraReleases": 16,
+      "balancedNLL": 0.09322352665854859
+    },
+    "train": {
+      "rows": 121,
+      "correct": 121,
+      "misses": [],
+      "originalCorrect": 72,
+      "extraHolds": 4,
+      "extraReleases": 45,
+      "balancedNLL": 0.03462156284322338
+    },
+    "sha256": "c6768536d4617ed97a2250c5b57fcc07ce0c35679b10008794b451a077a83272",
+    "diagnostic": {
+      "v4": {
+        "rows": 58,
+        "correct": 56,
+        "misses": [
+          26,
+          42
+        ],
+        "originalCorrect": 27,
+        "extraHolds": 2,
+        "extraReleases": 28,
+        "balancedNLL": 0.551708718135198
+      },
+      "context-100": {
+        "rows": 58,
+        "correct": 57,
+        "misses": [
+          26
+        ],
+        "originalCorrect": 27,
+        "extraHolds": 2,
+        "extraReleases": 28,
+        "balancedNLL": 0.19097291374217362
+      }
+    }
+  },
+  "recording": {
+    "startFrame": 0,
+    "endFrame": 139034,
+    "playbackSpeed": 8,
+    "sha256": "e3d17b5de640f1b3d53a8d77577deb81f0e5dfce56754f6c71c44af29c79853d",
+    "arrived": false,
+    "disabled": false
+  },
+  "audit": {
+    "passed": false,
+    "checks": {
+      "nike": true,
+      "distance": true,
+      "time": false,
+      "model": true,
+      "onRoad": true,
+      "collisions": true,
+      "contacts": true,
+      "peopleHit": true,
+      "redCrossings": true
+    },
+    "settings": {
+      "seed": 61583,
+      "routeIndex": 2,
+      "trafficDensity": "moderate",
+      "controlHz": 5,
+      "instrumentHz": 60,
+      "policyRevision": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430"
+    },
+    "version": "0.13.171",
+    "origin": {
+      "camera": "ffdda76342d217006a02388295f23b068a6c407cfa7410369e2d6733245f1a76",
+      "instruments": {
+        "wheelSpeedMps": 0,
+        "yawRateDegS": 0,
+        "lateralAccelMps2": 0,
+        "longitudinalAccelMps2": 0,
+        "pitchDeg": -0.0,
+        "rackDeg": 0,
+        "gear": "D",
+        "throttle": 0,
+        "brake": 0
+      }
+    },
+    "baselineSeconds": 3414.7833333333333,
+    "maxSeconds": 1800,
+    "minMeters": 14300,
+    "timeReductionPercent": 32.14,
+    "policy": "context-100",
+    "revision": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+    "reason": "Nike entrance reached",
+    "final": {
+      "seconds": 2317.233,
+      "odometerM": 14430.573,
+      "remainingM": 0,
+      "belowOneMphSeconds": 551.0,
+      "modelCalls": 5087,
+      "collisions": 0,
+      "contacts": 0,
+      "peopleHit": 0,
+      "redCrossings": 0,
+      "street": "SW Murray Boulevard",
+      "atGoal": true
+    },
+    "peakMph": 40.01,
+    "offRoadSeconds": 0.0,
+    "controlTicks": 11587,
+    "segmentCount": 1,
+    "calledManeuvers": {
+      "proceed": 3316,
+      "slow_for_traffic": 416,
+      "yield": 258,
+      "change_right": 2,
+      "change_left": 5,
+      "approach_stop": 835,
+      "creep": 124,
+      "ease_right": 63,
+      "approach_junction": 14,
+      "ease_left": 45,
+      "abort_change": 3,
+      "keep_right": 6
+    },
+    "last90sMostFrequent": [
+      {
+        "authority": "model",
+        "maneuver": "proceed",
+        "constraint": null,
+        "ticks": 191
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "wait for opposing traffic before turning left",
+        "ticks": 87
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": null,
+        "ticks": 28
+      },
+      {
+        "authority": "guard",
+        "maneuver": "yield",
+        "constraint": "car conflicts with the forward path",
+        "ticks": 26
+      }
+    ],
+    "memoryPeakBytes": 6545033016,
+    "video": {
+      "width": 1600,
+      "height": 900,
+      "duration": "291.700000",
+      "nb_frames": "5834",
+      "side_data_list": [
+        {}
+      ]
+    },
+    "resultSHA256": "8d1606f673ed14e84ed6d32f360746ed099d4b795cb092acfc35dcad4c5cae9d"
+  }
+}

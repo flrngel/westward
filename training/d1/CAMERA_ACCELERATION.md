@@ -1,6 +1,6 @@
 # Faster local camera passes on Apple Silicon
 
-Leave the default OpenCV engine selected to continue an existing drive. To start a fresh accelerated pair, install the optional ONNX reader in the recorder environment (tested with onnx 1.23.2). Set all three variables before launching Python.
+Leave the default OpenCV engine selected to continue an existing drive. To start a fresh accelerated pair, the session supervisor supplies the optional ONNX reader through uv. For the standalone recorder and camera checks, use `uv run --with onnx==1.23.2` in the recorder environment. Set all three variables before launching Python.
 
 ```sh
 export WESTWARD_CAMERA_ENGINE=mlx-fp32

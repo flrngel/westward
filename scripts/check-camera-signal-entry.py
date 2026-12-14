@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["numpy>=1.26", "opencv-python-headless>=4.8,<5", "huggingface-hub"]
+# dependencies = ["numpy>=1.26", "opencv-python-headless==4.14.0.94", "huggingface-hub"]
 # ///
 """A moving car can still stop before the bar. A lost green must not authorize entry."""
 

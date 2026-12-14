@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,16 @@ def video_options(cards):
 
 
 def join(parts, output, work, result):
+    # Older receipts did not fingerprint the loaded camera extension.
+    environments = [json.loads(part.with_suffix(".result.json").read_text()).get("cameraRuntime")
+                    for part in parts]
+    identified = [item for item in environments if item is not None]
+    if any(item != identified[0] for item in identified):
+        raise ValueError("Recording segments used different OpenCV camera binaries")
+    if identified and len(identified) != len(parts):
+        result["cameraRuntimeVerifiedAcrossSegments"] = False
+    elif identified:
+        result["cameraRuntimeVerifiedAcrossSegments"] = True
     joined = work / "joined.mp4"
     listing = work / "concat.txt"
     videos = []
@@ -139,6 +150,19 @@ def extend_timeout(previous, limit, complete):
     )
 
 
+def recorder_command():
+    script = str(Path(__file__).with_name("record-model.py"))
+    uv = ["uv","run","--exact","--python","3.12"]
+    if os.environ.get("WESTWARD_CAMERA_ENGINE", "opencv") == "mlx-fp32":
+        uv.extend(["--with","onnx==1.23.2"])
+    probe = subprocess.run([*uv,script,"--camera-runtime"],capture_output=True,text=True)
+    if probe.returncode:
+        # An older environment can contain both wheels. Removing the extra wheel
+        # may also remove the native file owned by the retained distribution.
+        subprocess.run([*uv,"--reinstall-package","opencv-python-headless",script,"--camera-runtime"],check=True)
+    return [*uv,script]
+
+
 def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, episode_limit_seconds=None,
            decision_input_schema="road", complete_episode=False, worker_python=None, pace_screen=None):
     if output.suffix != ".mp4" or any(
@@ -185,6 +209,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         work.mkdir()
         marker.write_text(json.dumps(session))
     parts = [source] if source else []
+    runner = [worker_python, str(Path(__file__).with_name("record-model.py"))] if worker_python else recorder_command()
     prefix_length = len(parts)
     # Completed segments survive even a supervisor restart.
     for receipt in sorted(work.glob("part-*.result.json")):
@@ -211,8 +236,7 @@ def record(output, url, source, checkpoint=None, seed=None, route_start_m=None, 
         flag = work / "release-memory"
         flag.unlink(missing_ok=True)
         cmd = [
-            *([worker_python] if worker_python else ["uv", "run", "--python", "3.12"]),
-            str(Path(__file__).with_name("record-model.py")),
+            *runner,
             str(part),
             "--url",
             url,

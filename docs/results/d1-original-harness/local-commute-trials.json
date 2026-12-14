@@ -1,0 +1,286 @@
+{
+  "description": "Selected real local native D1 drives. A time-limit result is an incomplete trip. Distances from these runs are not training labels.",
+  "course": "Burnside Bridge to Nike entrance",
+  "routeIndex": 2,
+  "seed": 61583,
+  "density": "moderate",
+  "sensorHz": 5,
+  "instrumentHz": 60,
+  "baselineSeconds": 3414.7833333333333,
+  "goalSeconds": 1800,
+  "minimumOdometerM": 14300,
+  "runs": [
+    {
+      "round": 17,
+      "simulator": "0.13.171",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "97d2111aac05157de33cf56ee82d88b6c5cb28643ce7fea3f77c0a6598d04705",
+      "arrived": true,
+      "seconds": 2317.233,
+      "odometerM": 14430.573,
+      "remainingM": 0,
+      "belowOneMphSeconds": 551.0,
+      "modelCalls": 5087,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false
+    },
+    {
+      "round": 33,
+      "simulator": "0.13.189",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "56eb63e43cc033ec01b1b45f91e2fd198c22a77d92caeef62160fa9e7ff9b2d9",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 11111.492,
+      "remainingM": 3337.855,
+      "belowOneMphSeconds": 457.6,
+      "modelCalls": 3959,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false
+    },
+    {
+      "round": 36,
+      "simulator": "0.13.192",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "02ce2dc71a8866d3b15e2958b79d9780fa840c21a0e9031c4598ab4909175491",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 2031.607,
+      "remainingM": 12418.742,
+      "belowOneMphSeconds": 1403.4,
+      "modelCalls": 1860,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false
+    },
+    {
+      "round": 52,
+      "simulator": "0.13.195",
+      "head": "anchor-2-40",
+      "checkpointDigest": "f245ce7f0ed3269ea4bed7345c864bed76e0e512e05dde21d7a0b29c3fd3a4ee",
+      "gateSHA256": "01c999ff5fad65e6051d7cf33b4a243b31e18e86e624f78509b670fd852c4ff6",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 9133.304,
+      "remainingM": 5315.832,
+      "belowOneMphSeconds": 443.4,
+      "modelCalls": 4058,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "runtimeCommit": "6189ec100f6070795f30f819b5c937adb9d24862"
+    },
+    {
+      "round": 60,
+      "simulator": "0.13.197",
+      "head": "anchor-2-40",
+      "checkpointDigest": "f245ce7f0ed3269ea4bed7345c864bed76e0e512e05dde21d7a0b29c3fd3a4ee",
+      "gateSHA256": "9f9087339504bd794b19e660c57d17f68a0ee4686512d14223975e64231e4371",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 1482.638,
+      "remainingM": 12967.905,
+      "belowOneMphSeconds": 1526.8,
+      "modelCalls": 853,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "runtimeCommit": "82eb122bf891c99b9bdf7cf980b4a4bfd7c5db80"
+    },
+    {
+      "round": 65,
+      "simulator": "0.13.201",
+      "head": "short-45-15-100",
+      "checkpointDigest": "07fe3f0fcd67fa6b69f481f06efb16a0b1ed71920b26ea62b4610b5a35cf13c4",
+      "gateSHA256": "a6478b699b6e7b76f6cbde977965e65c920fac81cbb43ee1df22ece231e2b0ac",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 7140.631,
+      "remainingM": 7313.342,
+      "belowOneMphSeconds": 453.2,
+      "modelCalls": 3605,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false
+    },
+    {
+      "round": 67,
+      "simulator": "0.13.202",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "f38010952eb2b892f5f9c436dad6a3b1e49f917da7bf4db6cc30368c27fc5414",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 2031.607,
+      "remainingM": 12418.742,
+      "belowOneMphSeconds": 1403.4,
+      "modelCalls": 1860,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "comparisonLimit": "The full-drive environment loaded OpenCV 5.1.0. The small drive and reference perception used the 4.14.0 headless wheel."
+    },
+    {
+      "round": 91,
+      "simulator": "0.13.204",
+      "runtimeCommit": "816d3b081346ac5274f3ec929dd21b896cf76243",
+      "head": "context-100",
+      "checkpointDigest": "99f6b7b041a515b1d132b2c5c6e5c626711afe8fa1d52334b816eb9302c6c430",
+      "gateSHA256": "17f9a316bf582274e79c6127e045007177a74657fa548cddab26a811851b401a",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 11111.492,
+      "remainingM": 3337.855,
+      "belowOneMphSeconds": 457.6,
+      "modelCalls": 3957,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "cameraRuntime": {
+        "distribution": "opencv-python-headless",
+        "version": "4.14.0.94",
+        "loadedVersion": "4.14.0",
+        "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+      },
+      "matchedIndependentSensorControlTicks": 450
+    },
+    {
+      "round": 92,
+      "simulator": "0.13.203",
+      "runtimeCommit": "61b41fa8d8e473cd24b0fc42d744851e48b121d3",
+      "head": "short-45-15-100",
+      "checkpointDigest": "07fe3f0fcd67fa6b69f481f06efb16a0b1ed71920b26ea62b4610b5a35cf13c4",
+      "gateSHA256": "cdcb05ac602f6a4ac960f167b060bfb25534806d92419ea7ffd4ac2736ee6e3f",
+      "arrived": false,
+      "seconds": 262.6,
+      "odometerM": 1009.925,
+      "remainingM": 13440.72,
+      "belowOneMphSeconds": 96.2,
+      "modelCalls": 480,
+      "safety": {
+        "collisions": 1,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "metObjective": false,
+      "cameraRuntime": {
+        "distribution": "opencv-python-headless",
+        "version": "4.14.0.94",
+        "loadedVersion": "4.14.0",
+        "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+      },
+      "matchedIndependentSensorControlTicks": 120
+    },
+    {
+      "round": 125,
+      "simulator": "0.13.224",
+      "runtimeCommit": "06e959cd4502f2c3de5eddc3423ca555cf14604d",
+      "head": "seed-consensus pace",
+      "checkpointDigest": "885f0ecada42df681d505748930739d0dbfefebaee1189776f409f6f5d23aec6",
+      "gateSHA256": "2ee80d11725384ad99b58841bc2fe839cac76b6f66311f95a4b1c14417958130",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 9278.726,
+      "remainingM": 5170.498,
+      "belowOneMphSeconds": 682.2,
+      "modelCalls": 3423,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "disabled": false,
+      "metObjective": false,
+      "cameraRuntime": {
+        "distribution": "opencv-python-headless",
+        "version": "4.14.0.94",
+        "loadedVersion": "4.14.0",
+        "extensionSHA256": "1bdb0578fd5399cb0d0a8b3aeb3fc49673171c61672639dfffaee324b96aaa5c"
+      },
+      "focusedComparison": {
+        "seed": 139067,
+        "seconds": 72,
+        "referenceM": 460.63067936321204,
+        "candidateM": 476.2709409393283
+      },
+      "outcome": "The candidate stopped in a queue on Southwest Barnes Road. The focused gain did not transfer to arrival."
+    },
+    {
+      "round": 211,
+      "simulator": "0.13.272",
+      "head": "R196 native wait residual",
+      "checkpointDigest": "fc461f00abd133a8ad9ae191e13f4319de844036557380c699ccaee485fe1355",
+      "gateSHA256": "c5bc46f2531067813dba7e8249751c8ec8552def48ad3d87c87269d046e9d258",
+      "arrived": false,
+      "seconds": 1800.2,
+      "odometerM": 11116.468,
+      "remainingM": 3328.547,
+      "belowOneMphSeconds": 416.0,
+      "modelCalls": 4106,
+      "safety": {
+        "collisions": 0,
+        "contacts": 0,
+        "peopleHit": 0,
+        "redCrossings": 0
+      },
+      "offRoadSeconds": 0.0,
+      "disabled": false,
+      "metObjective": false,
+      "pairedProgressGainM": [
+        379.199154650094,
+        -62.64052345427717,
+        -120.17405223964806
+      ],
+      "outcome": "The clean local gains did not establish a commute improvement. The episode deadline was reached on Southwest Walker Road."
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 # /// script
 # requires-python = ">=3.12,<3.14"
-# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "playwright", "opencv-python-headless>=4.8,<5", "onnxruntime>=1.20,<2"]
+# dependencies = ["mlx-vlm==0.8.1", "pillow>=11", "playwright", "opencv-python-headless==4.14.0.94", "onnxruntime>=1.20,<2"]
+# [tool.uv]
+# exclude-dependencies = ["opencv-python"]
 # ///
 """Record a closed-loop, onboard-sensor D1-2B drive to a new MP4 and its matching evidence files."""
 
@@ -368,6 +370,10 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--camera-runtime"]:
+        from drivers.local_vision.camera_runtime import camera_runtime
+        print(json.dumps(camera_runtime(),sort_keys=True))
+        raise SystemExit(0)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--url", default="http://127.0.0.1:5173")
