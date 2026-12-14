@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "interceptSeconds": 2.8000000000000003,
+  "widthOverSpeed": 0.0,
+  "quantile": 0.8,
+  "train": {
+    "observed": 33,
+    "meanSeconds": 2.5393939393939395,
+    "medianErrorSeconds": 0.3999999999999999,
+    "coverage": 0.8484848484848485
+  },
+  "validation": {
+    "observed": 50,
+    "meanSeconds": 2.64,
+    "medianErrorSeconds": 0.3999999999999999,
+    "coverage": 0.86
+  },
+  "unseen": {
+    "observed": 36,
+    "meanSeconds": 2.605555555555556,
+    "medianErrorSeconds": 0.3999999999999999,
+    "coverage": 0.8611111111111112
+  }
+}

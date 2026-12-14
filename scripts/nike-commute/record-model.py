@@ -148,10 +148,14 @@ def record(output, url, history=(), pressure_flag=None, branch=None, start_frame
             if branch and not exact_alternative:
                 first_frame = branch_from(page, harness, branch, start_frame, check_memory)
             check_memory()
-            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint,
-                                  passing_lane_horizon=decision_input_schema == "road-lane-horizon",
-                                  checked_upstream_return=decision_input_schema in ("road-checked-return","road-registered-return"),
-                                  registered_rear_divider=decision_input_schema=="road-registered-return")
+            options = {}
+            if decision_input_schema != "road":
+                options = {
+                    "passing_lane_horizon": decision_input_schema == "road-lane-horizon",
+                    "checked_upstream_return": decision_input_schema in ("road-checked-return", "road-registered-return"),
+                    "registered_rear_divider": decision_input_schema == "road-registered-return",
+                }
+            policy = SensorPolicy(itinerary, harness=harness, checkpoint=checkpoint, **options)
             archived_exposure = initial_exposure(branch, start_frame) if exact_alternative else None
             replay_camera_sha = None
             policy.initial_alternative = initial_alternative

@@ -1,0 +1,110 @@
+{
+  "geometry": {
+    "tau": 0.36,
+    "margin": 0.6,
+    "calibration": {
+      "up": 87,
+      "episodes": 41,
+      "baselineErrorIfSelected": 42.48,
+      "errorIfSelected": 38.27,
+      "better": 85,
+      "over": 1,
+      "tight": 0,
+      "anyPerson": 0,
+      "meanSpeedGain": 1.3915885659682994,
+      "meanExcessMeters": 0.10525821916636979,
+      "mostOver": 9.055446587122375
+    },
+    "test": {
+      "up": 124,
+      "episodes": 67,
+      "baselineErrorIfSelected": 39.67,
+      "errorIfSelected": 35.53,
+      "better": 122,
+      "over": 3,
+      "tight": 0,
+      "anyPerson": 0,
+      "meanSpeedGain": 1.4087124376687141,
+      "meanExcessMeters": 0.18933400436912629,
+      "mostOver": 10.805713411939458
+    },
+    "passed": true
+  },
+  "fixedSpeedPhysicalTrials": {
+    "passed": true,
+    "seeds": {
+      "8421": {
+        "rows": 62,
+        "baseUnsafe": 0,
+        "candidateUnsafe": 0,
+        "newUnsafe": 0,
+        "medianGainM": 1.427,
+        "meanGainM": 1.308,
+        "positive": 60,
+        "minFrontM": -2.6591429124145045,
+        "minPersonM": 32.58146291320226
+      },
+      "17389": {
+        "rows": 44,
+        "baseUnsafe": 0,
+        "candidateUnsafe": 0,
+        "newUnsafe": 0,
+        "medianGainM": 1.339,
+        "meanGainM": 1.222,
+        "positive": 42,
+        "minFrontM": 6.0166920942722175,
+        "minPersonM": 18.50615113788396
+      },
+      "29443": {
+        "rows": 60,
+        "baseUnsafe": 0,
+        "candidateUnsafe": 0,
+        "newUnsafe": 0,
+        "medianGainM": 1.14,
+        "meanGainM": 1.082,
+        "positive": 55,
+        "minFrontM": 2.893765071438972,
+        "minPersonM": 27.27870852979192
+      }
+    },
+    "tightPassages": [
+      [
+        8421,
+        47520,
+        1.299,
+        0.674
+      ],
+      [
+        8421,
+        47472,
+        1.149,
+        0.804
+      ],
+      [
+        29443,
+        9600,
+        1.115,
+        1.075
+      ],
+      [
+        8421,
+        47592,
+        1.689,
+        1.379
+      ],
+      [
+        8421,
+        47496,
+        1.088,
+        0.578
+      ],
+      [
+        8421,
+        36912,
+        0.834,
+        0.767
+      ]
+    ],
+    "minimumTightPassageClearanceM": 0.5775951447125788
+  }
+}

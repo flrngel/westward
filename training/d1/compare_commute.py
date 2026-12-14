@@ -32,7 +32,7 @@ def snapshot(state, slow, calls, reds):
                 atGoal=state["atGoal"])
 
 
-def audit(path, run, horizon, report):
+def audit(path, run, horizon, report, *, direct_window=False):
     frame = calls = reds = offroad = ticks = slow = 0
     reasons = collections.Counter()
     actions = collections.Counter()
@@ -90,10 +90,10 @@ def audit(path, run, horizon, report):
         raise ValueError(f"Movie length differs from the trip at {path}")
     report.update(policy=run["policy"], revision=run["policyRevision"], reason=run["reason"],
                   final=snapshot(last, slow/60, calls, reds), peakMph=round(peak, 2), offRoadSeconds=round(offroad/60, 3),
-                  controlTicks=run["controlTicks"], segmentCount=run["segments"], calledManeuvers=dict(actions),
+                  controlTicks=run["controlTicks"], segmentCount=1 if direct_window else run["segments"], calledManeuvers=dict(actions),
                   last90sMostFrequent=[dict(authority=a, maneuver=m, constraint=c, ticks=n)
                                        for (a, m, c), n in reasons.most_common(4)],
-                  memoryPeakBytes=run["peakWorkerFootprintBytes"], video=video,
+                  memoryPeakBytes=None if direct_window else run["peakWorkerFootprintBytes"], video=video,
                   resultSHA256=sha(path.with_suffix(".result.json").read_bytes()))
 
 

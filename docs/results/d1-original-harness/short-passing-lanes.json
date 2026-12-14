@@ -1,0 +1,32 @@
+{
+  "8421": {
+    "bothArmsAttemptedWithCleanStay": 35,
+    "withheld": 1,
+    "withheldCleanPairs": 0,
+    "withheldCleanPassingGainsOverSixMeters": 0,
+    "withheldUncleanPasses": 1,
+    "deltaMeters": []
+  },
+  "17389": {
+    "bothArmsAttemptedWithCleanStay": 51,
+    "withheld": 2,
+    "withheldCleanPairs": 1,
+    "withheldCleanPassingGainsOverSixMeters": 0,
+    "withheldUncleanPasses": 1,
+    "deltaMeters": [
+      -11.325
+    ]
+  },
+  "29443": {
+    "bothArmsAttemptedWithCleanStay": 39,
+    "withheld": 4,
+    "withheldCleanPairs": 3,
+    "withheldCleanPassingGainsOverSixMeters": 0,
+    "withheldUncleanPasses": 1,
+    "deltaMeters": [
+      -2.78,
+      -113.446,
+      -32.02
+    ]
+  }
+}

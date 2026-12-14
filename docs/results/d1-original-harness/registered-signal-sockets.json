@@ -1,0 +1,52 @@
+{
+  "training": 419,
+  "passed": true,
+  "mode": "linear",
+  "cut": 0.79,
+  "validationSelected": {
+    "extra": 23,
+    "close": 21,
+    "sites": 3,
+    "wrong": 0,
+    "anyNonGreen": 0,
+    "errs": []
+  },
+  "independent": {
+    "extra": 26,
+    "close": 22,
+    "sites": 4,
+    "wrong": 0,
+    "anyNonGreen": 0,
+    "errs": []
+  },
+  "scope": "Approach-specific RGB recognition. Closed-loop commute performance is evaluated separately.",
+  "seeds": {
+    "train": 8421,
+    "selection": 17389,
+    "independent": 29443
+  },
+  "exposures": {
+    "8421": 706,
+    "17389": 833,
+    "29443": 864
+  },
+  "trainingWeightsSHA256": "ee9e46b9415d0e3c9f3b0738e8403754c8387dd8db0522781df509742c5aad95",
+  "continuousReplay": {
+    "knownVisible": {
+      "seed": 17389,
+      "section": 6,
+      "additionalGreenExposures": 203,
+      "operatorChecks": 21,
+      "wrongAspect": 0
+    },
+    "obscured": {
+      "seed": 29443,
+      "section": 0,
+      "additionalGreenExposures": 0
+    }
+  },
+  "limitations": [
+    "Repeated observations of the same junction are correlated.",
+    "An occluding pole can hide the lens from all available cameras. The driver must then continue to treat the signal as unknown."
+  ]
+}

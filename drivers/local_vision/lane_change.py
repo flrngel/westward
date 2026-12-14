@@ -27,7 +27,8 @@ def approach_x(lane, z, offset, speed, *, lateral_limit=3.0):
     return center * u * u * (3.0 - 2.0 * u)
 
 
-def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, adjustment=0.0, forward_room=False, rear_divider=None):
+def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, adjustment=0.0, forward_room=False, rear_divider=None,
+                 stopped_return=False, check_forward_gap=False):
     ahead = max(15.0, min(26.0, 10.0 + abs(speed)))
     # Sightline from side/repeater views must cover the receiving lane.
     # Several metres further ahead may be hidden by the very car being passed.
@@ -49,6 +50,10 @@ def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, ad
             continue
         closing = (a["forecast"][0][1] - z - speed) if a["forecast"] else 0
         if z > -7 - max(0.0, closing) * 2.2:
+            if stopped_return:
+                from .taper_return import stopped_behind
+                if stopped_behind(a):
+                    continue
             if rear_divider is not None:
                 from .rear_lane_boundary import separated
                 markings,side=rear_divider
@@ -58,7 +63,7 @@ def check_change(lane, offset, grid, actors, speed, forecast_intersection, *, ad
             return "vehicle in adjacent gap"
     # On an optional overtake, a vehicle in the receiving lane may stop
     # during the merge. Its current speed is not a guaranteed opening.
-    if abs(offset) > 1.5 or forward_room:
+    if abs(offset) > 1.5 or forward_room or check_forward_gap:
         for actor in actors:
             shape = actor["footprint"]
             x, z = shape["center"]

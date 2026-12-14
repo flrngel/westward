@@ -35,9 +35,9 @@ def exposure(phase):
 def main():
     route = SimpleNamespace(
         lights=[20.0, 100.0],
-        station=19.5,
+        station=16.0,
         x=0,
-        z=19.5,
+        z=16.0,
         heading=0,
         point=lambda station: np.array([0.0, station]),
     )

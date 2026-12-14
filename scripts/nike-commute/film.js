@@ -22,7 +22,7 @@ const views=[
   ['right-pillar',640,720,320,180],['right-repeater',960,720,320,180]
 ].map(([id,x,y,w,h])=>({camera:CAMERAS.find(c=>c.id===id),x,y,w,h}));
 
-export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=8421,routeStartM=0}={}){
+export async function run({modelDrive=false,captureTicks=24,trainingLaneTrials=false,trafficDensity,seed=8421,routeStartM=0}={}){
   const {data,net,walking}=await loadMap();
   const g=new Graphics(document.querySelector('canvas'),data,'studio');
   const s=new Simulation(data,g.city,net,walking,{ephemeral:true});
@@ -77,8 +77,9 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
   const sensorContext=sensors.getContext('2d',{alpha:false});
   const before={lateral:0,speed:0};
   let samples=modelDrive?[vehicleSample(s.ego,before,0)]:[];
+  let lastSensorFrame=-1;
   function observe(){
-    expose();
+    expose();lastSensorFrame=s.frame;
     // One 640x360 front camera plus seven 320x180 views, without overlays.
     for(const [i,v] of views.entries()){
       const w=i===0?640:320,h=i===0?360:180;
@@ -146,7 +147,8 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
     return {jpeg:film.toDataURL('image/jpeg',.89).split(',')[1],info};
   }
   if(modelDrive){
-    let lastReference;
+    let lastReference, trainingCapture, trainingScout, trainingLabeler;
+    let captureId=0;
     let auditSignals=routeSignalCrossings(s);
     function step(command,clearance=null){
       const crossings=[];
@@ -171,8 +173,108 @@ export async function run({modelDrive=false,captureTicks=24,trafficDensity,seed=
     }
     return {
       observe,itinerary:onboardItinerary(trip.route,trip.start,net),
+      // The standalone training recorder opts in. No policy observation or scored recorder can request a fork.
+      ...(trainingLaneTrials ? {
+        async saveTrainingView() {
+          if(trainingCapture)throw Error('Release the previous training view first');
+          const {recorder}=await import('../../training/d1/physical_lanes/snapshot.mjs');
+          expose();
+          const op=recorder(s),models=new Map(g.models);
+          const phases=[g.egoMesh,...models.values()].map(mesh=>{
+            const m=mesh.userData.motion;
+            return {mesh,angle:m.angle,previousTime:m.previousTime,fall:m.fall,children:[...mesh.children]};
+          });
+          trainingCapture={id:++captureId,op,world:op.snap(),bus:structuredClone(samples),
+            motion:{...before},lastReference,generation:s.generation,models,phases,tileOrigin:g.city.captureTileOrigin(),signalCenter:[...g.streetSignals.center]};
+          return captureId;
+        },
+        restoreTrainingView(id) {
+          const c=trainingCapture;
+          if(!c||id!==c.id||c.generation!==s.generation)throw Error('Unknown training view');
+          c.op.restore(c.world);Object.assign(before,c.motion);samples=structuredClone(c.bus);
+          lastReference=c.lastReference;auditSignals=routeSignalCrossings(s);
+          g.city.restoreTileOrigin(c.tileOrigin,s.railGaps);
+          // Wheel and pedestrian animation accumulates relative to the last display time.
+          for(const [key,mesh] of g.models)if(c.models.get(key)!==mesh)g.scene.remove(mesh);
+          g.models=new Map(c.models);
+          for(const mesh of g.models.values())if(mesh.parent!==g.scene)g.scene.add(mesh);
+          for(const {mesh,angle,previousTime,fall,children} of c.phases){
+            const m=mesh.userData.motion;
+            if(m.fall!==fall){mesh.clear();mesh.add(...children);m.fall=fall;}
+            m.angle=angle;m.previousTime=previousTime;
+          }
+          if(g.streetSignals.center.some((q,i)=>q!==c.signalCenter[i])){
+            g.streetSignals.rebuild(Object.assign(Object.create(s),{ego:{...s.ego,x:c.signalCenter[0],z:c.signalCenter[1]}}));
+          }
+        },
+        releaseTrainingView(id) {
+          if(!trainingCapture||id!==trainingCapture.id)throw Error('Unknown training view');
+          trainingCapture=null;
+        },
+        takeTrainingInstruments() {
+          const interval = samples;
+          samples = [];
+          return interval;
+        },
+        trainingTrafficPose() {
+          // Detached motion labels. This method is absent from the native driving recorder.
+          const e=s.ego;
+          return {frame:s.frame,observer:[e.x,e.z,e.yaw],actors:s.actors.filter(a=>
+            Math.abs(a.y-e.y)<5 && Math.hypot(a.x-e.x,a.z-e.z)<100).map(a=>{
+            const shape=vehicleFootprint(a.kind);
+            return [a.id,a.kind,a.x,a.z,a.yaw,shape?.width??.55,shape?.length??.55];
+          })};
+        },
+        async approachPaceExample(seed, mph, seconds) {
+          const {approach}=await import('../../training/d1/physical_lanes/approach_pace.mjs');
+          return approach(s,trip,net,seed,mph,seconds);
+        },
+        async createDemonstrationSearch(seed,lookahead=false) {
+          const {search}=await import('../../training/d1/physical_lanes/browser_demonstration.mjs');
+          return search(s,trip,net,seed,lookahead);
+        },
+        async trainingSurfaceLabels() {
+          if(lastSensorFrame!==s.frame)throw Error('Photograph this pose before requesting detached labels');
+          if(!trainingLabeler){
+            const {makeSurfaceLabeler}=await import('../../training/d1/physical_lanes/visible_surface_labels.mjs');
+            trainingLabeler=makeSurfaceLabeler(g);
+          }
+          return trainingLabeler.capture();
+        },
+        closeSurfaceLabels() {trainingLabeler?.dispose();trainingLabeler=null;},
+        async scoutOpportunities(job) {
+          const {scout}=await import('../../training/d1/physical_lanes/opportunity_scout.mjs');
+          trainingScout=scout(s,trip,net,job);return trainingScout.info;
+        },
+        verifyOpportunity(frame) {return trainingScout.verify(frame);},
+        async placeValidationReturn(seed) {
+          if(![363017,353017,353039].includes(seed)||routeStartM!==207)throw Error('Expected a validation placement');
+          const {placement}=await import('../../training/d1/physical_lanes/approach_source.mjs');
+          return placement(s,trip,net,seed,true);
+        },
+        async measureLaneReturn(job) {
+          const {compareReturn}=await import('../../training/d1/physical_lanes/return_lane.mjs');
+          return compareReturn(s,trip,net,job);
+        },
+        async measureGapPreparation(job) {
+          const {compareGap}=await import('../../training/d1/physical_lanes/prepare_gap.mjs');
+          return compareGap(s,trip,net,job);
+        },
+        async measureNativeOptionClock(job) {
+          const {measure}=await import('../../training/d1/physical_lanes/native_option_clock.mjs');
+          return measure(s,trip,net,job);
+        },
+        async measureTeacherWait(job) {
+          const {measure}=await import('../../training/d1/physical_lanes/teacher_wait.mjs');
+          return measure(s,trip,net,job);
+        },
+        async compareLane(side, approximateStation, reverse = false) {
+        const {compare} = await import('../../training/d1/physical_lanes/browser_fork.mjs');
+        return compare(s, trip, net, side, approximateStation, reverse);
+      }} : {}),
       // Reuse the renderer across independent, operator-side branch evaluations.
       resetTrial(options){
+        if(trainingCapture)throw Error('Release the training view before resetting');
         routeStartM=options.station;
         trip=startModelRoute(s,options.seed,routeStartM);
         s.setMode('agent');
